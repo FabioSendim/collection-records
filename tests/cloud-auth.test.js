@@ -9,7 +9,7 @@ const sessionKey = 'collection-owner-session';
 const helpers = html.slice(html.indexOf('  function cloudClearSession('), html.indexOf('  async function cloudDecode('));
 const startup = html.slice(html.indexOf('  async function cloudStart('), html.indexOf('  function cloudSnapshot('));
 const login = html.slice(html.indexOf("  $('cloud-login-form').addEventListener("), html.indexOf("  $('cloud-save-btn').addEventListener("));
-const logout = html.slice(html.indexOf("  $('cloud-logout-btn').addEventListener("), html.indexOf("  window.addEventListener('beforeunload'"));
+const logout = html.slice(html.indexOf("  $('cloud-logout-btn').addEventListener("), html.indexOf("  window.addEventListener('offline'"));
 
 function storage() {
   const items = new Map();

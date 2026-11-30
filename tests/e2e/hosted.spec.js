@@ -271,6 +271,181 @@ test('CD cards use the record layout and keep long names and mixed releases usab
   }
 });
 
+test('missing-information collections update, compose with filters and include CDs', async ({ page }) => {
+  const payload = {
+    CSV: 'Artist,Title,release_id,Format,CollectionFolder,Recording Year Start,Recording Year End,Recording Date Status\n' +
+      'Complete Artist,Complete album,777301,LP,Jazz,2000,2000,user\n' +
+      'Track Artist,No credits or year,777302,LP,Jazz,,,\n' +
+      'Credit Artist,No cover or tracks,777303,LP,Rock,2001,2001,user\n' +
+      'CD Artist,Incomplete CD,777304,CD,Jazz,,,\n',
+    META: {}, EXTRA: { credits: {
+      '777301': { comp: 'Composer', pers: [], trk: ['Track'] },
+      '777302': { comp: '', pers: [], trk: ['Track'] },
+      '777303': { comp: 'Composer', pers: [], trk: [] }
+    } },
+    COVERS: { '777301': HASH, '777302': HASH }, PORTRAITS: {}
+  };
+  await seedOwner(page);
+  await mockCloud(page, { owner: true, payload });
+  await page.goto('/hosted.html');
+  await expect(page.locator('#cloud-status')).toContainText('Owner signed in');
+  await expect(page.locator('.collection-status')).toBeVisible();
+  const position = await page.evaluate(() => ({
+    status: document.querySelector('.collection-status').getBoundingClientRect().top,
+    collection: document.querySelector('#out').getBoundingClientRect().top
+  }));
+  expect(position.status).toBeLessThan(position.collection);
+  const missing = page.getByRole('combobox', { name: 'Missing information' });
+  for (const [value, title] of [
+    ['cover', 'No cover or tracks'],
+    ['tracks', 'No cover or tracks'],
+    ['credits', 'No credits or year'],
+    ['recording', 'No credits or year']
+  ]) {
+    await missing.selectOption(value);
+    await expect(page.locator('#out .tile')).toHaveCount(1);
+    await expect(page.locator('#out .tile')).toContainText(title);
+  }
+  await expect(page.locator('[data-clear-filter="missing"]')).toHaveText('Missing recording year ✕');
+  await expect(page).toHaveURL(/missing=recording/);
+  await page.reload();
+  await expect(missing).toHaveValue('recording');
+  await page.locator('#out .tile').click();
+  await page.locator('#dlg .recording-fold summary').click();
+  await page.locator('#recording-year').fill('1999');
+  await page.getByRole('button', { name: 'Save recording year' }).click();
+  await page.locator('#dlg .x').click();
+  await expect(page.locator('#out .tile')).toHaveCount(0);
+  await page.locator('[data-clear-filter="missing"]').click();
+  await expect(page.locator('#out .tile')).toHaveCount(3);
+
+  await missing.selectOption('cover');
+  const placeholder = page.locator('#out .tile .cover-placeholder');
+  await expect(placeholder).toHaveAttribute('aria-hidden', 'true');
+  await expect(placeholder.locator('.cover-placeholder-disc')).toBeVisible();
+  await expect(placeholder.locator('.cover-placeholder-label')).toHaveText('No cover');
+  expect(await placeholder.evaluate(node =>
+    node.querySelector('.cover-placeholder-disc').getBoundingClientRect().width / node.getBoundingClientRect().width
+  )).toBeGreaterThan(0.3);
+  await page.locator('#chips button[data-folder="Jazz"]').click();
+  await expect(page.locator('#out .tile')).toHaveCount(0);
+  await page.locator('#vcd').click();
+  await expect(page.locator('#out .cd-item')).toHaveCount(1);
+  await expect(page.locator('#out .cd-item')).toContainText('Incomplete CD');
+  await page.locator('#reset-filters-btn').click();
+  await expect(missing).toHaveValue('any');
+  await expect(page.locator('[data-clear-filter="missing"]')).toHaveCount(0);
+});
+
+test('chooses a Discogs image for a shared release and saves it to the cloud', async ({ page }) => {
+  const payload = collectionPayload();
+  payload.CSV = 'Artist,Title,release_id,Format,CollectionFolder\nCloud Test Artist,Cloud Test Album,999123,LP + CD,Jazz\n';
+  let saved, failImageFetch = false;
+  await seedOwner(page);
+  await mockCloud(page, { owner: true, payload, allowAssetRehash: true, onSave: value => { saved = value; Object.assign(payload, value); } });
+  await page.route('**/.netlify/functions/discogs?**', async route => {
+    const params = new URL(route.request().url()).searchParams;
+    if (params.has('img')) {
+      if (failImageFetch) await route.fulfill({ status: 503, body: 'Image unavailable' });
+      else await route.fulfill({ contentType: 'image/png', body: Buffer.from(IMAGE.split(',')[1], 'base64') });
+    } else {
+      const body = params.has('id') ? {
+        id: 999123, cover_image: 'https://i.discogs.com/front.png',
+        images: [
+          { uri: 'https://i.discogs.com/front.png', type: 'primary' },
+          { uri: 'https://i.discogs.com/back.png', type: 'secondary' },
+          { uri: 'https://unrelated.example/image.png', type: 'secondary' }
+        ]
+      } : { discogsToken: true, ai: false };
+      await route.fulfill({ contentType: 'application/json', body: JSON.stringify(body) });
+    }
+  });
+  await page.goto('/hosted.html');
+  await expect(page.locator('#cloud-status')).toContainText('Owner signed in');
+  await page.locator('#out .tile').click();
+  await page.getByRole('button', { name: 'Choose cover artwork' }).click();
+  const picker = page.getByRole('dialog', { name: 'Choose cover artwork' });
+  await expect(picker.locator('.cover-choice')).toHaveCount(3);
+  await expect(picker.getByRole('button', { name: 'Discogs image 2' })).toBeVisible();
+  await expect.poll(() => picker.getByRole('button', { name: 'Discogs image 2' }).locator('img').evaluate(img => img.naturalWidth)).toBeGreaterThan(0);
+  await picker.getByRole('button', { name: 'Discogs image 2' }).click();
+  await expect(picker.getByRole('button', { name: 'Discogs image 2' })).toHaveAttribute('aria-pressed', 'true');
+  failImageFetch = true;
+  await picker.getByRole('button', { name: 'Save cover' }).click();
+  await expect(picker.locator('#cover-picker-status')).toContainText('Image proxy HTTP 503');
+  expect(saved).toBeUndefined();
+  failImageFetch = false;
+  await picker.getByRole('button', { name: 'Save cover' }).click();
+  await expect(picker).toBeHidden();
+  await expect.poll(() => saved && saved.COVERS['999123']).not.toBe(HASH);
+  await expect(page.locator('#cloud-status')).toContainText('Saved to cloud.');
+  await page.reload();
+  await page.locator('#vcd').click();
+  await page.locator('#out .cd-item').scrollIntoViewIfNeeded();
+  await expect(page.locator('#out .cd-item img')).toHaveAttribute('src', /^data:image\/jpeg;base64,/);
+});
+
+test('offline uploaded cover survives reload and restoring an older HTML backup', async ({ page }, testInfo) => {
+  test.setTimeout(60000);
+  const localFile = pathToFileURL(join(__dirname, '..', '..', 'index.html')).href;
+  await page.addInitScript(() => { window.showSaveFilePicker = undefined; });
+  await page.goto(localFile);
+  const first = page.locator('#out .tile').first();
+  const label = await first.getAttribute('aria-label');
+  const original = await first.locator('img.cover').getAttribute('src');
+  await page.locator('#collection-tools > summary').click();
+  const downloaded = page.waitForEvent('download');
+  await page.locator('#save-html-to-btn').click();
+  const backupPath = testInfo.outputPath('before-cover-change.html');
+  await (await downloaded).saveAs(backupPath);
+
+  await first.click();
+  await page.getByRole('button', { name: 'Choose cover artwork' }).click();
+  const picker = page.getByRole('dialog', { name: 'Choose cover artwork' });
+  await expect(picker.locator('#cover-picker-status')).toContainText('unavailable offline');
+  await picker.locator('#cover-upload').setInputFiles({
+    name: 'not-an-image.txt', mimeType: 'text/plain', buffer: Buffer.from('not an image')
+  });
+  await expect(picker.locator('#cover-picker-status')).toContainText('Choose a JPEG');
+  await expect(picker.getByRole('button', { name: 'Save cover' })).toBeDisabled();
+  await picker.locator('#cover-upload').setInputFiles({
+    name: 'cover.png', mimeType: 'image/png', buffer: Buffer.from(IMAGE.split(',')[1], 'base64')
+  });
+  await expect(picker.getByRole('button', { name: 'Uploaded image' })).toHaveAttribute('aria-pressed', 'true');
+  await picker.getByRole('button', { name: 'Cancel' }).click();
+  await expect(page.locator('#dlg img.cover-lg')).toHaveAttribute('src', original);
+
+  await page.getByRole('button', { name: 'Choose cover artwork' }).click();
+  await picker.locator('#cover-upload').setInputFiles({
+    name: 'cover.png', mimeType: 'image/png', buffer: Buffer.from(IMAGE.split(',')[1], 'base64')
+  });
+  await picker.getByRole('button', { name: 'Save cover' }).click();
+  await expect(picker).toBeHidden();
+  const chosen = await page.locator('#dlg img.cover-lg').getAttribute('src');
+  expect(chosen).toMatch(/^data:image\/jpeg;base64,/);
+  expect(chosen).not.toBe(original);
+  await page.locator('#dlg .x').click();
+  await page.reload();
+  await expect(page.locator('#out .tile').first()).toHaveAttribute('aria-label', label);
+  await expect(page.locator('#out .tile').first().locator('img.cover')).toHaveAttribute('src', chosen);
+
+  await page.locator('#collection-tools > summary').click();
+  const updatedDownload = page.waitForEvent('download');
+  await page.locator('#save-html-to-btn').click();
+  const updatedBackup = testInfo.outputPath('with-chosen-cover.html');
+  await (await updatedDownload).saveAs(updatedBackup);
+  const freshContext = await page.context().browser().newContext();
+  try {
+    const freshPage = await freshContext.newPage();
+    await freshPage.goto(pathToFileURL(updatedBackup).href);
+    await expect(freshPage.locator('#out .tile').first().locator('img.cover')).toHaveAttribute('src', chosen);
+  } finally { await freshContext.close(); }
+
+  page.once('dialog', dialog => dialog.accept());
+  await page.locator('#import-html-file').setInputFiles(backupPath);
+  await expect(page.locator('#out .tile').first().locator('img.cover')).toHaveAttribute('src', original);
+});
+
 test('Jazz explorer mobile search, filters, related navigation and empty styles', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await mockCloud(page);
@@ -1521,6 +1696,7 @@ test('hosted shell loads only the current Supabase collection', async ({ page })
   await expect(page.locator('#out .tile')).toHaveCount(1);
   await expect(page.locator('#out')).toContainText('Cloud Test Album');
   await expect(page.locator('#out')).not.toContainText('Stale Local Album');
+  await page.locator('#out .tile').scrollIntoViewIfNeeded();
   await expect(page.locator('#out .tile img')).toHaveAttribute('src', IMAGE);
   await expect(page.locator('.record-shop-shelf svg')).toBeVisible();
 });
@@ -1534,11 +1710,13 @@ test('records and filters work before artwork finishes, without eagerly fetching
     await page.goto('/hosted.html');
     await expect(page.locator('#out')).toContainText('Cloud Test Album');
     await expect(page.locator('#loading-skeleton')).toBeHidden();
+    await page.locator('#out .tile').scrollIntoViewIfNeeded();
     await expect(page.locator('#artwork-status')).toContainText('Loading artwork');
     await page.locator('#q').fill('no-match');
     await expect(page.locator('#out .tile')).toHaveCount(0);
     await page.locator('#q').fill('');
     await expect(page.locator('#out .tile')).toHaveCount(1);
+    await page.locator('#out .tile').scrollIntoViewIfNeeded();
     expect(requests).toContain(HASH);
     expect(requests).not.toContain(PORTRAIT_HASH);
     releaseArtwork();
@@ -2216,14 +2394,17 @@ test('unchanged artwork is cached across reloads while changed hashes are fetche
   const requests = [], payload = collectionPayload();
   await mockCloud(page, { payload, onAssets: hashes => requests.push(...hashes) });
   await page.goto('/hosted.html');
+  await page.locator('#out .tile').scrollIntoViewIfNeeded();
   await expect(page.locator('#out .tile img')).toHaveAttribute('src', IMAGE);
   expect(requests).toEqual([HASH]);
   await page.reload();
+  await page.locator('#out .tile').scrollIntoViewIfNeeded();
   await expect(page.locator('#out .tile img')).toHaveAttribute('src', IMAGE);
   expect(requests).toEqual([HASH]);
   const changedHash = 'c'.repeat(64);
   payload.COVERS['999123'] = changedHash;
   await page.reload();
+  await page.locator('#out .tile').scrollIntoViewIfNeeded();
   await expect(page.locator('#out .tile img')).toHaveAttribute('src', IMAGE);
   expect(requests).toEqual([HASH, changedHash]);
 });
@@ -2266,6 +2447,7 @@ test('failed artwork leaves records usable and can be retried', async ({ page })
   });
   await page.goto('/hosted.html');
   await expect(page.locator('#out')).toContainText('Cloud Test Album');
+  await page.locator('#out .tile').scrollIntoViewIfNeeded();
   await expect(page.locator('#artwork-status')).toContainText('Some artwork could not load');
   failing = false;
   await page.locator('#artwork-retry').click();

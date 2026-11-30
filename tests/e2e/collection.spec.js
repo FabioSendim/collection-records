@@ -353,9 +353,14 @@ test('mobile browsing uses two rows, More actions and removable genre filters', 
   await expect(page.locator('#filters-body #chips')).toBeHidden();
   const jazzCount = Number((await genres.locator('option[value="Jazz"]').innerText()).match(/\((\d+)\)$/)[1]);
   await genres.selectOption('Jazz');
+  await page.getByRole('combobox', { name: 'Missing information' }).selectOption('cover');
+  await expect(page.locator('#filters-btn')).toHaveText('Filters · 2');
   await page.locator('#filters-show').click();
+  await expect(page.locator('.filter-caption')).toHaveText('Active filters:');
+  await expect(page.locator('[data-clear-filter="folder"]')).toHaveText('Genre: Jazz ✕');
+  await expect(page.locator('[data-clear-filter="missing"]')).toHaveText('Missing cover ✕');
+  await page.locator('[data-clear-filter="missing"]').click();
   await expect(page.locator('#count > span').first()).toHaveText(jazzCount + ' records');
-  await expect(page.locator('[data-clear-filter="folder"]')).toHaveText('Jazz ✕');
   await expect(page.locator('#out .tile')).toHaveCount(jazzCount);
   await page.locator('[data-clear-filter="folder"]').click();
   await expect(page.locator('#out .tile')).toHaveCount(total);
@@ -379,6 +384,11 @@ test('mobile queue badge reflects additions, reloads and removal of the final it
     await page.locator('#dlg .x').click();
   }
   const badge = page.locator('.results-row #queue-btn');
+  await expect(badge).toHaveText('Play next · 3');
+  await page.locator('#vcd').click();
+  await expect(badge).toBeHidden();
+  await page.locator('#vgrid').click();
+  await expect(badge).toBeVisible();
   await expect(badge).toHaveText('Play next · 3');
   await page.reload();
   await expect(badge).toHaveText('Play next · 3');

@@ -37,3 +37,23 @@ test('browser-aborted cloud requests have an actionable message', async () => {
   });
   await assert.rejects(request('/rest/v1/save', {}, false), /interrupted before a response.*retry/);
 });
+
+test('non-JSON cloud errors retain their HTTP status for save recovery', async () => {
+  for (const status of [401, 502]) {
+    const { request } = requester(async () => ({
+      ok: false, status, text: async () => '<html>Gateway error</html>'
+    }));
+    await assert.rejects(request('/rest/v1/save', {}, false), err => {
+      assert.equal(err.status, status);
+      assert.equal(err.message, 'Cloud HTTP ' + status);
+      return true;
+    });
+  }
+});
+
+test('invalid JSON in a successful cloud response is reported', async () => {
+  const { request } = requester(async () => ({
+    ok: true, status: 200, text: async () => '<html>Unexpected response</html>'
+  }));
+  await assert.rejects(request('/rest/v1/save', {}, false), /invalid JSON response \(HTTP 200\)/);
+});

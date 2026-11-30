@@ -163,18 +163,6 @@ h1{margin:0;display:flex;align-items:center;gap:.18em;font-family:var(--font-dis
 .barcode-result img,.barcode-result .no-cover{width:52px;height:52px;object-fit:cover;background:var(--surface-2)}
 .barcode-result strong,.barcode-result small{display:block;overflow-wrap:anywhere}
 .barcode-result small{margin-top:4px;color:var(--ink-2);font-size:12px}
-/* smaller tiles on phones */
-@media (max-width:600px){
-  .grid{grid-template-columns:repeat(auto-fill,minmax(min(100%,108px),1fr));gap:8px}
-  .tile{contain-intrinsic-size:108px}
-  .tile .content{padding:8px;gap:4px}
-  .tile .artist{font-size:16px;-webkit-line-clamp:3}
-  .tile .ttl{font-size:10px;-webkit-line-clamp:2}
-  .tile .cat{font-size:9px}
-  .tile .yr{font-size:10px}
-  .tier{min-width:18px;height:18px;font-size:9px}
-  .dots i{width:4px;height:4px}
-}
 .tile{
   --tb:hsl(var(--h) var(--tile-s) var(--tile-l));
   position:relative;aspect-ratio:1/1;min-width:0;padding:0;border:0;border-radius:var(--radius-xs);
@@ -464,8 +452,15 @@ dialog.form-dlg{width:min(560px,calc(100% - 24px));max-height:min(92vh,760px)}
 .discovery-wishlist summary{cursor:pointer;font-weight:600;margin-bottom:12px}
 #discovery-dlg .notice{position:sticky;bottom:0;left:auto;transform:none;margin:12px auto}
 .spinner{display:inline-block;width:10px;height:10px;border-radius:50%;border:2px solid currentColor;border-right-color:transparent;animation:spin .7s linear infinite;vertical-align:-1px;margin-right:6px}
-.collection-status{display:grid;gap:4px}
-.collection-status p{margin:0;font:400 12px/1.5 var(--font-mono);color:var(--ink-2)}
+.collection-status{display:grid;gap:4px;padding:10px 14px;background:var(--surface);border:1px solid var(--line);border-left:3px solid var(--accent);border-radius:var(--radius-s)}
+.collection-status strong{font:600 11px/1.3 var(--font-body);color:var(--ink);text-transform:uppercase;letter-spacing:.04em}
+.collection-status p{margin:0;font:400 12px/1.5 var(--font-mono);color:var(--ink-2);overflow-wrap:anywhere}
+.cover-choices{display:grid;grid-template-columns:repeat(auto-fill,minmax(110px,1fr));gap:10px}
+.cover-choice{display:grid;align-content:start;gap:6px;min-width:0;padding:6px;background:var(--surface);border:2px solid var(--line);border-radius:var(--radius-s);text-align:left}
+.cover-choice[aria-pressed="true"]{border-color:var(--accent)}
+.cover-choice img{width:100%;aspect-ratio:1;object-fit:contain;background:var(--surface-2)}
+.cover-choice span{font-size:11px;overflow-wrap:anywhere}
+#cover-picker-save:disabled{opacity:.5;cursor:not-allowed}
 #cloud-status.is-loading{display:grid;place-items:center;min-height:112px}
 #cloud-status.is-loading::before{
   content:"";width:76px;height:76px;border-radius:50%;
@@ -520,10 +515,6 @@ dialog.form-dlg{width:min(560px,calc(100% - 24px));max-height:min(92vh,760px)}
 .elog:empty{display:none}
 .elog .k{color:var(--warn)}
 
-@media (prefers-reduced-motion:reduce){
-  *,*::before,*::after{transition:none !important;animation:none !important}
-  .tile:hover{transform:none}
-}
 @media (prefers-reduced-motion:reduce){
   *,*::before,*::after{transition:none !important;animation:none !important}
   .tile:hover{transform:none}
@@ -866,7 +857,10 @@ dl.facts .p:hover,.a-timeline .p:hover{text-decoration-color:currentColor}
   contain-intrinsic-size:auto 310px;
 }
 .tile .cover{position:relative;width:100%;height:auto;aspect-ratio:1;object-fit:cover}
-.tile:not(.has-cover)::before{content:"";display:block;width:100%;aspect-ratio:1;background:var(--tb);flex-shrink:0}
+.tile:not(.has-cover)::before,.tile:not(.has-cover).is-user::before{content:none}
+.tile .cover-placeholder{display:flex;flex-direction:column;justify-content:center;align-items:center;gap:8px;width:100%;aspect-ratio:1;background:var(--tb);color:var(--tile-ink);flex-shrink:0}
+.tile .cover-placeholder-disc{width:38%;aspect-ratio:1;border:2px solid currentColor;border-radius:50%;opacity:.55;background:radial-gradient(circle,currentColor 0 5%,transparent 6% 25%,currentColor 26% 27%,transparent 28% 48%,currentColor 49% 50%,transparent 51%)}
+.tile .cover-placeholder-label{font:500 10px/1.2 var(--font-mono);opacity:.8}
 .tile .veil,.tile .cat{display:none}
 .tile .content{height:auto;flex:1;padding:13px;gap:7px}
 .tile .artist{font-size:19px;line-height:1.1;text-shadow:none;-webkit-line-clamp:2}
@@ -875,7 +869,6 @@ dl.facts .p:hover,.a-timeline .p:hover{text-decoration-color:currentColor}
 .tile .tier,.tile.has-cover .tier.S,.tile:not(.has-cover) .tier.S{background:var(--surface-2);color:var(--ink);backdrop-filter:none}
 .tile.is-least::after,.tile.has-cover.is-least::after{border-color:var(--accent)}
 .tile.is-user::before{content:none}
-.tile:not(.has-cover).is-user::before{content:"";position:static;height:auto;border-radius:0}
 .collection-section{gap:24px}
 .collection-intro{grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:7px 20px}
 .collection-intro h2{font-size:26px}
@@ -943,6 +936,7 @@ dl.facts .p:hover,.a-timeline .p:hover{text-decoration-color:currentColor}
   .bar .listening-row{display:none}
   .results-row{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
   .results-row .count{flex:1;min-width:0}
+  .count>span.filter-caption:not(:first-child){display:inline;color:var(--ink-2)}
   .results-row #queue-btn{flex-shrink:0;min-height:44px;padding:0 10px;font-size:12px;color:var(--accent)}
   .results-row .pill{min-height:36px;font-size:11px}
   .grid{grid-template-columns:repeat(3,minmax(0,1fr));gap:18px 8px}
@@ -1184,12 +1178,27 @@ dl.facts .p:hover,.a-timeline .p:hover{text-decoration-color:currentColor}
           <option value="Other">Box and other</option>
         </select>
       </label>
+      <label for="missing">Missing information
+        <select id="missing">
+          <option value="any">All releases</option>
+          <option value="cover">Missing cover</option>
+          <option value="tracks">Missing tracklist</option>
+          <option value="credits">Missing credits</option>
+          <option value="recording">Missing recording year</option>
+        </select>
+      </label>
       <label class="chk" for="mono"><input type="checkbox" id="mono"> Mono only</label>
       <button type="button" class="lessbtn" id="less" aria-pressed="false" title="Least-played records (L)">Least played <span class="n">1</span></button>
       <button type="button" class="btn ghost" id="reset-filters-btn" title="Clear all filters (X)">Reset filters</button>
     </div></div>
   </section>
 
+  <div class="collection-status">
+    <strong>Collection status</strong>
+    <p id="cloud-status" role="status">Local file mode. Edits stay in this browser; save an HTML backup to transfer them.</p>
+    <p id="artwork-status" role="status" hidden=""></p>
+    <button type="button" class="btn ghost" id="artwork-retry" hidden="">Retry artwork</button>
+  </div>
   <div class="results-row">
     <p class="count" id="count" aria-live="polite"></p>
   </div>
@@ -1217,14 +1226,22 @@ dl.facts .p:hover,.a-timeline .p:hover{text-decoration-color:currentColor}
     <ul class="labels-view-list" id="labels-view-list"></ul>
   </section>
   <div id="out"></div>
-  <div class="collection-status">
-    <p id="cloud-status" role="status">Local file mode. Edits stay in this browser; save an HTML backup to transfer them.</p>
-    <p id="artwork-status" role="status" hidden=""></p>
-    <button type="button" class="btn ghost" id="artwork-retry" hidden="">Retry artwork</button>
-  </div>
 </div>
 
 <dialog id="dlg" aria-label="Record details" data-key="id:38459553"></dialog>
+<dialog id="cover-picker" class="form-dlg" aria-labelledby="cover-picker-title">
+  <div class="form-hero">
+    <button type="button" class="x" id="cover-picker-close" aria-label="Close cover chooser">✕</button>
+    <h2 id="cover-picker-title">Choose cover artwork</h2>
+    <p>Preview images from this exact Discogs release or upload your own. Discogs images may include backs and labels.</p>
+  </div>
+  <div class="form-body">
+    <div class="fld"><label for="cover-upload">Upload an image</label><input id="cover-upload" type="file" accept="image/jpeg,image/png,image/webp,image/gif"></div>
+    <p class="status" id="cover-picker-status" role="status"></p>
+    <div id="cover-choices" class="cover-choices" aria-label="Available artwork"></div>
+    <div class="form-actions"><button type="button" class="btn ghost" id="cover-picker-cancel">Cancel</button><button type="button" class="btn primary" id="cover-picker-save" disabled="">Save cover</button></div>
+  </div>
+</dialog>
 <dialog id="artist-dlg" class="artist" aria-label="Artist spotlight"></dialog>
 <dialog id="filters-dlg" class="form-dlg" aria-labelledby="filters-title">
   <div class="form-hero">
@@ -1532,6 +1549,8 @@ dl.facts .p:hover,.a-timeline .p:hover{text-decoration-color:currentColor}
       <h3>Collection</h3>
       <p>The hosted collection uses cloud storage. Only the signed-in owner can publish changes. The listening queue and display preferences stay on this device. Records and CDs remember their own sort order.</p>
       <p>Records and CDs search artist, album and track names only. Multi-word searches match a consecutive phrase within one name, ignoring case, accents and extra spaces. Notes, credits and labels are not searched. Hybrid SACDs with a CD layer appear in CDs; SACD-only discs do not. Shared releases link between both views.</p>
+      <p>Missing information filters show releases without cover artwork, a tracklist, composer or personnel credits, or a known recording year. They combine with your other filters and update as you add information.</p>
+      <p>Choose cover artwork in release details to preview images from the exact Discogs release or upload an image. Uploaded images also work offline. Changing a shared vinyl/CD release changes its cover in both views.</p>
       <p>The Artists view shows primary artists from records and CDs; select a portrait to open their spotlight. Featured artists and other contributors remain available in release credits. The Labels view browses main labels alphabetically; select a label to open its spotlight.</p>
       <p>Each release counts once under its main label: the first listed label by default, or your correction. Original label credits are kept.</p>
       <h3>Backups and release information</h3>
@@ -1924,7 +1943,13 @@ async function idbDelete(key){
     var timeout = setTimeout(function(){ timedOut = true; controller.abort(); },30000);
     try {
       var response = await fetch(cloud.url + path,Object.assign({},options,{headers:headers,signal:controller.signal}));
-      var text = await response.text(), body = text ? JSON.parse(text) : null;
+      var text = await response.text(), body = null;
+      if(text){
+        try { body = JSON.parse(text); }
+        catch(err){
+          if(response.ok) throw new Error('Cloud returned an invalid JSON response (HTTP '+response.status+').');
+        }
+      }
       if(!response.ok){
         var error = new Error(body && (body.message || body.msg || body.error_description || body.error) || 'Cloud HTTP ' + response.status);
         error.code = body && body.code; error.status = response.status; throw error;
@@ -2416,7 +2441,6 @@ async function idbDelete(key){
     return out;
   }
   var PORTRAITS = rekey(DATA.PORTRAITS);
-  function byName(map, name){ return map[artistKey(name)] || map[artistKey(legacyKey(name))] || ''; }
   function labelKey(s, exact){ var k = foldAccents(stripDiscogsSuffix(s)).toLowerCase().replace(/\s+/g,' ').trim(); return exact ? k : k === 'contemporary' ? 'contemporary records' : k === 'mack avenue' ? 'mack avenue records' : k; }
 
   /* ---------- caches (credits, summaries, artist bios / ids) ---------- */
@@ -3124,7 +3148,6 @@ async function idbDelete(key){
     o.folders = folders; o.plays = plays; o.sTier = sTier; o.hasRecords = list.some(function(r){ return !isCdFormat(r.f); }); o.minY = minY === 9999 ? 0 : minY; o.maxY = maxY;
   }
   function primaryArtists(){ return Object.keys(artistIndex).map(function(k){ return artistIndex[k]; }).filter(function(a){ return a.primary; }); }
-  function findArtist(name){ return artistIndex[artistIdentityKey(name)] || null; }
   function artistInitials(name){
     var parts = foldAccents(name).replace(/[^\w\s&']/g,' ').split(/\s+/).filter(Boolean);
     if(!parts.length) return '?';
@@ -3165,7 +3188,8 @@ async function idbDelete(key){
     label:{v:function(r){return mainLabel(r).toLowerCase();},dir:1}, year:{v:function(r){return r.y||null;},dir:-1},
     score:{v:function(r){return r.tr||null;},dir:-1}, plays:{v:function(r){return r.p;},dir:-1}
   };
-  var DEFAULTS = { q:'', folder:'All', tier:'any', fmt:'any', mono:false, least:false, sort:'added', dir:-1, view:'grid', theme:'auto', who:'', lab:'', jazz:'' };
+  var MISSING_LABELS = {cover:'Missing cover',tracks:'Missing tracklist',credits:'Missing credits',recording:'Missing recording year'};
+  var DEFAULTS = { q:'', folder:'All', tier:'any', fmt:'any', missing:'any', mono:false, least:false, sort:'added', dir:-1, view:'grid', theme:'auto', who:'', lab:'', jazz:'' };
   var NOT_SAVED = { who:1, lab:1 };   // artist/label filters live in the URL only
   var state = Object.assign({}, DEFAULTS);
   var mediaSort = {
@@ -3200,6 +3224,7 @@ async function idbDelete(key){
       switch(k){
         case 'q': state.q = v; break; case 'folder': state.folder = v; break;
         case 'tier': state.tier = v; break; case 'fmt': state.fmt = v; break;
+        case 'missing': if(Object.prototype.hasOwnProperty.call(MISSING_LABELS,v)) state.missing = v; break;
         case 'mono': state.mono = v==='1'; break; case 'least': state.least = v==='1'; break;
         case 'sort': if(KEYS[v]) state.sort = v; break; case 'dir': state.dir = v==='1'?1:-1; break;
         case 'theme': if(v==='light'||v==='dark'||v==='auto') state.theme = v; break;
@@ -3220,6 +3245,7 @@ async function idbDelete(key){
     if(state.view === 'timeline') state.view = 'jazz';
     if(state.view === 'cdmockup') state.view = 'cd';
     if(!KEYS[state.sort]){ state.sort = DEFAULTS.sort; state.dir = DEFAULTS.dir; }
+    if(state.missing !== 'any' && !Object.prototype.hasOwnProperty.call(MISSING_LABELS,state.missing)) state.missing = 'any';
     ['records','cd'].forEach(function(media){
       var saved = s.mediaSort && s.mediaSort[media];
       if(saved && KEYS[saved.sort] && (saved.dir === 1 || saved.dir === -1) &&
@@ -3250,6 +3276,7 @@ async function idbDelete(key){
       if(state.lab) p.push('label='+encodeURIComponent(state.lab));
       if(state.tier!==DEFAULTS.tier) p.push('tier='+state.tier);
       if(state.fmt!==DEFAULTS.fmt) p.push('fmt='+state.fmt);
+      if(state.missing!==DEFAULTS.missing) p.push('missing='+state.missing);
       if(state.mono) p.push('mono=1'); if(state.least) p.push('least=1');
       if(state.sort!==DEFAULTS.sort) p.push('sort='+state.sort);
       if(state.dir!==DEFAULTS.dir) p.push('dir='+(state.dir>0?'1':'0'));
@@ -3269,7 +3296,7 @@ async function idbDelete(key){
   }
   function resetFilters(){
     clearTimeout(searchTimer);
-    ['q','folder','tier','fmt','mono','least','sort','dir','who','lab'].forEach(function(k){ state[k] = DEFAULTS[k]; });
+    ['q','folder','tier','fmt','missing','mono','least','sort','dir','who','lab'].forEach(function(k){ state[k] = DEFAULTS[k]; });
     syncChips(); render();
   }
   function showOnly(kind, key){
@@ -3286,7 +3313,7 @@ async function idbDelete(key){
   var out = $('out'), countEl = $('count'), dlg = $('dlg'), artistDlg = $('artist-dlg');
   var chipsEl = $('chips'), genreSelect = $('genre-select');
   var qEl = $('q'), sortEl = $('sort'), dirEl = $('dir'), tierElSel = $('tier'),
-      fmtEl = $('fmt'), monoEl = $('mono'), lessEl = $('less');
+      fmtEl = $('fmt'), missingEl = $('missing'), monoEl = $('mono'), lessEl = $('less');
   var vGrid = $('vgrid'), vTable = $('vtable'), vCd = $('vcd'), vJazz = $('vjazz'), vArtists = $('vartists'), vLabels = $('vlabels');
   var artistsDlg = $('artists-dlg'), labelsDlg = $('labels-dlg');
 
@@ -3300,6 +3327,10 @@ async function idbDelete(key){
       if(state.folder!=='All' && r.g!==state.folder) continue;
       if(state.who && r.ek.indexOf(state.who)<0 && r.pk.indexOf(state.who)<0) continue;
       if(state.lab && r.lk.indexOf(state.lab)<0) continue;
+      if(state.missing === 'cover' && r.img) continue;
+      if(state.missing === 'tracks' && (r.trk || []).some(function(track){ return !!trim(track); })) continue;
+      if(state.missing === 'credits' && (trim(r.comp) || (r.pers || []).some(function(person){ return person && trim(person.n); }))) continue;
+      if(state.missing === 'recording' && recordingDate(r)) continue;
       if(!cds){
         if(state.tier==='none'){ if(r.s) continue; }
         else if(state.tier==='CD'){ if(r.s!=='C' && r.s!=='D') continue; }
@@ -3345,6 +3376,10 @@ async function idbDelete(key){
       b.classList.add('has-cover');
       var img = el('img','cover'); setImageSource(img,r.img); img.alt = ''; img.loading = 'lazy'; img.decoding = 'async';
       b.append(img); b.append(el('span','veil'));
+    } else {
+      var placeholder = el('span','cover-placeholder'); placeholder.setAttribute('aria-hidden','true');
+      placeholder.append(el('span','cover-placeholder-disc'),el('span','cover-placeholder-label','No cover'));
+      b.append(placeholder);
     }
     var content = el('div','content');
     content.append(el('span','cat', r.c));
@@ -3629,6 +3664,7 @@ async function idbDelete(key){
   function filterPill(text, kind){
     var b = el('button','pill'); b.type = 'button'; b.dataset.clearFilter = kind;
     b.title = 'Remove this filter';
+    b.setAttribute('aria-label','Remove filter: '+text);
     b.append(document.createTextNode(text + ' '), el('span','', '✕'));
     return b;
   }
@@ -3752,15 +3788,17 @@ async function idbDelete(key){
 
     countEl.textContent = '';
     countEl.append(el('span','','Showing '+current.length+' of '+collection.length+' '+(cds ? 'CD entries' : 'records')));
+    var activeCount = (cds ? ['q','folder','missing','who','lab'] : ['q','folder','tier','fmt','missing','mono','least','who','lab']).filter(function(k){ return state[k] !== DEFAULTS[k]; }).length;
+    if(activeCount) countEl.append(el('span','filter-caption','Active filters:'));
     [
       ['q', state.q ? 'Search: ' + state.q : ''],
       ['folder', state.folder !== DEFAULTS.folder ? 'Folder: ' + state.folder : ''],
       ['tier', !cds && state.tier !== DEFAULTS.tier ? 'Score: ' + state.tier : ''],
       ['fmt', !cds && state.fmt !== DEFAULTS.fmt ? 'Format: ' + state.fmt : ''],
+      ['missing', state.missing !== DEFAULTS.missing ? MISSING_LABELS[state.missing] : ''],
       ['mono', !cds && state.mono ? 'Mono only' : ''],
       ['least', !cds && state.least ? 'Least played' : '']
     ].forEach(function(pair){ if(pair[1]) countEl.append(filterPill(pair[1], pair[0])); });
-    var activeCount = (cds ? ['q','folder','who','lab'] : ['q','folder','tier','fmt','mono','least','who','lab']).filter(function(k){ return state[k] !== DEFAULTS[k]; }).length;
     $('filters-btn').textContent = 'Filters' + (activeCount ? ' · ' + activeCount : '');
     $('filters-show').textContent = 'Show ' + plural(current.length, unit);
     if(state.who){ countEl.append(el('span','sep','·')); countEl.append(filterPill('Artist: ' + artistIndex[state.who].name, 'who')); }
@@ -3777,7 +3815,7 @@ async function idbDelete(key){
     lessEl.setAttribute('aria-pressed', String(state.least));
     lessEl.querySelector('.n').textContent = lastMin==null?'–':String(lastMin);
     sortEl.value = state.sort; tierElSel.value = state.tier;
-    fmtEl.value = state.fmt; monoEl.checked = state.mono;
+    fmtEl.value = state.fmt; missingEl.value = state.missing; monoEl.checked = state.mono;
     if(document.activeElement !== qEl) qEl.value = state.q;
     dirEl.textContent = state.dir>0?'↑':'↓';
     dirEl.setAttribute('aria-label','Sort direction: '+(state.dir>0?'ascending':'descending'));
@@ -4364,6 +4402,10 @@ async function idbDelete(key){
       mediaLink.type = 'button'; mediaLink.dataset.mediaView = cd ? 'grid' : 'cd';
       body.append(mediaLink);
     }
+    var coverButton = el('button','btn','Choose cover artwork'); coverButton.type = 'button'; coverButton.dataset.chooseCover = '1';
+    coverButton.disabled = !r.id;
+    if(!r.id) coverButton.title = 'A release ID is required to save artwork.';
+    body.append(coverButton);
     if(r.g === 'Jazz') body.append(jazzStyleEditor(r));
     body.append(recordingEditor(r),mainLabelEditor(r));
     body.append(technical, credits);
@@ -4402,7 +4444,7 @@ async function idbDelete(key){
 
     dlg.append(head, body);
     if(cloud.enabled && (!cloud.session || !cloud.ready || cloud.conflict)){
-      dlg.querySelectorAll('textarea, select[data-edit], .jazz-editor input, .jazz-editor button, .recording-editor input, .recording-editor button, .main-label-editor input, .main-label-editor button, [data-play], [data-remove], [data-summary]').forEach(function(control){ control.disabled = true; });
+      dlg.querySelectorAll('textarea, select[data-edit], .jazz-editor input, .jazz-editor button, .recording-editor input, .recording-editor button, .main-label-editor input, .main-label-editor button, [data-play], [data-remove], [data-summary], [data-choose-cover]').forEach(function(control){ control.disabled = true; });
     }
     if(!dlg.open) dlg.showModal();
     moveNotice();
@@ -5234,6 +5276,138 @@ async function idbDelete(key){
     if(!res2.ok) throw new Error('Image proxy HTTP ' + res2.status);
     return await downscale(await res2.blob(), maxW, quality);
   }
+
+  var coverPicker = $('cover-picker'), coverChoices = [], coverPickerKey = '', coverPickerVersion = 0, coverPickerBusy = false;
+  function coverContext(r){
+    return {source:DATA.COVERS[r.id] || '',bakedAt:BAKED_AT,restoreAt:localStorage.getItem(HTML_RESTORE_KEY) || ''};
+  }
+  function coverPickerStatus(message, error){
+    $('cover-picker-status').textContent = message;
+    $('cover-picker-status').className = error ? 'status err' : 'status';
+  }
+  function coverPickerControls(){
+    $('cover-picker-close').disabled = coverPickerBusy;
+    $('cover-picker-cancel').disabled = coverPickerBusy;
+    $('cover-upload').disabled = coverPickerBusy;
+    $('cover-picker-save').disabled = coverPickerBusy || !coverChoices.some(function(choice){ return choice.selected && !choice.current; });
+  }
+  function addCoverChoice(source, label, current, remote){
+    var choice = {source:source,current:current,remote:remote,selected:false};
+    var button = el('button','cover-choice'), image = el('img');
+    button.type = 'button'; button.dataset.coverChoice = String(coverChoices.length);
+    button.setAttribute('aria-pressed','false');
+    image.alt = ''; image.loading = 'lazy'; image.decoding = 'async';
+    if(remote){
+      image.onerror = function(){
+        button.disabled = true;
+        button.append(el('span','status err','Preview unavailable'));
+        if(choice.selected){ choice.selected = false; button.setAttribute('aria-pressed','false'); coverPickerControls(); }
+      };
+      image.src = FN + 'discogs?img=' + encodeURIComponent(source);
+    } else setImageSource(image,source);
+    button.append(image,el('span','',label));
+    if(current) button.disabled = true;
+    coverChoices.push(choice); $('cover-choices').append(button);
+    return choice;
+  }
+  function validDiscogsImage(value){
+    if(typeof value !== 'string') return false;
+    try {
+      var url = new URL(value);
+      return url.protocol === 'https:' && /^(i|img)\.discogs\.com$/i.test(url.hostname);
+    } catch(err){ return false; }
+  }
+  function selectCoverChoice(index){
+    coverChoices.forEach(function(choice,i){ choice.selected = i === index && !choice.current; });
+    $('cover-choices').querySelectorAll('button').forEach(function(button){
+      button.setAttribute('aria-pressed',String(coverChoices[Number(button.dataset.coverChoice)].selected));
+    });
+    coverPickerControls();
+  }
+  async function openCoverPicker(r){
+    if(!cloudCanEdit()) return;
+    if(!r.id){ notify('A release ID is required to save artwork.',null,true); return; }
+    coverPickerKey = r.key; coverChoices = []; coverPickerBusy = false;
+    var version = ++coverPickerVersion;
+    $('cover-choices').textContent = ''; $('cover-upload').value = '';
+    if(r.img) addCoverChoice(r.img,'Current cover',true,false);
+    coverPickerControls();
+    coverPicker.showModal(); moveNotice();
+    if(!netOK()){
+      coverPickerStatus('Discogs images are unavailable offline. You can upload an image instead.');
+      return;
+    }
+    coverPickerStatus('Loading images from this Discogs release...');
+    try {
+      var release = await dgRelease(r.id);
+      if(version !== coverPickerVersion || !coverPicker.open) return;
+      if(String(release.id) !== String(r.id)) throw new Error('Discogs returned a different release ID.');
+      var images = [];
+      if(validDiscogsImage(release.cover_image)) images.push({uri:release.cover_image,type:'primary'});
+      if(Array.isArray(release.images)) release.images.forEach(function(image){
+        if(image && validDiscogsImage(image.uri) && !images.some(function(item){ return item.uri === image.uri; })) images.push(image);
+      });
+      images.forEach(function(image,i){
+        addCoverChoice(image.uri,'Discogs image '+(i+1)+(image.type === 'primary' ? ' · primary' : ''),false,true);
+      });
+      coverPickerStatus(images.length ? 'Select an image and save to replace the current cover.' : 'Discogs has no available images for this release. You can upload an image.');
+    } catch(err){
+      if(version === coverPickerVersion && coverPicker.open) coverPickerStatus('Could not load Discogs images: '+fetchError(err)+' You can upload an image.',true);
+    }
+  }
+  $('cover-choices').addEventListener('click',function(event){
+    var button = event.target.closest('button[data-cover-choice]');
+    if(button && !coverPickerBusy) selectCoverChoice(Number(button.dataset.coverChoice));
+  });
+  $('cover-upload').addEventListener('change',async function(event){
+    var file = event.target.files[0], version = coverPickerVersion;
+    if(!file) return;
+    if(!/^image\/(?:jpeg|png|webp|gif)$/i.test(file.type) || file.size > 10 * 1024 * 1024){
+      coverPickerStatus('Choose a JPEG, PNG, WebP or GIF image up to 10 MB.',true); event.target.value = ''; return;
+    }
+    coverPickerBusy = true; coverPickerControls(); coverPickerStatus('Preparing image...');
+    try {
+      var image = await downscale(file,400,0.78);
+      if(version !== coverPickerVersion || !coverPicker.open) return;
+      addCoverChoice(image,'Uploaded image',false,false);
+      selectCoverChoice(coverChoices.length-1);
+      coverPickerStatus('Preview the uploaded image, then save to replace the current cover.');
+    } catch(err){
+      if(version === coverPickerVersion && coverPicker.open) coverPickerStatus('Could not read the image: '+err.message,true);
+    } finally {
+      if(version === coverPickerVersion){ coverPickerBusy = false; coverPickerControls(); }
+      event.target.value = '';
+    }
+  });
+  $('cover-picker-save').addEventListener('click',async function(){
+    var r = byKey[coverPickerKey], choice = coverChoices.find(function(item){ return item.selected && !item.current; });
+    if(!r || !choice || !cloudCanEdit()) return;
+    coverPickerBusy = true; coverPickerControls(); coverPickerStatus('Saving cover...');
+    try {
+      var image = choice.remote ? await imageToDataURL(choice.source,400,0.78) : choice.source;
+      if(byKey[r.key] !== r || !cloudCanEdit()) throw new Error('Editing is no longer available or the release changed.');
+      if(!cloud.enabled || (!cloud.published && !cloud.hostedShell)){
+        var context = coverContext(r);
+        await idbPut('cover-choice:'+r.id,{image:image,source:context.source,bakedAt:context.bakedAt,restoreAt:context.restoreAt});
+      }
+      r.img = image;
+      cloudChanged();
+      coverPickerBusy = false; coverPicker.close();
+      render(); renderDetail(r.key,{keepScroll:true});
+      var button = dlg.querySelector('[data-choose-cover]'); if(button) button.focus({preventScroll:true});
+      notify(cloud.enabled ? 'Cover selected. Check collection status for cloud save confirmation.' : 'Cover saved on this device. Save an HTML backup to transfer it.');
+    } catch(err){
+      coverPickerStatus('Could not save the cover: '+(choice.remote ? fetchError(err) : String(err && err.message || err)),true);
+    } finally { coverPickerBusy = false; coverPickerControls(); }
+  });
+  $('cover-picker-close').addEventListener('click',function(){ if(!coverPickerBusy) coverPicker.close(); });
+  $('cover-picker-cancel').addEventListener('click',function(){ if(!coverPickerBusy) coverPicker.close(); });
+  coverPicker.addEventListener('cancel',function(event){ if(coverPickerBusy) event.preventDefault(); });
+  coverPicker.addEventListener('close',function(){
+    coverPickerVersion++; coverChoices = []; coverPickerKey = '';
+    if(cloud.artwork.observer) $('cover-choices').querySelectorAll('img[data-cloud-asset]').forEach(function(img){ cloud.artwork.observer.unobserve(img); });
+    $('cover-choices').textContent = '';
+  });
 
   /* ---------- Discogs artist photos + bios ---------- */
   function cleanDiscogsMarkup(s){
@@ -6534,13 +6708,15 @@ async function idbDelete(key){
       var scannerScript = root.querySelector('#barcode-scanner-library'); if(scannerScript) scannerScript.remove();
       root.removeAttribute('data-theme');
       ['out','artists-view-grid','artists-view-total','labels-view-nav','labels-view-list','labels-view-total','stats','chips','genre-select','count','dlg','artist-dlg','artists-list','labels-list','artists-meta','labels-meta','add-preview',
-       'add-barcode-results','add-camera-status','folder-suggest','folder-list-inline','covers-log','photos-log','add-status','export-status','queue-list','notice-message','random-status','discovery-results','discovery-status','discovery-wishlist-list','jazz-fetch-log','jazz-fetch-status'].forEach(function(id){
+       'add-barcode-results','add-camera-status','folder-suggest','folder-list-inline','covers-log','photos-log','cover-choices','cover-picker-status','add-status','export-status','queue-list','notice-message','random-status','discovery-results','discovery-status','discovery-wishlist-list','jazz-fetch-log','jazz-fetch-status'].forEach(function(id){
         var n = root.querySelector('#' + id); if(n) n.textContent = '';
       });
       root.querySelector('#jazz-fetch-progress').value = 0;
       root.querySelector('#jazz-fetch-start').disabled = false;
       root.querySelector('#jazz-fetch-stop').disabled = true;
       root.querySelector('#details-artists').disabled = false;
+      root.querySelector('#cover-picker-save').disabled = true;
+      root.querySelector('#cover-upload').value = '';
       root.querySelector('#details-artists').checked = false;
       root.querySelector('#details-artists').removeAttribute('checked');
       root.querySelector('#discovery-submit').disabled = false;
@@ -6699,7 +6875,7 @@ async function idbDelete(key){
     var queued = listeningQueue.filter(function(key){ return byKey[key] && !isCdFormat(byKey[key].f); }).length;
     var queue = $('queue-btn');
     queue.textContent = mobile ? 'Play next \u00b7 '+queued : 'Play next ('+queued+')';
-    queue.hidden = mobile ? queued === 0 : state.view === 'cd';
+    queue.hidden = state.view === 'cd' || (mobile && queued === 0);
     moreEl.dataset.view = state.view;
     if(countEl.firstElementChild){
       countEl.firstElementChild.textContent = mobile
@@ -6707,7 +6883,11 @@ async function idbDelete(key){
         : 'Showing '+current.length+' of '+collectionForView().length+' '+(state.view === 'cd' ? 'CD entries' : 'records');
     }
     var folderPill = countEl.querySelector('[data-clear-filter="folder"]');
-    if(folderPill) folderPill.firstChild.nodeValue = (mobile ? state.folder : 'Folder: '+state.folder)+' ';
+    if(folderPill){
+      var folderLabel = (mobile ? 'Genre: ' : 'Folder: ')+state.folder;
+      folderPill.firstChild.nodeValue = folderLabel+' ';
+      folderPill.setAttribute('aria-label','Remove filter: '+folderLabel);
+    }
   }
   function placeFilters(){
     var focused = document.activeElement;
@@ -6888,6 +7068,7 @@ async function idbDelete(key){
   dirEl.addEventListener('click', function(){ state.dir = -state.dir; render(); });
   tierElSel.addEventListener('change', function(e){ state.tier = e.target.value; render(); });
   fmtEl.addEventListener('change', function(e){ state.fmt = e.target.value; render(); });
+  missingEl.addEventListener('change', function(e){ state.missing = e.target.value; render(); });
   monoEl.addEventListener('change', function(e){ state.mono = e.target.checked; render(); });
   function toggleLeast(){
     if(state.view === 'cd'){ notify('CDs are catalogue-only. Least played is available for records.',null,true); return; }
@@ -6992,6 +7173,7 @@ async function idbDelete(key){
       dlg.querySelector('[data-media-view]').focus({preventScroll:true});
       return;
     }
+    if(b.dataset.chooseCover){ openCoverPicker(r); return; }
     if(b.dataset.play){ logPlay(r, +b.dataset.play); return; }
     if(b.dataset.queueAdd){ addToQueue(r); return; }
     if(b.dataset.retryCredits){ b.disabled = true; b.textContent = 'Loading credits…'; loadCredits(r); return; }
@@ -7231,6 +7413,15 @@ async function idbDelete(key){
           var raw = key.slice(9);
           var a = artistIndex[raw] || artistIndex[artistIdentityKey(raw)];
           if(a && !a.portrait && !(cloud.enabled && (cloud.published || cloud.hostedShell))){ a.portrait = val; portraits++; }
+        }
+      });
+      Object.keys(store).forEach(function(key){
+        if(key.indexOf('cover-choice:') !== 0) return;
+        var r = byKey['id:' + parseInt(key.slice(13),10)], choice = store[key];
+        if(!r || !choice || typeof choice.image !== 'string') return;
+        var context = coverContext(r);
+        if(choice.source === context.source && choice.bakedAt === context.bakedAt && choice.restoreAt === context.restoreAt){
+          r.img = choice.image; covers++;
         }
       });
       if(covers || portraits) render();
