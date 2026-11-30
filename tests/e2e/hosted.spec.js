@@ -225,7 +225,50 @@ test('Jazz explorer shows each album once across editions and media without chan
   await page.locator('#vgrid').click();
   await expect(page.locator('#out .tile')).toHaveCount(5);
   await page.locator('#vcd').click();
-  await expect(page.locator('#out .cd-case')).toHaveCount(3);
+  await expect(page.locator('#out .cd-item')).toHaveCount(3);
+});
+
+test('CD cards use the record layout and keep long names and mixed releases usable', async ({ page }) => {
+  const artist = 'Ella Fitzgerald and Louis Armstrong with an exceptionally long ensemble name';
+  const payload = {
+    CSV: 'Artist,Title,release_id,Format,Released,Collection Personal Score,Collection # of Auditions\n' +
+      `${artist},Record edition,777221,LP,2024,S-Tier,5\n` +
+      `${artist},CD edition with a long album title that should fit the card,777222,CD,2025,S-Tier,5\n` +
+      'Mixed Artist,Mixed edition,777223,LP + CD,2023,B-Tier,2\n',
+    META: {}, EXTRA: {}, COVERS: { '777222': HASH }, PORTRAITS: {}
+  };
+  await mockCloud(page, { payload });
+  await page.goto('/hosted.html');
+  for (const width of [390, 1100]) {
+    await page.setViewportSize({ width, height: 900 });
+    await page.locator('#vgrid').click();
+    const record = page.locator('#out .tile').filter({ hasText: 'Record edition' });
+    const layout = await record.locator('.artist').evaluate(node => {
+      const style = getComputedStyle(node);
+      return { fontSize: style.fontSize, lineClamp: style.webkitLineClamp };
+    });
+    const recordWidth = await record.evaluate(node => node.getBoundingClientRect().width);
+    await page.locator('#vcd').click();
+    const cd = page.locator('#out .cd-item').filter({ hasText: 'CD edition' });
+    await expect(cd).toHaveAttribute('aria-label', `${artist} — CD edition with a long album title that should fit the card. Open CD details.`);
+    await expect(cd.locator('img.cover')).toBeVisible();
+    await expect(cd.locator('.dots, .tier')).toHaveCount(0);
+    expect(await cd.locator('.artist').evaluate(node => {
+      const style = getComputedStyle(node);
+      return { fontSize: style.fontSize, lineClamp: style.webkitLineClamp };
+    })).toEqual(layout);
+    expect(layout.lineClamp).toBe('2');
+    expect(await cd.evaluate(node => node.getBoundingClientRect().width)).toBeCloseTo(recordWidth, 1);
+    expect(await cd.locator('.artist').evaluate(node => node.getBoundingClientRect().height / parseFloat(getComputedStyle(node).lineHeight))).toBeLessThanOrEqual(2.1);
+    const mixed = page.locator('#out .cd-item').filter({ hasText: 'Mixed edition' });
+    await expect(mixed).toContainText('CD · also in Records');
+    await expect(mixed.locator('img')).toHaveCount(0);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+    await cd.focus();
+    await page.keyboard.press('Enter');
+    await expect(page.getByRole('dialog', { name: 'CD details' })).toBeVisible();
+    await page.keyboard.press('Escape');
+  }
 });
 
 test('Jazz explorer mobile search, filters, related navigation and empty styles', async ({ page }) => {
