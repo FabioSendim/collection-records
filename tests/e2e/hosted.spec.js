@@ -146,6 +146,127 @@ async function openReleaseInformation(page) {
   await page.locator('#details-btn').click();
 }
 
+test('Jazz explorer uses owned records, saved covers and recording dates', async ({ page }) => {
+  const payload = {
+    CSV: 'Artist,Title,release_id,Format,CollectionFolder,Year,Recording Year Start,Recording Year End,Recording Date Status,Jazz Style Override\n' +
+      'A Artist,Later session,777201,LP,Jazz,2020,1965,1965,user,"[""modal""]"\n' +
+      'M Artist,Unknown session,777202,LP,Jazz,1940,,,unknown,"[""modal""]"\n' +
+      'Z Artist,Earlier session,777203,LP,Jazz,2022,1950,1950,user,"[""modal"",""hard-bop""]"\n' +
+      'A Artist,Later session,777204,CD,Jazz,2000,,,unknown,"[""modal""]"\n',
+    META: {}, EXTRA: {}, COVERS: { '777201': HASH }, PORTRAITS: {}
+  };
+  await mockCloud(page, { payload });
+  await page.goto('/hosted.html#view=jazz&style=modal');
+  await expect(page.locator('.jazz-card')).toHaveCount(3);
+  await expect(page.locator('.jazz-hero-foot')).toContainText('3 albums in your collection');
+  await expect(page.locator('.jazz-card .record-title')).toHaveText(['Later session', 'Unknown session', 'Earlier session']);
+  await page.locator('.jazz-card img').scrollIntoViewIfNeeded();
+  await expect(page.locator('.jazz-card img')).toHaveAttribute('src', IMAGE);
+  for (const width of [320, 390, 600]) {
+    await page.setViewportSize({ width, height: 844 });
+    const row = await page.locator('.jazz-card').evaluateAll(cards => cards.map(card => {
+      const { top, left, right } = card.getBoundingClientRect();
+      return { top, left, right };
+    }));
+    expect(row.every(card => Math.abs(card.top - row[0].top) < 1)).toBe(true);
+    expect(row[0].right).toBeLessThan(row[1].left);
+    expect(row[1].right).toBeLessThan(row[2].left);
+  }
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await page.locator('#jazz-album-sort').selectOption('year');
+  await expect(page.locator('.jazz-card .record-title')).toHaveText(['Earlier session', 'Later session', 'Unknown session']);
+  await expect(page.locator('.jazz-card-date').first()).toContainText('Recorded 1950');
+  await page.locator('.jazz-card').first().click();
+  await expect(page.locator('#dlg')).toBeVisible();
+  await expect(page.locator('#dlg')).toContainText('Earlier session');
+  await page.keyboard.press('Escape');
+  await page.locator('#jazz-album-sort').selectOption('artist');
+  await expect(page.locator('.jazz-card .record-title').first()).toHaveText('Later session');
+  await page.locator('.jazz-choice[data-jazz-select="hard-bop"]').click();
+  await expect(page.locator('.jazz-card .record-title')).toHaveText(['Earlier session']);
+  await page.goBack();
+  await expect(page.locator('#jazz-style-name')).toHaveText('Modal jazz');
+  await page.reload();
+  await expect(page.locator('#jazz-style-name')).toHaveText('Modal jazz');
+});
+
+test('Jazz explorer shows each album once across editions and media without changing collection entries', async ({ page }) => {
+  const payload = {
+    CSV: 'Artist,Title,release_id,Format,CollectionFolder,Jazz Style Override\n' +
+      'Miles Davis,Kind Of Blue,777211,LP,Jazz,"[""modal""]"\n' +
+      'Miles Davis,Kind of Blue,777212,CD,Jazz,"[""modal""]"\n' +
+      'Miles Davis,Kind Of Blue,777213,LP,Jazz,"[""hard-bop""]"\n' +
+      'Miles Davis,Kind Of Blue,777214,LP,Jazz,[]\n' +
+      'Other Artist,Kind Of Blue,777215,CD,Jazz,"[""modal""]"\n' +
+      'Solo Artist,CD Exclusive,777216,CD,Jazz,"[""modal""]"\n' +
+      'Solo Artist,Session (1),777217,LP,Jazz,"[""modal""]"\n' +
+      'Solo Artist,Session (2),777218,LP,Jazz,"[""modal""]"\n',
+    META: {}, EXTRA: {}, COVERS: { '777212': HASH }, PORTRAITS: {}
+  };
+  await mockCloud(page, { payload });
+  await page.goto('/hosted.html#view=jazz&style=modal');
+  await expect(page.locator('.jazz-card')).toHaveCount(5);
+  const miles = page.locator('.jazz-card').filter({ hasText: 'Miles Davis' });
+  await expect(miles).toHaveCount(1);
+  await expect(miles.locator('img')).toHaveCount(1);
+  await expect(page.locator('.jazz-card').filter({ hasText: 'Other Artist' })).toHaveCount(1);
+  await expect(page.locator('.jazz-card').filter({ hasText: 'CD Exclusive' })).toHaveCount(1);
+  await expect(page.locator('.jazz-hero-foot')).toContainText('5 albums in your collection');
+  await expect(page.locator('[data-jazz-select="unclassified"] .jazz-choice-count')).toHaveText('0');
+  await page.locator('.jazz-context > summary').click();
+  await expect(page.locator('.jazz-key-match').filter({ hasText: 'Miles Davis' })).toHaveCount(1);
+  await miles.click();
+  await expect(page.locator('#dlg')).toBeVisible();
+  await expect(page.locator('#dlg')).toContainText('Kind of Blue');
+  await page.keyboard.press('Escape');
+  await page.locator('.jazz-choice[data-jazz-select="hard-bop"]').click();
+  await expect(page.locator('.jazz-card')).toHaveCount(1);
+  await expect(page.locator('.jazz-card')).toContainText('Miles Davis');
+  await page.locator('#vgrid').click();
+  await expect(page.locator('#out .tile')).toHaveCount(5);
+  await page.locator('#vcd').click();
+  await expect(page.locator('#out .cd-case')).toHaveCount(3);
+});
+
+test('Jazz explorer mobile search, filters, related navigation and empty styles', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await mockCloud(page);
+  await page.goto('/hosted.html#view=jazz');
+  await expect(page.locator('.jazz-choice')).toHaveCount(19);
+  await expect(page.locator('.jazz-detail')).toBeHidden();
+  await page.locator('#jazz-search').fill('space, repetition');
+  await expect(page.locator('.jazz-choice')).toHaveCount(1);
+  await page.locator('.jazz-choice').click();
+  await expect(page.locator('#jazz-style-name')).toHaveText('Modal jazz');
+  await expect(page.locator('.jazz-browse')).toBeHidden();
+  await expect(page.locator('.jazz-card .record-title')).toHaveText(['Cloud Test Album']);
+  await page.locator('.jazz-related-links [data-jazz-select="post-bop"]').click();
+  await expect(page.locator('#jazz-style-name')).toHaveText('Post-bop');
+  await expect(page.locator('.jazz-detail')).toContainText('No albums in your collection for this style yet');
+  await page.goBack();
+  await expect(page.locator('#jazz-style-name')).toHaveText('Modal jazz');
+  await page.locator('.jazz-back').click();
+  await expect(page.locator('#jazz-search')).toHaveValue('space, repetition');
+  await page.locator('#jazz-search').fill('no-such-style');
+  await expect(page.locator('.jazz-search-empty')).toBeVisible();
+  await page.getByRole('button', { name: 'Clear search & filters', exact: true }).click();
+  await page.getByRole('button', { name: 'In my collection', exact: true }).click();
+  await expect(page.locator('.jazz-choice')).toHaveCount(1);
+  await page.getByRole('button', { name: 'All styles', exact: true }).click();
+  await page.locator('.jazz-choice[data-jazz-select="modal"]').click();
+  for (const width of [320, 390, 600, 1000]) {
+    await page.setViewportSize({ width, height: 844 });
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  }
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.locator('.jazz-back').click();
+  await expect(page.locator('.jazz-choice')).toHaveCount(19);
+  for (const width of [320, 390, 600]) {
+    await page.setViewportSize({ width, height: 844 });
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  }
+});
+
 test('Artists and Labels stay accessible without redundant collection tools', async ({ page }) => {
   await mockCloud(page);
   await page.goto('/hosted.html');
@@ -769,34 +890,48 @@ test('local removal blocks failed writes and remains durable if later cleanup fa
   await expect(release).toHaveCount(0);
 });
 
-test('shared releases search only the notes belonging to the active media view', async ({ page }) => {
+test('Records and CDs search consecutive phrases in artist, album and individual track names only', async ({ page }) => {
   const payload = collectionPayload();
-  payload.CSV = 'Artist,Title,release_id,Format,CollectionFolder,Collection Revision Notes,Collection Extra Notes,CD Comments\n' +
-    'Split Artist,Both Media,777001,LP + CD,Jazz,vinylmarker,extramarker,caf\u00e9cdmarker\n';
+  payload.CSV = 'Artist,Title,release_id,Format,CollectionFolder,Label,Catalog#,Collection Revision Notes,Collection Extra Notes,CD Comments\n' +
+    'Gr\u00e1nt Green,Green Street,777001,LP + CD,Jazz,labelmarker,catmarker,vinylmarker,extramarker,commentmarker\n' +
+    'Bennie Green,Back On The Scene,777002,LP + CD,Jazz,,,,,\n' +
+    "George Kawaguchi,George And Sleepy,777003,LP + CD,Jazz,,,,,\n" +
+    'Green,Street,777004,LP + CD,Jazz,,,,,\n' +
+    'Boundary Artist,Separate Tracks,777005,LP + CD,Jazz,,,,,\n';
+  payload.EXTRA = { credits: {
+    '777001': { comp: 'composermarker', pers: [{ n: 'musicianmarker', r: 'Piano' }], trk: ['Main Theme'] },
+    '777002': { trk: ['Green Street'] },
+    '777003': { trk: ['On Green Dolphin Street', 'The Breeze And I'] },
+    '777005': { trk: ['Green', 'Street'] }
+  } };
+  payload.COVERS = {}; payload.PORTRAITS = {};
   await mockCloud(page, { payload });
   await page.goto('/hosted.html');
-  await expect(page.locator('#out .tile')).toHaveCount(1);
-  for (const term of ['vinylmarker', 'extramarker']) {
-    await page.locator('#q').fill(term);
-    await expect(page.locator('#count')).toContainText('Search: ' + term);
-    await expect(page.locator('#out .tile')).toHaveCount(1);
+  for (const view of ['grid', 'cd']) {
+    await page.locator(view === 'cd' ? '#vcd' : '#vgrid').click();
+    const items = page.locator(view === 'cd' ? '#out .cd-item' : '#out .tile');
+    await expect(items).toHaveCount(5);
+    for (const term of ['green street', '  GREEN   STREET  ']) {
+      await page.locator('#q').fill(term);
+      await expect(page.locator('#count')).toContainText('Search: ' + term);
+      await expect(items).toHaveCount(2);
+      await expect(items.filter({ hasText: 'Green Street' })).toHaveCount(1);
+      await expect(items.filter({ hasText: 'Back On The Scene' })).toHaveCount(1);
+    }
+    for (const [term, title] of [['grant green', 'Green Street'], ['back on the scene', 'Back On The Scene'], ['the breeze and i', 'George And Sleepy']]) {
+      await page.locator('#q').fill(term);
+      await expect(page.locator('#count')).toContainText('Search: ' + term);
+      await expect(items).toHaveCount(1);
+      await expect(items).toContainText(title);
+    }
+    for (const term of ['vinylmarker', 'extramarker', 'commentmarker', 'labelmarker', 'catmarker', 'composermarker', 'musicianmarker', 'Jazz']) {
+      await page.locator('#q').fill(term);
+      await expect(page.locator('#count')).toContainText('Search: ' + term);
+      await expect(items).toHaveCount(0);
+    }
+    await page.locator('#q').fill('');
+    await expect(items).toHaveCount(5);
   }
-  await page.locator('#q').fill('cafecdmarker');
-  await expect(page.locator('#out .tile')).toHaveCount(0);
-  await page.locator('#vcd').click();
-  await expect(page.locator('#out .cd-item')).toHaveCount(1);
-  for (const term of ['vinylmarker', 'extramarker']) {
-    await page.locator('#q').fill(term);
-    await expect(page.locator('#count')).toContainText('Search: ' + term);
-    await expect(page.locator('#out .cd-item')).toHaveCount(0);
-  }
-  await page.locator('#q').fill('Split cafecdmarker');
-  await expect(page.locator('#out .cd-item')).toHaveCount(1);
-  await page.locator('#q').fill('Both Media');
-  await expect(page.locator('#count')).toContainText('Search: Both Media');
-  await expect(page.locator('#out .cd-item')).toHaveCount(1);
-  await page.locator('#vgrid').click();
-  await expect(page.locator('#out .tile')).toHaveCount(1);
 });
 
 test('mixed releases share both views without duplicating saves or exposing vinyl controls in CDs', async ({ page }) => {
@@ -944,8 +1079,8 @@ test('CD-specific comments persist offline and survive an HTML backup', async ({
   const queue = await page.locator('#queue-list li').first().elementHandle();
   await page.getByRole('textbox', { name: 'Comments', exact: true }).fill('Offline CD comments, with "quotes"\nand another line');
   await page.locator('#dlg .x').click();
-  await page.locator('#q').fill('Offline CD comments');
-  await expect(page.locator('#count')).toContainText('Search: Offline CD comments');
+  await page.locator('#q').fill('Omega Alive');
+  await expect(page.locator('#count')).toContainText('Search: Omega Alive');
   await expect(page.locator('#out .cd-item')).toHaveCount(1);
   expect(await chips.evaluate(node => node.isConnected)).toBe(true);
   expect(await queue.evaluate(node => node.isConnected)).toBe(true);
@@ -1796,7 +1931,7 @@ test('read-only visitors cannot refresh saved biographies', async ({ page }) => 
   await expect(page.locator('#notice')).toContainText('Sign in as the owner');
 });
 
-test('collection totals omit composers while retaining composer search and credits', async ({ page }) => {
+test('collection totals omit composers while retaining composer credits', async ({ page }) => {
   const payload = collectionPayload();
   payload.CSV = 'Artist,Title,release_id,Format,Label\n' +
     'Lead Featuring Guest One,First,15928051,LP,Contemporary\n' +
@@ -1830,6 +1965,9 @@ test('collection totals omit composers while retaining composer search and credi
   await expect(page.locator('#labels-view-nav [data-letter="other"]')).toBeHidden();
   await page.locator('#vcd').click();
   await page.locator('#q').fill('Composer Two');
+  await expect(page.locator('#count')).toContainText('Search: Composer Two');
+  await expect(page.locator('#out .cd-item')).toHaveCount(0);
+  await page.locator('#q').fill('Solo');
   await expect(page.locator('#out .cd-item')).toHaveCount(1);
   await page.locator('#out .cd-item').click();
   await expect(page.getByRole('dialog', { name: 'CD details' })).toContainText('Composer Two');

@@ -653,48 +653,73 @@ dl.facts .p:hover,.a-timeline .p:hover{text-decoration-color:currentColor}
 .notice button{min-width:44px;min-height:44px}
 .inline-feedback{font-size:13px;color:var(--ink-2);margin:8px 0 0}
 .inline-feedback.error{color:var(--warn)}
-.jazz-styles{display:grid;gap:18px;min-width:0}
-.jazz-intro{display:grid;gap:10px}
-.jazz-intro h2{margin:0;font:800 28px/1.1 var(--font-display);text-transform:uppercase}
-.jazz-intro p{margin:0;max-width:80ch;color:var(--ink-2)}
-.jazz-overview,.jazz-learning{display:grid;gap:12px;padding:14px;border:1px solid var(--line);border-radius:var(--radius);background:var(--surface)}
-.jazz-overview > h3,.jazz-learning > h3{margin:0;font:700 18px/1.3 var(--font-display)}
-.jazz-overview-intro{margin:0;max-width:80ch;color:var(--ink-2);line-height:1.55}
-.jazz-timeline,.jazz-paths{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:10px}
-.jazz-era,.jazz-path,.jazz-lenses{min-width:0;padding:12px;border:1px solid var(--line);border-radius:var(--radius-s);background:var(--surface-2)}
-.jazz-era h4,.jazz-path h4,.jazz-lenses h4{margin:0 0 6px;font-size:15px}
-.jazz-era > p,.jazz-path > p,.jazz-lenses > p{margin:0 0 10px;color:var(--ink-2);font-size:13px;line-height:1.5}
-.jazz-era .jazz-period{font:500 11px/1.4 var(--font-mono);color:var(--accent)}
-.jazz-style-links{display:flex;flex-wrap:wrap;gap:6px}
-.jazz-map-link{min-height:36px;display:inline-flex;align-items:center;padding:5px 9px;border:1px solid var(--line);border-radius:999px;color:var(--accent);text-decoration:none;font-size:12px;line-height:1.3}
-.jazz-map-link:hover,.jazz-map-link:focus-visible{border-color:var(--accent);text-decoration:underline}
-.jazz-lenses{display:grid;gap:6px}
-.jazz-jump{display:flex;gap:8px;flex-wrap:wrap}
-.jazz-jump a{min-height:44px;display:inline-flex;align-items:center;padding:6px 12px;border:1px solid var(--line);border-radius:999px;color:var(--accent);text-decoration:none;font-size:13px}
-.jazz-jump h3{width:100%;margin:0;font-size:16px}
+.jazz-styles{min-width:0}
+.jazz-intro{padding:18px 0 28px}
+.jazz-intro h2{margin:0 0 14px;font:normal clamp(38px,5vw,62px)/1.08 Georgia,serif;letter-spacing:-.045em}
+.jazz-intro p{margin:0;max-width:65ch;color:var(--ink-2);line-height:1.6}
+.jazz-eyebrow{font:11px/1.5 var(--font-mono);text-transform:uppercase;letter-spacing:.13em;color:var(--ink-2)}
+.jazz-intro .jazz-eyebrow{margin-bottom:10px}
+.jazz-workspace{display:grid;grid-template-columns:260px minmax(0,1fr);gap:38px;align-items:start}
+.jazz-browse{position:sticky;top:16px;min-width:0;max-height:calc(100dvh - 32px);overflow-y:auto;padding:4px}
+.jazz-search{display:block;font-size:12px;font-weight:600}
+.jazz-search input{display:block;width:100%;min-width:0;min-height:46px;margin:8px 0 14px;padding:10px 12px;border:1px solid var(--line);border-radius:7px;background:var(--surface);color:var(--ink)}
+.jazz-filters{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:18px}
+.jazz-filters button{min-height:44px;padding:7px 10px;border:1px solid var(--line);border-radius:999px;background:none;color:var(--ink);font-size:12px}
+.jazz-filters button[aria-pressed="true"]{background:var(--ink);color:var(--bg)}
+.jazz-browse-title{display:flex;justify-content:space-between;gap:10px;margin-bottom:10px;font:11px/1.5 var(--font-mono);color:var(--ink-2)}
+.jazz-style-list{display:grid;gap:6px}
+.jazz-choice{display:grid;grid-template-columns:8px minmax(0,1fr) auto;align-items:center;gap:10px;width:100%;min-height:68px;padding:12px;text-align:left;border:1px solid transparent;border-radius:7px;background:none;color:var(--ink)}
+.jazz-choice:hover,.jazz-choice[aria-pressed="true"]{background:var(--surface);border-color:var(--line)}
+.jazz-dot{width:8px;height:8px;border-radius:50%;background:var(--style-color)}
+.jazz-choice strong{display:block;font-size:14px}
+.jazz-choice small{display:block;margin-top:4px;color:var(--ink-2);font-size:11px;line-height:1.45}
+.jazz-choice-count{font:11px var(--font-mono);color:var(--ink-2)}
+.jazz-browse-help{border-top:1px solid var(--line);padding-top:16px;margin-top:18px;color:var(--ink-2);font-size:12px;line-height:1.5}
 .jazz-tools{border:1px solid var(--line);border-radius:var(--radius-s);padding:10px}
 .jazz-tools > summary{cursor:pointer;min-height:44px;align-content:center;font-weight:600}
 .jazz-tools-body{display:grid;gap:10px}
 .jazz-tools-body p{margin:0;max-width:80ch;color:var(--ink-2);font-size:13px;line-height:1.5}
-.jazz-group{border:1px solid var(--line);border-left:4px solid var(--style-color,var(--accent));border-radius:var(--radius);padding:14px;scroll-margin-top:16px}
-.jazz-group > summary{cursor:pointer;min-height:44px;font-weight:700;font-size:18px;overflow-wrap:anywhere}
-.jazz-summary-top{display:flex;justify-content:space-between;align-items:flex-start;gap:12px}
-.jazz-style-name{line-height:1.3}
-.jazz-style-count{flex-shrink:0;padding:3px 8px;border:1px solid var(--line);border-radius:999px;color:var(--ink-2);font:500 11px/1.3 var(--font-mono)}
-.jazz-group > summary .origin{display:block;font:400 12px/1.5 var(--font-mono);color:var(--ink-2);margin-top:5px}
-.jazz-dek{display:block;max-width:80ch;margin-top:8px;color:var(--ink-2);font:400 14px/1.5 var(--font-body)}
-.jazz-body{padding-top:2px}
-.jazz-group h3{margin:14px 0 6px;font-size:13px}
+.jazz-detail{min-width:0;scroll-margin-top:16px}
+.jazz-back,.jazz-breadcrumb button{border:0;background:none;color:var(--ink-2);text-decoration:underline;text-underline-offset:4px;min-height:44px;padding:0}
+.jazz-back{display:none}
+.jazz-breadcrumb{display:flex;align-items:center;gap:12px;font:11px var(--font-mono);color:var(--ink-2);margin-bottom:10px}
+.jazz-hero{position:relative;isolation:isolate;overflow:hidden;padding:32px;border-radius:10px;background:color-mix(in srgb,var(--style-color) 60%,#302a23);color:#fff5df}
+.jazz-hero::after{content:"";position:absolute;z-index:-1;width:310px;height:310px;right:-155px;top:-50px;border-radius:50%;background:repeating-radial-gradient(circle,transparent 0 10px,currentColor 11px 12px,transparent 13px 22px);opacity:.09;pointer-events:none}
+.jazz-hero .jazz-eyebrow{color:inherit;margin:0 0 12px}
+.jazz-hero h3{font:normal clamp(32px,4vw,47px)/1.1 Georgia,serif;letter-spacing:-.035em;margin:0 0 17px}
+.jazz-description{max-width:60ch;font-size:16px;line-height:1.65;margin:0 0 25px}
+.jazz-hero-foot{display:flex;align-items:center;flex-wrap:wrap;gap:12px;border-top:1px solid #ffffff36;padding-top:18px;font:11px/1.5 var(--font-mono)}
+.jazz-hero-foot a{margin-left:auto;color:inherit;text-underline-offset:4px}
+.jazz-listen{display:grid;grid-template-columns:100px minmax(0,1fr);gap:18px;padding:23px 0;border-bottom:1px solid var(--line)}
+.jazz-listen h4{margin:0;font-size:12px}
 .jazz-notes{margin:0;padding-left:22px;max-width:80ch;color:var(--ink-2);line-height:1.6}
 .jazz-notes li+li{margin-top:4px}
-.jazz-body > .jazz-note{margin:8px 0;max-width:80ch;color:var(--ink-2);line-height:1.6}
-.jazz-body > a{display:inline-flex;align-items:center;min-height:44px;color:var(--accent);font-size:13px}
-.jazz-cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:12px}
-.jazz-card{display:flex;flex-direction:column;gap:6px;min-width:0;padding:10px;border:1px solid var(--line);border-radius:var(--radius-s);background:var(--surface-2);color:var(--ink);text-align:left}
-.jazz-card:hover{border-color:var(--accent)}
+.jazz-listen .jazz-notes{font-size:13px}
+.jazz-context{border-bottom:1px solid var(--line);font-size:13px}
+.jazz-context > summary{padding:16px 0;cursor:pointer;font-weight:600;min-height:44px}
+.jazz-context h4{margin:14px 0 6px}
+.jazz-context p{margin:0 0 18px;color:var(--ink-2);line-height:1.6;max-width:75ch}
+.jazz-context .jazz-notes{margin-bottom:18px}
+.jazz-albums-heading{display:flex;justify-content:space-between;align-items:center;gap:12px;margin:29px 0 8px}
+.jazz-albums-heading h4,.jazz-related h4{font:normal 25px Georgia,serif;letter-spacing:-.03em;margin:0}
+.jazz-albums-heading select{background:var(--surface);color:var(--ink);border:1px solid var(--line);padding:9px;border-radius:5px;font-size:12px;min-height:44px;max-width:50%}
+.jazz-library-note{font-size:12px;color:var(--ink-2);margin:0 0 18px}
+.jazz-cards{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:22px 15px}
+.jazz-card{display:flex;flex-direction:column;gap:5px;min-width:0;padding:0;border:0;background:none;color:var(--ink);text-align:left}
+.jazz-card:hover .record-title{text-decoration:underline}
 .jazz-card img,.jazz-card .no-cover{width:100%;aspect-ratio:1;object-fit:cover;border-radius:3px;background:hsl(var(--h) var(--tile-s) var(--tile-l))}
-.jazz-card strong,.jazz-card .record-title{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;overflow-wrap:anywhere;line-height:1.35}
-.jazz-card small{font-size:11px;color:var(--ink-2);margin-top:auto;line-height:1.35;overflow-wrap:anywhere}
+.jazz-card strong{font-size:12px;font-weight:400;color:var(--ink-2);margin-top:5px}
+.jazz-card strong,.jazz-card .record-title{overflow-wrap:anywhere;line-height:1.35}
+.jazz-card .record-title{font-size:14px;font-weight:600}
+.jazz-card small{font-size:10px;color:var(--ink-2);line-height:1.4;overflow-wrap:anywhere}
+.jazz-related{margin-top:32px;border-top:1px solid var(--line);padding-top:23px}
+.jazz-related > p{font-size:12px;color:var(--ink-2)}
+.jazz-related-links{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.jazz-related-links button{background:none;color:var(--ink);border:1px solid var(--line);padding:15px;text-align:left;border-radius:7px;min-height:44px}
+.jazz-related-links strong{display:block;font-size:13px;margin-bottom:6px}
+.jazz-related-links span{font-size:12px;color:var(--ink-2);line-height:1.5}
+.jazz-search-empty{padding:18px 10px;color:var(--ink-2);font-size:13px}
+.jazz-search-empty button{margin-top:12px}
 .jazz-key-match{display:flex;flex-direction:column;align-items:flex-start;gap:3px;max-width:100%;margin:5px 0 0;padding:7px 9px;border:1px solid var(--line);border-radius:var(--radius-s);background:var(--surface-2);color:var(--ink);text-align:left}
 .jazz-key-match:hover{border-color:var(--accent)}
 .jazz-key-match small{font-size:11px;color:var(--ink-2);line-height:1.35;overflow-wrap:anywhere}
@@ -711,12 +736,33 @@ dl.facts .p:hover,.a-timeline .p:hover{text-decoration-color:currentColor}
 .recording-editor a{color:var(--accent)}
 @media(max-width:600px){
   .seg button{padding:0 9px}
-  .jazz-overview,.jazz-learning{padding:10px}
-  .jazz-timeline,.jazz-paths{grid-template-columns:1fr}
-  .jazz-cards{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
-  .jazz-group{padding:10px}
-  .jazz-card{padding:8px;font-size:13px}
+  .jazz-workspace{display:block}
+  .jazz-browse{position:static;max-height:none;overflow:visible}
+  .jazz-intro{padding:18px 0 24px}
+  .jazz-intro h2{font-size:42px}
+  .jazz-style-list{grid-template-columns:repeat(2,minmax(0,1fr));gap:9px}
+  .jazz-choice{grid-template-columns:8px minmax(0,1fr);align-items:start;gap:9px;background:var(--surface);border-color:var(--line);padding:14px 10px;min-height:100px}
+  .jazz-dot{margin-top:6px}
+  .jazz-choice-count{grid-column:2}
+  .jazz-choice strong{font-size:13px}
+  .jazz-choice small{font-size:10px}
+  .jazz-styles[data-detail="true"] .jazz-browse,.jazz-styles[data-detail="true"] .jazz-intro{display:none}
+  .jazz-styles:not([data-detail="true"]) .jazz-detail{display:none}
+  .jazz-back{display:block;margin-bottom:14px}
+  .jazz-breadcrumb{display:none}
+  .jazz-hero{padding:25px 22px}
+  .jazz-hero .jazz-description{font-size:15px}
+  .jazz-hero-foot a{margin-left:0}
+  .jazz-listen{grid-template-columns:1fr;gap:10px}
+  .jazz-cards{grid-template-columns:repeat(3,minmax(0,1fr));gap:20px 10px}
+  .jazz-card strong,.jazz-card small{font-size:10px}
+  .jazz-card .record-title{font-size:12px}
+  .jazz-related-links{grid-template-columns:1fr}
   .jazz-style-options{grid-template-columns:1fr}
+}
+@media(min-width:601px) and (max-width:900px){
+  .jazz-workspace{grid-template-columns:210px minmax(0,1fr);gap:24px}
+  .jazz-cards{grid-template-columns:repeat(2,minmax(0,1fr))}
 }
 @media(max-width:600px){
   .seg #vtable{display:none}
@@ -1074,7 +1120,7 @@ dl.facts .p:hover,.a-timeline .p:hover{text-decoration-color:currentColor}
     <div class="row1">
       <label class="search">
         <span class="sr">Search the collection</span>
-        <input id="q" type="search" placeholder="Search artist, title, composer, musician, label" autocomplete="off" spellcheck="false">
+        <input id="q" type="search" placeholder="Search artist, album or track" autocomplete="off" spellcheck="false">
         <kbd>/</kbd>
       </label>
       <div class="seg" role="group" aria-label="View">
@@ -1501,7 +1547,7 @@ dl.facts .p:hover,.a-timeline .p:hover{text-decoration-color:currentColor}
       <p>Jazz styles groups albums by subgenre, with sections ordered by approximate origins. It shows all jazz records independently of collection filters, which remain in place when you return to your records. Styles overlap: an album can appear in more than one section, regardless of recording year. Fetch missing style metadata from the Jazz styles view, or open Jazz styles in record details to review or correct a classification. Unclassified albums remain visible. Recording years can be edited in record or CD details and appear in the artist timeline. CSV and HTML backups include manual classifications and recording-date edits.</p>
       <h3>Collection</h3>
       <p>The hosted collection uses cloud storage. Only the signed-in owner can publish changes. The listening queue and display preferences stay on this device. Records and CDs remember their own sort order.</p>
-      <p>Records search includes vinyl notes; CD search includes CD comments. Hybrid SACDs with a CD layer appear in CDs; SACD-only discs do not. Shared releases link between both views.</p>
+      <p>Records and CDs search artist, album and track names only. Multi-word searches match a consecutive phrase within one name, ignoring case, accents and extra spaces. Notes, credits and labels are not searched. Hybrid SACDs with a CD layer appear in CDs; SACD-only discs do not. Shared releases link between both views.</p>
       <p>The Artists view shows primary artists from records and CDs; select a portrait to open their spotlight. Featured artists and other contributors remain available in release credits. The Labels view browses main labels alphabetically; select a label to open its spotlight.</p>
       <p>Each release counts once under its main label: the first listed label by default, or your correction. Original label credits are kept.</p>
       <h3>Backups and release information</h3>
@@ -1617,6 +1663,7 @@ async function idbDelete(key){
   var SCORE_OPTIONS = ['S-Tier (Superb)','A-Tier (Amazing)','B-Tier (Good)','C-Tier (Average)','D-Tier (Below Average)'];
   var JAZZ_STYLES = [
     {id:'traditional',name:'Traditional / New Orleans',origin:'New Orleans, c. 1900–1920s',color:'#A77727',page:'Dixieland',aliases:['dixieland','new orleans jazz','ragtime','traditional jazz'],
+      hint:'Collective horns & a two-beat feel',
       description:'The first jazz: several horns improvise together over a marching-band two-beat feel.',
       traits:['Collective improvisation: cornet carries the melody, clarinet weaves above, and trombone plays tailgate slides and lower counter-lines.','Banjo, tuba or string bass, piano and drums play a two-beat feel.','Forms include ragtime multi-strain pieces, 12-bar blues, marches and popular songs; solos are often short breaks or stop-time passages.','The sound uses vocal-like growls, bends, smears and wide vibrato.'],
       distinctions:['Compared with swing: several horns improvise at once over two beats rather than arranged sections over 4/4.'],
@@ -1624,6 +1671,7 @@ async function idbDelete(key){
       listening:'Pre-1925 acoustic recordings have very limited bass and treble because they were recorded into a horn without microphones; revival-era and modern recordings sound fuller.',
       records:['King Oliver’s Creole Jazz Band (1923)','The Hot Fives & Hot Sevens','Jelly Roll Morton’s Red Hot Peppers','Sidney Bechet’s Blue Note sides','George Lewis: Jazz at Vespers']},
     {id:'vocal',name:'Vocal jazz',origin:'A format spanning every era · roots in blues and the 1920s',color:'#985F77',page:'Vocal_jazz',aliases:['vocal jazz','jazz vocal','jazz vocals','vocal'],
+      hint:'The voice as an improvising instrument',
       description:'Jazz led by a singer who improvises on the song through phrasing, melody, scat or vocalese, rather than simply delivering it.',
       traits:['The singer bends, compresses and sometimes reharmonizes the written melody.','Phrasing can sit behind or ahead of the beat; Billie Holiday is a model.','Scat is wordless improvisation; vocalese sets lyrics to recorded instrumental solos.','Settings include combos, big bands, strings and duos; repertoire draws on the Great American Songbook and blues.'],
       distinctions:['Compared with traditional pop and crossover, the singer improvises rather than giving a polished delivery. Frank Sinatra sits in the gray zone.'],
@@ -1631,6 +1679,7 @@ async function idbDelete(key){
       listening:'The voice is a revealing test of midrange accuracy. John Coltrane and Johnny Hartman is a reference-grade Van Gelder recording.',
       records:['Ella Fitzgerald Sings the Cole Porter Songbook','Ella and Louis','Sarah Vaughan with Clifford Brown','Lady in Satin','John Coltrane and Johnny Hartman','Sing a Song of Basie']},
     {id:'swing',name:'Swing / Big band',origin:'c. 1930–1945 · New York and Kansas City',color:'#AF6F18',page:'Swing_music',aliases:['swing','big band'],
+      hint:'Big bands, riffs & a dancing pulse',
       description:'America’s dance music of the 1930s and ’40s: big arranged bands playing riffs in call-and-response over a smooth four-beat swing.',
       traits:['The even four-beat pulse is exemplified by Basie’s “All-American Rhythm Section” (Freddie Green, Walter Page and Jo Jones); hi-hat takes over timekeeping.','Saxophone, trumpet and trombone sections play call-and-response, with riffs stacked behind soloists.','Kansas City bands often worked out head arrangements by ear.','Arrangers such as Fletcher Henderson, Sy Oliver and Billy Strayhorn shape the sound; star soloists include Lester Young, Coleman Hawkins and Johnny Hodges.','Harmony commonly uses triads, sixths and dominant sevenths.'],
       distinctions:['Compared with traditional jazz: arranged sections rather than collective polyphony.','Compared with bebop: dance music with simpler harmony.'],
@@ -1638,6 +1687,7 @@ async function idbDelete(key){
       listening:'Many 1930s sides are mono 78s. For a full-range big-band sound, try late-1950s hi-fi recordings.',
       records:['Duke Ellington: Blanton–Webster Band','Count Basie’s Decca sides (1937–39)','Benny Goodman: Live at Carnegie Hall 1938','Ellington at Newport 1956','The Atomic Mr. Basie']},
     {id:'bebop',name:'Bebop',origin:'Early 1940s · Harlem and 52nd Street, New York',color:'#A94F42',page:'Bebop',aliases:['bop','bebop','be-bop'],
+      hint:'Fast lines & harmonic turns',
       description:'Fast, harmonically complex small-group jazz from the 1940s that turned jazz from dance music into art music.',
       traits:['Harmony uses 9ths, 11ths and 13ths, the flatted fifth and tritone substitutions.','Contrafacts set new melodies over borrowed changes: “Ko-Ko” uses “Cherokee” and “Donna Lee” uses “Indiana.”','Long chromatic eighth-note phrases start and end in unexpected places.','Ride-cymbal time, bass-drum “bombs,” walking bass and sparse comping drive the music.','Extreme tempos and the unison head–solos–head form are common.'],
       distinctions:['Compared with swing: small-group music built for listening.','Compared with hard bop: faster and more angular, with less blues and fewer arrangements.'],
@@ -1645,6 +1695,7 @@ async function idbDelete(key){
       listening:'Most 1945–50 recordings are mono 78s with limited fidelity. On Jazz at Massey Hall, the poorly recorded bass was later overdubbed by Mingus.',
       records:['Charlie Parker’s Savoy and Dial sessions','Jazz at Massey Hall','The Amazing Bud Powell Vol. 1','Thelonious Monk: Genius of Modern Music','The Fabulous Fats Navarro']},
     {id:'latin',name:'Latin / Afro-Cuban jazz',origin:'1940s · New York',color:'#AA653A',page:'Afro-Cuban_jazz',aliases:['latin jazz','afro-cuban jazz','afro cuban jazz'],
+      hint:'Clave, percussion & rhythmic layers',
       description:'Jazz harmony and improvisation over Afro-Cuban rhythm, organized by the clave and powered by percussion.',
       traits:['Clave (3–2 or 2–3) governs every part.','Montuno piano figures repeat while tumbao bass lines anticipate the beat.','Congas, bongos, timbales and güiro join the rhythm section.','Tunes may switch between Latin feel and swing; mambo horn riffs and 6/8 Afro-Cuban feels are common.'],
       distinctions:['Compared with bossa nova: clave and high energy rather than samba and a whisper.','Compared with salsa: improvisation comes first rather than the song.'],
@@ -1652,6 +1703,7 @@ async function idbDelete(key){
       listening:'Timbale rimshots and conga slaps test transient speed and image focus.',
       records:['Afro-Cuban Jazz Suite (Machito with Parker; arranged by Chico O’Farrill)','Dizzy Gillespie: Afro','Cal Tjader: Soul Sauce','Mongo Santamaría: Afro Roots','Irakere']},
     {id:'cool',name:'Cool / West Coast jazz',origin:'1949–1950 · Miles Davis’s nonet; 1950s Los Angeles scene',color:'#28788B',page:'Cool_jazz',aliases:['cool jazz','cool','west coast jazz','west coast'],
+      hint:'Light touch & arranged detail',
       description:'Bebop’s language played with a light tone, restrained dynamics and carefully arranged counterpoint.',
       traits:['Light tone with little vibrato, mostly middle register and restrained dynamics.','Counterpoint includes two horns weaving lines and Baroque forms.','Unusual instruments include French horn, tuba, flute and cello.','Meter experiments include Time Out (5/4 and 9/8); classical influence helped lead to Third Stream.'],
       distinctions:['Compared with bebop: similar harmony, but cooler and more arranged.','Compared with hard bop: restrained rather than heavy and churchy.'],
@@ -1659,6 +1711,7 @@ async function idbDelete(key){
       listening:'Contemporary’s Roy DuNann recordings have an open, natural sound and are audiophile favorites.',
       records:['Birth of the Cool','Chet Baker Sings','The Gerry Mulligan Quartet sessions','Time Out','Art Pepper Meets the Rhythm Section','Django','Subconscious-Lee']},
     {id:'hard-bop',name:'Hard bop',origin:'c. 1954–1965 · New York, Detroit and Philadelphia',color:'#8B5F9E',page:'Hard_bop',aliases:['hard bop','hard-bop'],
+      hint:'Blues, bite & a strong groove',
       description:'Bebop made earthier and heavier, at medium tempos, with blues and gospel feeling and arranged heads—the classic Blue Note sound.',
       traits:['Medium and medium-up tempos favor a groove.','Blues and gospel bring minor keys, amen cadences and a backbeat.','Composed heads use intros, interludes, shout choruses and backgrounds.','Big tenor, brassy trumpet and Blakey’s press rolls shape the sound; some swing tunes include Latin sections.'],
       distinctions:['Compared with bebop: earthier and more arranged.','Compared with soul jazz: still works through chord changes.','Compared with post-bop: standard forms and functional harmony.'],
@@ -1666,6 +1719,7 @@ async function idbDelete(key){
       listening:'Van Gelder’s sound is close-miked and punchy, and piano can sound boxy. Mid-1950s sessions are often best in mono. Notable reissue series include Tone Poet, Blue Note Classic Vinyl, Music Matters and Analogue Productions.',
       records:['Moanin’','Saxophone Colossus','Clifford Brown & Max Roach','Soul Station','Somethin’ Else','Blue Train','Song for My Father','The Sidewinder']},
     {id:'modal',name:'Modal jazz',origin:'Early 1950s theory · Milestones (1958) and Kind of Blue (1959)',color:'#397A52',page:'Modal_jazz',aliases:['modal','modal jazz'],
+      hint:'Space, repetition & exploration',
       description:'Improvising on scales held for long stretches instead of fast-moving chords creates space, openness and room to explore.',
       traits:['“So What” is 16 bars of D Dorian, 8 of E♭ Dorian, then 8 of D Dorian.','Modes such as Dorian, Mixolydian and Lydian become the material; “Flamenco Sketches” moves through five scales.','Quartal voicings, pedals, drones and suspended chords keep tension in the soloist rather than chord motion.','Pentatonics, sidestepping outside the mode and Elvin Jones’s polyrhythms are common.'],
       distinctions:['Compared with hard bop: a few chords held for a long time rather than many moving quickly.','Compared with post-bop: static rather than ambiguous harmony.','Compared with spiritual jazz: no devotional intent is required.'],
@@ -1673,6 +1727,7 @@ async function idbDelete(key){
       listening:'Side one of the original Kind of Blue runs slightly fast and sharp, which some reissues correct. Columbia’s 30th Street Studio, a converted church, has a famously natural room sound.',
       records:['Milestones','Kind of Blue','My Favorite Things','Impressions','Crescent','Maiden Voyage','The Real McCoy']},
     {id:'soul',name:'Soul jazz',origin:'Late 1950s–early 1970s · United States',color:'#9E6334',page:'Soul_jazz',aliases:['soul-jazz','soul jazz'],
+      hint:'Organ, riffs & gospel feeling',
       description:'The groove-first, gospel-soaked branch of hard bop, often led by Hammond organ: simple forms and big riffs.',
       traits:['Organ trios pair organ, guitar and drums; the organist plays bass on pedals or left hand.','Hammond drawbars, percussion click and Leslie swirl create its signature sound.','Texas tenors and blues-based, single-note guitar lines often join the organ group.','Shuffle and boogaloo grooves, 12-bar blues, vamps and riff heads shape the music; solos build by intensity, not complexity.'],
       distinctions:['Compared with hard bop: simpler harmony and heavier groove.','Compared with jazz-funk: acoustic organ shuffle rather than electric sixteenth-note funk.'],
@@ -1680,6 +1735,7 @@ async function idbDelete(key){
       listening:'Organ pedal bass tests low-end articulation, and the Leslie creates a moving sense of space.',
       records:['The Sermon!','Back at the Chicken Shack','Midnight Blue','Mercy, Mercy, Mercy!','The In Crowd','Alligator Bogaloo','Idle Moments']},
     {id:'free',name:'Free / Avant-garde jazz',origin:'1959 onward · United States and beyond',color:'#AE4972',page:'Free_jazz',aliases:['free jazz','avant-garde jazz','avant garde jazz','free improvisation','free jazz improvisation'],
+      hint:'Open forms, texture & raw energy',
       description:'Jazz that drops fixed chords, meter and form in favor of collective improvisation, texture and raw energy.',
       traits:['No fixed chord changes: Ornette Coleman’s harmolodics, often without piano.','Pulse may replace meter; Sunny Murray and Milford Graves are landmarks.','Extended techniques include overblowing, multiphonics, screams and clusters.','Collective improvisation echoes New Orleans; texture can include “little instruments” and graphic scores.'],
       distinctions:['“Free” fully loosens harmony and meter; “avant-garde” is broader and includes structured, adventurous records such as Out to Lunch!.','Compared with post-bop: free jazz may abandon fixed time altogether.','Compared with spiritual jazz: it need not return to a vamp or hymn.'],
@@ -1687,6 +1743,7 @@ async function idbDelete(key){
       listening:'Extreme dynamics and dense textures are common; small-label sound quality varies widely.',
       records:['The Shape of Jazz to Come','Free Jazz','Spiritual Unity','Ascension','Unit Structures','Out to Lunch!','Point of Departure','Machine Gun']},
     {id:'bossa',name:'Bossa nova / Brazilian jazz',origin:'Late 1950s · Rio de Janeiro',color:'#4A8275',page:'Bossa_nova',aliases:['bossa nova','brazilian jazz','samba-jazz','samba jazz'],
+      hint:'Samba rhythm & an intimate voice',
       description:'A soft, intimate Brazilian style that scales samba rhythm down to one guitar and pairs it with jazz harmony.',
       traits:['Guitar batida: thumb plays the surdo pattern while fingers play syncopated chords.','Harmony uses maj7, m7♭5, 9ths, 13ths and chromatic voice leading.','Vocals are close-miked and nearly spoken, with little or no vibrato.','Brushes, rim clicks and sparse arrangements are common, sometimes with strings.'],
       distinctions:['Compared with Afro-Cuban jazz: samba and softness rather than clave and percussion.','Compared with cool jazz: shared restraint, but samba rhythm rather than swing.'],
@@ -1694,6 +1751,7 @@ async function idbDelete(key){
       listening:'Intimate recordings work well at low volume. Getz/Gilberto was engineered by Phil Ramone.',
       records:['Chega de Saudade','Jazz Samba','Getz/Gilberto','The Composer of Desafinado, Plays','Wave','Elis & Tom']},
     {id:'post-bop',name:'Post-bop',origin:'Mid-1960s · Miles Davis’s Second Quintet and Blue Note',color:'#6875A2',page:'Post-bop',aliases:['post bop','post-bop'],
+      hint:'Elastic forms & conversation',
       description:'1960s acoustic jazz that opens up forms and harmony and makes the rhythm elastic without going fully free.',
       traits:['Irregular forms: in Nefertiti the horns repeat the melody while the rhythm section improvises.','Non-functional harmony uses suspended and slash chords for color rather than ii–V–I.','“Time, no changes” keeps tempo while dropping the chord cycle.','An interactive rhythm section makes sudden dynamic shifts; the mood can be dark and cinematic.'],
       distinctions:['Compared with modal: ambiguous rather than static harmony.','Compared with hard bop: abstract rather than bluesy song forms.','Compared with free jazz: still keeps time and form.'],
@@ -1701,6 +1759,7 @@ async function idbDelete(key){
       listening:'Miles’s 30th Street recordings sound roomier than Van Gelder’s Blue Note sessions from the same years.',
       records:['E.S.P.','Miles Smiles','Nefertiti','JuJu','Speak No Evil','Empyrean Isles','Maiden Voyage','Inner Urge']},
     {id:'spiritual',name:'Spiritual jazz',origin:'Mid-1960s–1970s · United States',color:'#967C3B',page:'Spiritual_jazz',aliases:['spiritual jazz'],
+      hint:'Drones, meditation & ecstatic peaks',
       description:'Modal and free jazz used as prayer and meditation, with drones, non-Western sounds, chant and ecstatic peaks.',
       traits:['Modal drones, pedal points and bass ostinatos build a trance.','Raga and tanpura, African percussion, harp, bells, flutes and gongs add non-Western color.','A calm hymn can rise to a free-jazz climax and return to the groove.','Chants, mantras and devotional traditions shape the voice and intent.'],
       distinctions:['Compared with modal jazz: similar harmony, but devotional and colored by non-Western sounds.','Compared with free jazz: often returns to a vamp.'],
@@ -1708,6 +1767,7 @@ async function idbDelete(key){
       listening:'Long builds and wide dynamics combine with dense percussion and harp detail.',
       records:['A Love Supreme','Karma','Thembi','Journey in Satchidananda','Astral Traveling','Infant Eyes']},
     {id:'fusion',name:'Fusion / Jazz-rock',origin:'Late 1960s · United States and beyond',color:'#797326',page:'Jazz_fusion',aliases:['fusion','jazz fusion','jazz-rock','jazz rock'],
+      hint:'Electric sound & rock energy',
       description:'Jazz improvisation with rock’s electric instruments, volume and straight-eighth rhythms, often focused on virtuosity.',
       traits:['Electric Rhodes, Moog and ARP, distorted guitar and fretless bass.','Rock and funk feels, odd meters and double bass drums.','Fast unison lines, high volume and long vamps.','Through-composed textures, studio editing, and Indian and Brazilian influences.'],
       distinctions:['Compared with jazz-funk: rock energy rather than the dance-floor pocket.','Compared with post-bop: often the same players, but electric.'],
@@ -1715,6 +1775,7 @@ async function idbDelete(key){
       listening:'Loud, dense mixes test amplifier headroom.',
       records:['In a Silent Way','Bitches Brew','Emergency!','The Inner Mounting Flame','Birds of Fire','Heavy Weather','Romantic Warrior']},
     {id:'jazz-funk',name:'Jazz-funk',origin:'1970s · United States; UK club scene later',color:'#9E5373',page:'Jazz-funk',aliases:['jazz-funk','jazz funk'],
+      hint:'Deep bass & a dance-floor pocket',
       description:'Jazz musicianship over sixteenth-note funk grooves, where the groove comes first and solos are short.',
       traits:['Grooves on “the one,” slap bass and tightly locked rhythm sections.','Clavinet, phased Rhodes, ARP and Minimoog bass color the sound.','One- or two-chord Dorian vamps, horn stabs, layered percussion, vocal hooks and polished production.','Solos tend to be short and melodic.'],
       distinctions:['Compared with fusion: groove rather than virtuosity.','Compared with soul jazz: electric funk rather than organ shuffle.','Compared with crossover: dance-floor focus rather than radio melody.','Compared with nu jazz: live band rather than programmed beats.'],
@@ -1722,6 +1783,7 @@ async function idbDelete(key){
       listening:'Bass- and kick-drum-driven records show how tight the low end is.',
       records:['Head Hunters','Thrust','Black Byrd','Places and Spaces','Blacks and Blues','Everybody Loves the Sunshine','Expansions','Mister Magic']},
     {id:'crossover',name:'Crossover jazz',origin:'Late 1960s onward · jazz meets pop, R&B and classical music',color:'#587D91',page:'Jazz',aliases:['crossover jazz','smooth jazz','jazz-pop','jazz pop'],
+      hint:'Familiar melodies & polished textures',
       description:'Jazz blended with pop, R&B or classical for a mass audience, with melody and production ahead of improvisation.',
       traits:['Recognizable tunes and short, lyrical solos put melody first.','Pop, R&B and rock covers become core repertoire.','Lush strings and horns, soft-funk grooves and ballads use radio-length forms.','Production is polished and layered.'],
       distinctions:['Compared with jazz-funk: aimed at radio rather than the dance floor.','Compared with contemporary jazz: accessibility over exploration.','Compared with vocal jazz: polished pop delivery rather than improvisation.'],
@@ -1729,6 +1791,7 @@ async function idbDelete(key){
       listening:'CTI’s Van Gelder recordings are lush; notable audiophile reissues are available.',
       records:['Bumpin’','A Day in the Life','Prelude','Bob James: One','Breezin’','Winelight','Come Away with Me']},
     {id:'contemporary',name:'Contemporary jazz',origin:'1980s–1990s industry term · critical term from the 1990s to today',color:'#487C9A',page:'Jazz',aliases:['contemporary jazz'],
+      hint:'Current voices & blended traditions',
       description:'A broad label for post-1980 jazz: either polished, radio-friendly electric jazz or today’s genre-blending improvised music.',
       traits:['Today’s music may use odd meters, J Dilla-style behind-the-beat feel and straight eighths.','Radiohead, Björk and Nirvana can serve as new standards alongside original music.','Harmony ranges from pop progressions and modal pedals to through-composed forms.','Electronics and processing can be part of the band’s sound.'],
       distinctions:['Compared with nu jazz: band-led rather than producer-led.','Compared with crossover: improvisation still comes first.'],
@@ -1736,6 +1799,7 @@ async function idbDelete(key){
       listening:'Sound quality varies. ECM recordings are known for a clean, reverberant sound associated with Jan Erik Kongshaug’s work at Rainbow Studio.',
       records:['Brad Mehldau: Art of the Trio Vol. 3','E.S.T.: Seven Days of Falling','The Bad Plus: These Are the Vistas','Vijay Iyer: Historicity','Maria Schneider: Concert in the Garden','Robert Glasper: Black Radio','Kamasi Washington: The Epic','Shabaka Hutchings: Your Queen Is a Reptile']},
     {id:'nu-jazz',name:'Nu jazz / Jazztronica',origin:'Mid-1990s–2000s · international',color:'#637D48',page:'Nu_jazz',aliases:['nu jazz','nu-jazz','jazztronica','future jazz'],
+      hint:'Electronic beats, samples & atmosphere',
       description:'Producer-built electronic music—house, broken beat or downtempo—with jazz instruments and samples, made for clubs and late-night listening.',
       traits:['House, drum and bass, broken beat and trip-hop underpin jazz instruments.','Loops, samples and studio layering make it producer-led rather than a single live take.','Atmosphere can matter more than improvisation; short solos may act as texture.','Club and lounge settings, including remix projects, are common.'],
       distinctions:['Compared with jazz-funk: programmed rather than played live.','Compared with contemporary jazz: the producer builds the track rather than a band improvising.'],
@@ -1743,15 +1807,6 @@ async function idbDelete(key){
       listening:'Sound depends on production and mastering rather than capturing a room—the opposite of Van Gelder-era hard bop.',
       records:['St Germain: Tourist','The Cinematic Orchestra: Every Day','Jazzanova: In Between','Nils Petter Molvær: Khmer','Bugge Wesseltoft: New Conception of Jazz','Koop: Waltz for Koop','A Livingroom Hush']}
   ];
-  var JAZZ_ERAS = [
-    {period:'c. 1900–1920s',title:'Jazz takes shape',description:'New Orleans ensemble traditions grow from blues, ragtime, brass bands and other musical roots.',styles:['traditional']},
-    {period:'1930s–1940s',title:'Jazz becomes popular music',description:'Swing and big bands bring arranged jazz to dance halls; vocalists move between bands and small groups.',styles:['swing']},
-    {period:'1940s–1950s',title:'Modern jazz branches out',description:'Bebop shifts attention to small-group improvisation, while cool and hard bop develop distinct ensemble sounds.',styles:['bebop','cool','hard-bop']},
-    {period:'1940s–1960s',title:'New rhythmic and harmonic directions',description:'Players explore Afro-Cuban rhythm, Brazilian song, modal harmony, freer forms, spiritual expression and groove-led soul jazz. These strands overlap rather than form a single sequence.',styles:['latin','bossa','modal','free','spiritual','soul']},
-    {period:'1950s–1960s',title:'Post-bop opens the form',description:'Acoustic groups stretch familiar structures and harmony without necessarily abandoning time or form.',styles:['post-bop']},
-    {period:'late 1960s onward',title:'Electric, groove-led and hybrid sounds',description:'Jazz meets rock, funk, pop and electronic production in several overlapping scenes and approaches.',styles:['fusion','jazz-funk','crossover','nu-jazz','contemporary']}
-  ];
-  var JAZZ_CROSSCUTTING_STYLES = ['vocal','crossover','contemporary'];
   var JAZZ_LEARNING_PATHS = [
     {title:'From ensemble to soloist',question:'How does the music move from several horns improvising together to arranged sections and then small-group soloing?',styles:['traditional','swing','bebop','hard-bop']},
     {title:'How much can harmony loosen?',question:'Compare fast-moving changes, long modal spaces, post-bop ambiguity and free improvisation.',styles:['bebop','modal','post-bop','free']},
@@ -2643,6 +2698,7 @@ async function idbDelete(key){
       if(!(r.styles||[]).length) r.styles = cr.styles || [];
     }
   }
+  function collectionSearchText(value){ return foldAccents(value).toLowerCase().replace(/\s+/g,' ').trim(); }
   function refreshRecord(r){
     var hueBase = HUES[r.g]!=null?HUES[r.g]:hash(r.g)%360;
     r.hue = (hueBase + (r.id%21) - 10 + 360) % 360;
@@ -2651,11 +2707,7 @@ async function idbDelete(key){
     r.fg = fmtGroup(r.f);
     r.sortArtist = artistKey(r.a);
     r.sortComp = (r.comp||'\uffff').toLowerCase();
-    var metadata = [r.af,r.t,r.l,r.mainLabel,r.c,r.g,r.comp,(r.trk||[]).join(' '),
-                    (r.pers||[]).map(function(p){ return p.n+' '+p.r; }).join(' ')].join(' ').toLowerCase();
-    r.hay = [metadata,r.n,r.x].join(' ').toLowerCase();
-    r.hayf = foldAccents(r.hay);
-    r.cdHayf = foldAccents([metadata,r.cdComments].join(' ').toLowerCase());
+    r.searchNames = [r.af,r.t].concat(r.trk || []).map(collectionSearchText);
   }
 
   /* ---------- assemble the collection ----------
@@ -3073,7 +3125,7 @@ async function idbDelete(key){
     label:{v:function(r){return mainLabel(r).toLowerCase();},dir:1}, year:{v:function(r){return r.y||null;},dir:-1},
     score:{v:function(r){return r.tr||null;},dir:-1}, plays:{v:function(r){return r.p;},dir:-1}
   };
-  var DEFAULTS = { q:'', folder:'All', tier:'any', fmt:'any', mono:false, least:false, sort:'added', dir:-1, view:'grid', theme:'auto', who:'', lab:'' };
+  var DEFAULTS = { q:'', folder:'All', tier:'any', fmt:'any', mono:false, least:false, sort:'added', dir:-1, view:'grid', theme:'auto', who:'', lab:'', jazz:'' };
   var NOT_SAVED = { who:1, lab:1 };   // artist/label filters live in the URL only
   var state = Object.assign({}, DEFAULTS);
   var mediaSort = {
@@ -3096,7 +3148,7 @@ async function idbDelete(key){
   }
   function readHash(){
     var raw = location.hash.replace(/^#/,'');
-    state.who = ''; state.lab = '';
+    state.who = ''; state.lab = ''; state.jazz = '';
     if(!raw) return;
     var view = new URLSearchParams(raw).get('view');
     if(view === 'timeline') view = 'jazz';
@@ -3111,6 +3163,7 @@ async function idbDelete(key){
         case 'mono': state.mono = v==='1'; break; case 'least': state.least = v==='1'; break;
         case 'sort': if(KEYS[v]) state.sort = v; break; case 'dir': state.dir = v==='1'?1:-1; break;
         case 'theme': if(v==='light'||v==='dark'||v==='auto') state.theme = v; break;
+        case 'style': if(v === 'unclassified' || JAZZ_STYLES.some(function(s){ return s.id === v; })) state.jazz = v; break;
         case 'artist':
           var rawArtistKey = /^discogs:\d+$/.test(v) ? v : artistKey(v);
           state.who = artistIndex[rawArtistKey] ? rawArtistKey : artistIdentityKey(v); break;
@@ -3147,9 +3200,9 @@ async function idbDelete(key){
     }, 250);
   }
   var hashTimer;
-  function writeHash(){
+  function writeHash(push){
     clearTimeout(hashTimer);
-    hashTimer = setTimeout(function(){
+    function write(){
       var p = [];
       if(state.q) p.push('q='+encodeURIComponent(state.q));
       if(state.folder!==DEFAULTS.folder) p.push('folder='+encodeURIComponent(state.folder));
@@ -3161,10 +3214,12 @@ async function idbDelete(key){
       if(state.sort!==DEFAULTS.sort) p.push('sort='+state.sort);
       if(state.dir!==DEFAULTS.dir) p.push('dir='+(state.dir>0?'1':'0'));
       if(state.view!==DEFAULTS.view) p.push('view='+state.view);
+      if(state.view === 'jazz' && state.jazz) p.push('style='+encodeURIComponent(state.jazz));
       if(state.theme!==DEFAULTS.theme) p.push('theme='+state.theme);
       var h = p.length ? '#'+p.join('&') : '';
-      if(h !== location.hash){ try{ history.replaceState(null,'',location.pathname+location.search+h); }catch(e){ location.hash = h; } }
-    }, 150);
+      if(h !== location.hash){ try{ history[push ? 'pushState' : 'replaceState'](null,'',location.pathname+location.search+h); }catch(e){ location.hash = h; } }
+    }
+    if(push) write(); else hashTimer = setTimeout(write, 150);
   }
   function applyTheme(){
     var t = state.theme, root = document.documentElement;
@@ -3197,7 +3252,7 @@ async function idbDelete(key){
 
   function computeVisible(){
     var cds = state.view === 'cd';
-    var terms = foldAccents(state.q.trim().toLowerCase()).split(/\s+/).filter(Boolean);
+    var query = collectionSearchText(state.q);
     var base = [];
     for(var i=0;i<recs.length;i++){
       var r = recs[i];
@@ -3212,10 +3267,7 @@ async function idbDelete(key){
         if(state.fmt!=='any' && r.fg!==state.fmt) continue;
         if(state.mono && r.m!=='Yes') continue;
       }
-      var ok = true;
-      var haystack = cds ? r.cdHayf : r.hayf;
-      for(var k=0;k<terms.length;k++) if(haystack.indexOf(terms[k])<0){ ok=false; break; }
-      if(!ok) continue;
+      if(query && !r.searchNames.some(function(name){ return name.indexOf(query) >= 0; })) continue;
       base.push(r);
     }
     var minP = null;
@@ -3354,7 +3406,15 @@ async function idbDelete(key){
     });
     tb.append(f); t.append(thead, tb); wrap.append(t); return wrap;
   }
-  var jazzGroupOpen = {};
+  var jazzExplore = {search:'',library:false,sort:'suggested'};
+  function selectJazzStyle(id){
+    state.jazz = id;
+    writeHash(true);
+    render();
+    var target = id ? $('jazz-style-name') : $('jazz-search');
+    target.focus({preventScroll:true});
+    if(window.matchMedia('(max-width:600px)').matches) $('out').scrollIntoView({block:'start'});
+  }
   function jazzClassificationEvidence(classification,r,style){
     if(classification.source === 'Your classification') return classification.source;
     var matched = classification.raw.filter(function(label){ return jazzStyleMatchesMetadata(style,label,r); });
@@ -3363,10 +3423,13 @@ async function idbDelete(key){
   function jazzCard(r,style){
     var classification = jazzClassification(r), b = el('button','jazz-card');
     b.type = 'button'; b.dataset.i = r.i; b.style.setProperty('--h',r.hue);
-    b.setAttribute('aria-label',r.a + ' — ' + r.t + '. Open record details.');
+    b.setAttribute('aria-label',r.a + ' — ' + r.t + '. Open album details.');
     if(r.img){ var img = el('img'); setImageSource(img,r.img); img.alt = ''; img.loading = 'lazy'; img.decoding = 'async'; b.append(img); }
     else b.append(el('span','no-cover'));
-    b.append(el('strong','',r.a),el('span','record-title',r.t),el('small','jazz-evidence',jazzClassificationEvidence(classification,r,style)));
+    var recorded = recordingDate(r);
+    b.append(el('strong','',r.a),el('span','record-title',r.t),
+      el('small','jazz-card-date',(recorded ? 'Recorded '+recordingLabel(recorded) : r.y ? 'Released '+r.y : 'Year unknown')+' · '+r.f),
+      el('small','jazz-evidence',jazzClassificationEvidence(classification,r,style)));
     return b;
   }
   function jazzNormalizedTitle(value){
@@ -3382,132 +3445,158 @@ async function idbDelete(key){
     var title = jazzNormalizedTitle(record.t);
     return !!title && jazzNormalizedTitle(referenceTitle) === title;
   }
+  function jazzAlbumKey(r){ return discoveryName(r.a)+'\n'+discoveryName(r.t,true); }
+  function jazzUniqueAlbums(records){
+    var albums = new Map();
+    records.forEach(function(r){
+      var key = jazzAlbumKey(r), existing = albums.get(key);
+      if(!existing || (!existing.img && r.img)) albums.set(key,r);
+    });
+    return Array.from(albums.values());
+  }
   function buildJazzStyles(list){
     var section = el('section','jazz-styles'); section.setAttribute('aria-label','Explore jazz styles');
-    var intro = el('div','jazz-intro');
-    intro.append(el('h2','','A map of jazz styles'),
-      el('p','','Learn what the styles sound like, how they connect, and which records in your collection illustrate them. Jazz is a network of overlapping ideas, not a ladder of styles that replaced one another.'),
-      el('p','','The timeline is approximate. Some labels describe a period or movement; others describe a musical approach, a cross-era format or a broad category.'));
-    section.append(intro);
-    var fetch = el('button','btn','Fetch missing style metadata'); fetch.type = 'button'; fetch.dataset.fetchMissingJazz = '1';
     var buckets = {};
     JAZZ_STYLES.forEach(function(s){ buckets[s.id] = []; });
-    var unclassified = [];
+    buckets.unclassified = [];
+    var classified = new Set();
     list.forEach(function(r){
       var ids = jazzClassification(r).ids;
-      if(!ids.length) unclassified.push(r);
+      if(!ids.length) buckets.unclassified.push(r);
+      else classified.add(jazzAlbumKey(r));
       ids.forEach(function(id){ if(buckets[id]) buckets[id].push(r); });
     });
-    section.append(el('p','count',list.length+' matching jazz records · '+(list.length-unclassified.length)+' classified · '+unclassified.length+' unclassified. Multi-style records count once in each relevant section.'));
+    buckets.unclassified = buckets.unclassified.filter(function(r){ return !classified.has(jazzAlbumKey(r)); });
+    Object.keys(buckets).forEach(function(id){ buckets[id] = jazzUniqueAlbums(buckets[id]); });
+    var styles = JAZZ_STYLES.concat([{id:'unclassified',name:'Unclassified',hint:'Records waiting for a style review',origin:'Needs a style review',color:'#70533f',
+      description:'No supported style metadata yet, or deliberately left unclassified by you. Open a record and expand Jazz styles to fetch its Discogs styles or choose one or more styles.'}]);
+    if(state.jazz && !styles.some(function(s){ return s.id === state.jazz; })) state.jazz = '';
+    section.dataset.detail = String(!!state.jazz);
+    var style = styles.find(function(s){ return s.id === (state.jazz || 'modal'); });
+    var intro = el('div','jazz-intro');
+    intro.append(el('p','jazz-eyebrow','Explore your music'),el('h2','','Find your way into jazz.'),
+      el('p','','Choose a sound. Learn what to listen for. Find a record in your collection to start with.'));
+    section.append(intro);
+    var workspace = el('div','jazz-workspace'), browse = el('aside','jazz-browse');
+    browse.setAttribute('aria-label','Browse jazz styles');
+    var searchLabel = el('label','jazz-search','Find a style or a sound'), search = el('input');
+    search.type = 'search'; search.id = 'jazz-search'; search.placeholder = 'Try “groove” or “modal”'; search.value = jazzExplore.search;
+    searchLabel.htmlFor = search.id; searchLabel.append(search);
+    var filters = el('div','jazz-filters'); filters.setAttribute('aria-label','Filter styles');
+    var all = el('button','','All styles'), library = el('button','','In my collection');
+    all.type = library.type = 'button'; filters.append(all,library);
+    var browseTitle = el('div','jazz-browse-title'), count = el('span');
+    count.setAttribute('role','status'); browseTitle.append(el('span','','Choose a style'),count);
+    var choices = el('div','jazz-style-list'), empty = el('div','jazz-search-empty');
+    empty.append(el('p','','No styles match this search.'));
+    var reset = el('button','btn ghost','Clear search & filters'); reset.type = 'button'; empty.append(reset);
+    function updateBrowse(){
+      var term = foldAccents(jazzExplore.search.trim().toLowerCase());
+      all.setAttribute('aria-pressed',String(!jazzExplore.library)); library.setAttribute('aria-pressed',String(jazzExplore.library));
+      choices.textContent = '';
+      var visible = styles.filter(function(s){
+        var text = [s.name,s.hint,s.description].concat(s.aliases || [],s.traits || []).join(' ');
+        return (!jazzExplore.library || buckets[s.id].length) && (!term || foldAccents(text.toLowerCase()).indexOf(term) >= 0);
+      });
+      count.textContent = plural(visible.length,'style'); empty.hidden = !!visible.length;
+      visible.forEach(function(s){
+        var button = el('button','jazz-choice'); button.type = 'button'; button.dataset.jazzSelect = s.id;
+        button.style.setProperty('--style-color',s.color); button.setAttribute('aria-pressed',String(s.id === style.id));
+        var text = el('span'); text.append(el('strong','',s.name),el('small','',s.hint));
+        var total = el('span','jazz-choice-count',String(buckets[s.id].length)); total.setAttribute('aria-label',plural(buckets[s.id].length,'album'));
+        button.append(el('span','jazz-dot'),text,total); choices.append(button);
+      });
+    }
+    search.addEventListener('input',function(){ jazzExplore.search = search.value; updateBrowse(); });
+    all.addEventListener('click',function(){ jazzExplore.library = false; updateBrowse(); });
+    library.addEventListener('click',function(){ jazzExplore.library = true; updateBrowse(); });
+    reset.addEventListener('click',function(){ jazzExplore.search = search.value = ''; jazzExplore.library = false; updateBrowse(); search.focus(); });
+    updateBrowse();
+    browse.append(searchLabel,filters,browseTitle,choices,empty,
+      el('p','jazz-browse-help','Start anywhere. Styles overlap; they are not a strict family tree. Counts use unique albums across your records and CDs, with multi-style albums appearing in each relevant style.'));
+    var fetch = el('button','btn','Fetch missing style metadata'); fetch.type = 'button'; fetch.dataset.fetchMissingJazz = '1';
     var tools = el('details','jazz-tools');
     var toolsBody = el('div','jazz-tools-body');
-    toolsBody.append(el('p','', 'Classification uses available style metadata or linked album references, never the album date. Your manual choices take precedence. Missing metadata can be fetched on the hosted site.'),fetch);
+    toolsBody.append(el('p','',plural(jazzUniqueAlbums(list).length,'jazz album')+' · '+buckets.unclassified.length+' unclassified.'),
+      el('p','','Classification uses available style metadata or linked album references, never the album date or artist name. Your manual choices take precedence. Missing metadata can be fetched on the hosted site.'),fetch);
     tools.append(el('summary','','Collection classification tools'),toolsBody);
-    section.append(tools);
-    if(!list.length){
-      section.append(el('p','','No jazz records match these filters.'));
-      var reset = el('button','btn','Clear collection filters'); reset.type = 'button'; reset.dataset.clear = '1'; section.append(reset);
-    }
-    function styleLinks(ids){
-      var links = el('div','jazz-style-links');
-      ids.forEach(function(id){
-        var style = JAZZ_STYLES.find(function(candidate){ return candidate.id === id; });
-        if(!style) return;
-        var a = el('a','jazz-map-link',style.name+' · '+buckets[id].length);
-        a.href = '#jazz-style-'+id; a.dataset.jazzJump = id; links.append(a);
-      });
-      return links;
-    }
-    var overview = el('section','jazz-overview'); overview.id = 'jazz-map'; overview.setAttribute('aria-labelledby','jazz-map-title');
-    overview.append(el('h3','','Jazz in eras')); overview.lastChild.id = 'jazz-map-title';
-    overview.append(el('p','jazz-overview-intro','These are orientation points, not strict boundaries. Styles overlap, develop in parallel and continue in later recordings.'));
-    var timeline = el('div','jazz-timeline');
-    JAZZ_ERAS.forEach(function(era){
-      var card = el('article','jazz-era');
-      card.append(el('p','jazz-period',era.period),el('h4','',era.title),el('p','',era.description),styleLinks(era.styles));
-      timeline.append(card);
-    });
-    overview.append(timeline);
-    var lenses = el('div','jazz-lenses');
-    lenses.append(el('h4','','A few labels work across the timeline'),
-      el('p','','Vocal jazz describes a format; crossover describes a way of blending music for wider audiences; contemporary jazz can mean either a radio category or a current critical umbrella.'),
-      styleLinks(JAZZ_CROSSCUTTING_STYLES));
-    overview.append(lenses); section.append(overview);
-    var learning = el('section','jazz-learning'); learning.id = 'jazz-learning'; learning.setAttribute('aria-labelledby','jazz-learning-title');
-    learning.append(el('h3','','Try a listening path')); learning.lastChild.id = 'jazz-learning-title';
-    learning.append(el('p','jazz-overview-intro','Choose a question and compare the linked styles. These paths are ways into the music, not definitive genealogies.'));
-    var paths = el('div','jazz-paths');
-    JAZZ_LEARNING_PATHS.forEach(function(path){
-      var card = el('article','jazz-path');
-      card.append(el('h4','',path.title),el('p','',path.question),styleLinks(path.styles));
-      paths.append(card);
-    });
-    learning.append(paths); section.append(learning);
-    var jump = el('nav','jazz-jump'); jump.id = 'jazz-index'; jump.setAttribute('aria-label','Browse all jazz styles');
-    jump.append(el('h3','','Browse all styles'));
-    JAZZ_STYLES.concat([{id:'unclassified',name:'Unclassified'}]).forEach(function(style){
-      var records = style.id === 'unclassified' ? unclassified : buckets[style.id];
-      var a = el('a','',style.name+' · '+records.length); a.href = '#jazz-style-'+style.id; a.dataset.jazzJump = style.id; jump.append(a);
-    });
-    section.append(jump);
-    JAZZ_STYLES.concat([{id:'unclassified',name:'Unclassified',origin:'Needs a style review',description:'No supported subgenre classification yet, or deliberately left unclassified by you. Open an album and expand Jazz styles to fetch its Discogs styles or choose one or more subgenres. Dates and artist names are never used to guess a style.'}]).forEach(function(style){
-      var records = style.id === 'unclassified' ? unclassified : buckets[style.id];
-      var group = el('details','jazz-group'); group.id = 'jazz-style-'+style.id; group.dataset.jazzGroup = style.id;
-      group.style.setProperty('--style-color',style.color || 'var(--accent)');
-      group.open = style.id in jazzGroupOpen ? jazzGroupOpen[style.id] : false;
-      var summary = el('summary','jazz-summary'), summaryTop = el('span','jazz-summary-top');
-      summaryTop.append(el('span','jazz-style-name',style.name),el('span','jazz-style-count',plural(records.length,'record')));
-      summary.append(summaryTop,el('span','origin',style.origin),el('span','jazz-dek',style.description));
-      var body = el('div','jazz-body');
-      if(style.page){ var source = el('a','','Style background & origins'); source.href = 'https://en.wikipedia.org/wiki/'+style.page; source.target = '_blank'; source.rel = 'noopener'; body.append(source); }
-      if(style.traits && style.traits.length){
-        body.append(el('h3','','What to listen for'));
-        var traits = el('ul','jazz-notes');
-        style.traits.forEach(function(trait){ traits.append(el('li','',trait)); });
-        body.append(traits);
+    browse.append(tools);
+    var detail = el('section','jazz-detail'); detail.setAttribute('aria-labelledby','jazz-style-name');
+    var back = el('button','jazz-back','← All jazz styles'); back.type = 'button'; back.dataset.jazzSelect = '';
+    var crumb = el('div','jazz-breadcrumb'), crumbBack = el('button','','Jazz styles');
+    crumbBack.type = 'button'; crumbBack.dataset.jazzSelect = ''; crumb.append(crumbBack,el('span','','/'),el('span','',style.name));
+    var hero = el('div','jazz-hero'); hero.style.setProperty('--style-color',style.color);
+    var heading = el('h3','',style.name); heading.id = 'jazz-style-name'; heading.tabIndex = -1;
+    var foot = el('div','jazz-hero-foot');
+    foot.append(el('span','',plural(buckets[style.id].length,'album')+' in your collection'),el('span','','Styles can overlap'));
+    if(style.page){ var source = el('a','','Read more ↗'); source.href = 'https://en.wikipedia.org/wiki/'+style.page; source.target = '_blank'; source.rel = 'noopener'; foot.append(source); }
+    hero.append(el('p','jazz-eyebrow',style.origin),heading,el('p','jazz-description',style.description),foot);
+    detail.append(back,crumb,hero);
+    if(style.traits){
+      var listen = el('div','jazz-listen'), cues = el('ul','jazz-notes');
+      style.traits.slice(0,3).forEach(function(trait){ cues.append(el('li','',trait)); });
+      listen.append(el('h4','','Listen for'),cues); detail.append(listen);
+      var context = el('details','jazz-context'); context.append(el('summary','','A little more context'));
+      if(style.traits.length > 3){
+        var more = el('ul','jazz-notes'); style.traits.slice(3).forEach(function(trait){ more.append(el('li','',trait)); });
+        context.append(el('h4','','More listening cues'),more);
       }
-      if(style.distinctions && style.distinctions.length){
-        body.append(el('h3','','How it differs'));
-        var distinctions = el('ul','jazz-notes');
-        style.distinctions.forEach(function(distinction){ distinctions.append(el('li','',distinction)); });
-        body.append(distinctions);
-      }
-      if(style.legacy){
-        body.append(el('h3','','History and connections'),el('p','jazz-note',style.legacy));
-      }
-      if(style.listening){
-        body.append(el('h3','','Recording note'),el('p','jazz-note',style.listening));
-      }
-      if(style.records && style.records.length){
-        body.append(el('h3','','Key listening'));
-        var recordsList = el('ul','jazz-notes');
-        var linkedCollectionRecords = {};
-        style.records.forEach(function(record){
-          var item = el('li'), matches = records.filter(function(r){
-            return !linkedCollectionRecords[r.key] && jazzKeyRecordMatches(record,r);
-          });
-          item.append(el('span','',record));
-          matches.forEach(function(r){
-            linkedCollectionRecords[r.key] = true;
-            var link = el('button','jazz-key-match'), classification = jazzClassification(r);
-            link.type = 'button'; link.dataset.i = r.i;
-            link.setAttribute('aria-label','Open collection record '+r.a+' — '+r.t);
-            link.append(el('span','','In your collection · '+r.a+' — '+r.t),
-              el('small','jazz-evidence',jazzClassificationEvidence(classification,r,style)));
-            item.append(link);
-          });
-          recordsList.append(item);
+      var distinctions = el('ul','jazz-notes');
+      style.distinctions.forEach(function(text){ distinctions.append(el('li','',text)); });
+      context.append(el('h4','','How it differs'),distinctions,
+        el('h4','','History and connections'),el('p','',style.legacy),el('h4','','Recording note'),el('p','',style.listening));
+      var references = el('ul','jazz-notes');
+      style.records.forEach(function(reference){
+        var item = el('li','',reference);
+        buckets[style.id].filter(function(r){ return jazzKeyRecordMatches(reference,r); }).forEach(function(r){
+          var link = el('button','jazz-key-match','In your collection · '+r.a+' — '+r.t); link.type = 'button'; link.dataset.i = r.i; item.append(link);
         });
-        body.append(recordsList);
-      }
-      if(records.length){
-        body.append(el('h3','','In your collection · '+plural(records.length,'record')));
-        var cards = el('div','jazz-cards');
-        records.forEach(function(r){ if(!linkedCollectionRecords || !linkedCollectionRecords[r.key]) cards.append(jazzCard(r,style)); });
-        if(cards.childNodes.length) body.append(cards);
-      } else body.append(el('h3','','In your collection'),el('p','jazz-note','No matching records in this section.'));
-      group.append(summary,body); section.append(group);
+        references.append(item);
+      });
+      context.append(el('h4','','Key listening · reference albums (not all owned)'),references); detail.append(context);
+    }
+    var albumsHeading = el('div','jazz-albums-heading'), sort = el('select'); sort.id = 'jazz-album-sort'; sort.setAttribute('aria-label','Sort collection albums');
+    [['suggested','Suggested first'],['year','Recording year: earliest'],['artist','Artist A–Z']].forEach(function(pair){
+      var option = el('option','',pair[1]); option.value = pair[0]; sort.append(option);
     });
+    sort.value = jazzExplore.sort;
+    albumsHeading.append(el('h4','','Start with a record'),sort);
+    var cards = el('div','jazz-cards');
+    function updateAlbums(){
+      var records = buckets[style.id].slice();
+      function referenceRank(r){
+        var index = (style.records || []).findIndex(function(reference){ return jazzKeyRecordMatches(reference,r); });
+        return index < 0 ? Infinity : index;
+      }
+      records.sort(function(a,b){
+        var order = 0;
+        if(jazzExplore.sort === 'year'){
+          var ad = recordingDate(a), bd = recordingDate(b);
+          order = (ad ? ad.start : Infinity) - (bd ? bd.start : Infinity);
+        } else if(jazzExplore.sort === 'suggested') order = referenceRank(a) - referenceRank(b);
+        return order || a.a.localeCompare(b.a) || a.t.localeCompare(b.t);
+      });
+      if(cloud.artwork.observer) cards.querySelectorAll('img[data-cloud-asset]').forEach(function(img){ cloud.artwork.observer.unobserve(img); });
+      cards.textContent = ''; records.forEach(function(r){ cards.append(jazzCard(r,style)); });
+    }
+    sort.addEventListener('change',function(){ jazzExplore.sort = sort.value; updateAlbums(); }); updateAlbums();
+    detail.append(albumsHeading,el('p','jazz-library-note','Your albums and saved covers, shown once per artist and title across records and CDs. Open an album to view an owned edition. Suggestions put owned key-listening albums first. Recording-year sorting puts unknown recording dates last.'),cards);
+    if(!buckets[style.id].length) detail.append(el('p','jazz-library-note','No albums in your collection for this style yet. You can still explore its background and related sounds.'));
+    var relatedIds = [];
+    JAZZ_LEARNING_PATHS.forEach(function(path){
+      var index = path.styles.indexOf(style.id); if(index < 0) return;
+      [path.styles[index-1],path.styles[index+1]].forEach(function(id){ if(id && relatedIds.indexOf(id) < 0) relatedIds.push(id); });
+    });
+    if(relatedIds.length){
+      var related = el('section','jazz-related'), links = el('div','jazz-related-links');
+      related.append(el('h4','','Where next?'),el('p','','Follow a connection, not a strict timeline.'));
+      relatedIds.forEach(function(id){
+        var next = styles.find(function(s){ return s.id === id; }), button = el('button');
+        button.type = 'button'; button.dataset.jazzSelect = id; button.append(el('strong','',next.name+' →'),el('span','',next.hint)); links.append(button);
+      });
+      related.append(links); detail.append(related);
+    }
+    workspace.append(browse,detail); section.append(workspace);
     return section;
   }
   function filterPill(text, kind){
@@ -3579,7 +3668,6 @@ async function idbDelete(key){
     vLabels.setAttribute('aria-pressed', String(state.view==='labels'));
   }
   function clearOutput(){
-    out.querySelectorAll('[data-jazz-group]').forEach(function(g){ jazzGroupOpen[g.dataset.jazzGroup] = g.open; });
     if(cloud.artwork.observer) out.querySelectorAll('img[data-cloud-asset]').forEach(function(img){ cloud.artwork.observer.unobserve(img); });
     out.textContent = '';
   }
@@ -3596,7 +3684,7 @@ async function idbDelete(key){
       return;
     }
     if(jazz){
-      current = recs.filter(function(r){ return !isCdFormat(r.f) && isJazzRecord(r); });
+      current = recs.filter(isJazzRecord);
       document.querySelector('.bar').setAttribute('aria-label','Browse jazz styles');
       clearOutput(); out.append(buildJazzStyles(current));
       syncMobileControls(); saveState(); writeHash();
@@ -4877,8 +4965,8 @@ async function idbDelete(key){
 
   /* Discovery keeps collection-based exclusions on this device. */
   var discoveryController = null;
-  function discoveryName(s){
-    return foldAccents(stripDiscogsSuffix(s)).toLowerCase().replace(/&/g, ' and ').replace(/[\u2018\u2019'`]/g,'')
+  function discoveryName(s,preserveSuffix){
+    return foldAccents(preserveSuffix ? s : stripDiscogsSuffix(s)).toLowerCase().replace(/&/g, ' and ').replace(/[\u2018\u2019'`]/g,'')
       .replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
   }
   function discoveryAlbum(artist, title){ return discoveryName(artist) + '\n' + discoveryName(title); }
@@ -6807,13 +6895,8 @@ async function idbDelete(key){
     state[b.dataset.clearFilter] = DEFAULTS[b.dataset.clearFilter]; syncChips(); render();
   });
   out.addEventListener('click', function(e){
-    var jump = e.target.closest('[data-jazz-jump]');
-    if(jump){
-      e.preventDefault();
-      var group = $('jazz-style-'+jump.dataset.jazzJump); group.open = true;
-      var summary = group.querySelector('summary'); summary.focus({preventScroll:true}); group.scrollIntoView({block:'start'});
-      return;
-    }
+    var choice = e.target.closest('[data-jazz-select]');
+    if(choice){ selectJazzStyle(choice.dataset.jazzSelect); return; }
     var t = e.target.closest('button'); if(!t) return;
     if(t.dataset.addCd){ openAddDialog('cd'); return; }
     if(t.dataset.addRecord){ openAddDialog('record'); return; }
