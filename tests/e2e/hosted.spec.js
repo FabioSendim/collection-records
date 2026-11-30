@@ -890,6 +890,46 @@ test('local removal blocks failed writes and remains durable if later cleanup fa
   await expect(release).toHaveCount(0);
 });
 
+test('mobile genre dropdown stays compact and syncs counts and selection with desktop and CDs', async ({ page }) => {
+  const payload = {
+    CSV: 'Artist,Title,release_id,Format,CollectionFolder\n' +
+      'Artist A,Record A,777401,LP,Jazz\nArtist B,Record B,777402,LP,Rock\n' +
+      'Artist C,CD C,777403,CD,Jazz\nArtist D,CD D,777404,CD,Jazz\nArtist E,CD E,777405,CD,Rock\n',
+    META: {}, EXTRA: {}, COVERS: {}, PORTRAITS: {}
+  };
+  await page.setViewportSize({ width: 390, height: 844 });
+  await mockCloud(page, { payload });
+  await page.goto('/hosted.html#folder=Rock');
+  await expect(page.locator('#out .tile')).toHaveCount(1);
+  await page.locator('#filters-btn').click();
+  const genres = page.getByRole('combobox', { name: 'Genre', exact: true });
+  await expect(genres).toHaveValue('Rock');
+  await expect(genres.locator('option')).toHaveText(['All (2)', 'Jazz (1)', 'Rock (1)']);
+  await expect(page.locator('#filters-body .chip').first()).toBeHidden();
+  expect((await page.locator('#genre-filters').boundingBox()).height).toBeLessThanOrEqual(100);
+  await genres.selectOption('Jazz');
+  await expect(page.locator('#filters-show')).toHaveText('Show 1 record');
+  await page.locator('#filters-show').click();
+  await page.locator('#vcd').click();
+  await expect(page.locator('#out .cd-item')).toHaveCount(2);
+  await page.locator('#filters-btn').click();
+  await expect(genres).toHaveValue('Jazz');
+  await expect(genres.locator('option')).toHaveText(['All (3)', 'Jazz (2)', 'Rock (1)']);
+  await page.setViewportSize({ width: 1152, height: 900 });
+  await expect(page.locator('#filters-dlg')).not.toBeVisible();
+  await expect(page.locator('.bar > #chips')).toBeVisible();
+  await expect(page.locator('#chips [data-folder="Jazz"]')).toHaveAttribute('aria-pressed', 'true');
+  await page.locator('#chips [data-folder="Rock"]').click();
+  await expect(page.locator('#out .cd-item')).toHaveCount(1);
+  await page.setViewportSize({ width: 320, height: 844 });
+  await page.locator('#filters-btn').click();
+  await expect(genres).toHaveValue('Rock');
+  await genres.selectOption('All');
+  await page.locator('#filters-show').click();
+  await expect(page.locator('#out .cd-item')).toHaveCount(3);
+  await expect(page.locator('[data-clear-filter="folder"]')).toHaveCount(0);
+});
+
 test('Records and CDs search consecutive phrases in artist, album and individual track names only', async ({ page }) => {
   const payload = collectionPayload();
   payload.CSV = 'Artist,Title,release_id,Format,CollectionFolder,Label,Catalog#,Collection Revision Notes,Collection Extra Notes,CD Comments\n' +
@@ -2273,7 +2313,7 @@ test('HTML exported from the hosted shell contains current data and opens offlin
   await expect(page.locator('#out .tile img')).toHaveAttribute('src', IMAGE);
   await expect(page.locator('.record-shop-shelf svg')).toBeVisible();
   await expect(page.locator('#mobile-more')).toHaveCount(1);
-  await expect(page.locator('.seg button:visible')).toHaveText(['Sleeves', 'CDs', 'Artists', 'Labels']);
+  await expect(page.locator('.seg button:visible')).toHaveText(['Records', 'CDs', 'Artists', 'Labels']);
   await page.locator('#vlabels').click();
   await expect(page.locator('#labels-view-search')).toHaveValue('');
   await expect(page.locator('#labels-view-nav button')).toHaveCount(29);

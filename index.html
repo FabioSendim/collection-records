@@ -916,9 +916,8 @@ dl.facts .p:hover,.a-timeline .p:hover{text-decoration-color:currentColor}
 .mobile-more-panel .tools>summary{width:100%;justify-content:flex-start}
 .mobile-more-panel .tools-panel{position:static;width:auto;max-width:none;padding:10px 0 0;border:0;box-shadow:none;background:transparent}
 .genre-filters{margin-bottom:20px}
-.genre-filters h3{margin:0 0 12px;font:600 13px var(--font-body)}
-.genre-filters .chips{flex-wrap:wrap;overflow:visible;padding:0;gap:8px}
-.genre-filters .chip{min-height:44px}
+.genre-filters label{display:block;margin:0 0 8px;font:600 13px var(--font-body)}
+#filters-body .genre-filters select{width:100%;max-width:none;min-height:44px;padding:0 12px;background:var(--surface);color:var(--ink);border:1px solid var(--line);border-radius:var(--radius-s);font-size:16px}
 @media(min-width:601px) and (max-width:900px){
   .record-shop h1{font-size:clamp(54px,8.2vw,74px)}
   .record-shop-tagline{font-size:12px}
@@ -938,7 +937,8 @@ dl.facts .p:hover,.a-timeline .p:hover{text-decoration-color:currentColor}
   .record-shop{padding:14px 16px 0}
   .record-shop .mast-top{flex-wrap:nowrap}
   .record-shop .eyebrow{flex:1;min-width:0;font-size:9px}
-  .record-shop .themebtn{flex-shrink:0}
+  .record-shop .themebtn{flex-shrink:0;border:0}
+  .record-shop .themebtn svg{width:18px;height:18px}
   .record-shop-hero{--mobile-shelf-width:clamp(90px,29vw,140px);position:relative;grid-template-columns:1fr;gap:4px;min-height:0}
   .record-shop-main{padding:10px 0 14px}
   .record-shop h1{max-width:calc(100% - var(--mobile-shelf-width) - 12px);font-size:clamp(30px,9vw,52px);line-height:.95}
@@ -1251,7 +1251,8 @@ dl.facts .p:hover,.a-timeline .p:hover{text-decoration-color:currentColor}
   </div>
   <div class="form-body" id="filters-body">
     <section class="genre-filters" id="genre-filters" aria-labelledby="genre-filters-title" hidden="">
-      <h3 id="genre-filters-title">Genres</h3>
+      <label id="genre-filters-title" for="genre-select">Genre</label>
+      <select id="genre-select"></select>
     </section>
   </div>
   <div class="form-body"><button type="button" class="btn primary" id="filters-show">Show 153 records</button></div>
@@ -1542,7 +1543,7 @@ dl.facts .p:hover,.a-timeline .p:hover{text-decoration-color:currentColor}
         <dt>Backspace</dt><dd>Back within record or artist details</dd>
       </div>
       <p>Notes save automatically on this device. Use Collection tools to export a backup. Play next is a listening list, not an audio player.</p>
-      <p>On phones, More contains Random, Discovery, Jazz styles and Collection tools. Filters contains genres and sorting; active filters can be removed beside the results. Play next appears beside the results when the queue has records.</p>
+      <p>On phones, More contains Random, Discovery, Jazz styles and Collection tools. Filters contains a genre dropdown with collection counts and sorting; active filters can be removed beside the results. Play next appears beside the results when the queue has records.</p>
       <p>Records and CDs count releases, not individual discs. Every release containing CDs is included in the CD count. Releases containing vinyl and CDs appear in both views but are saved only once.</p>
       <p>Jazz styles groups albums by subgenre, with sections ordered by approximate origins. It shows all jazz records independently of collection filters, which remain in place when you return to your records. Styles overlap: an album can appear in more than one section, regardless of recording year. Fetch missing style metadata from the Jazz styles view, or open Jazz styles in record details to review or correct a classification. Unclassified albums remain visible. Recording years can be edited in record or CD details and appear in the artist timeline. CSV and HTML backups include manual classifications and recording-date edits.</p>
       <h3>Collection</h3>
@@ -3244,7 +3245,7 @@ async function idbDelete(key){
   readLS(); readHash();
 
   var out = $('out'), countEl = $('count'), dlg = $('dlg'), artistDlg = $('artist-dlg');
-  var chipsEl = $('chips');
+  var chipsEl = $('chips'), genreSelect = $('genre-select');
   var qEl = $('q'), sortEl = $('sort'), dirEl = $('dir'), tierElSel = $('tier'),
       fmtEl = $('fmt'), monoEl = $('mono'), lessEl = $('less');
   var vGrid = $('vgrid'), vTable = $('vtable'), vCd = $('vcd'), vJazz = $('vjazz'), vArtists = $('vartists'), vLabels = $('vlabels');
@@ -3791,11 +3792,12 @@ async function idbDelete(key){
     var signature = JSON.stringify([state.view === 'cd',names.map(function(name){ return [name,counts[name]]; })]);
     if(signature === chipsSignature) return;
     chipsSignature = signature;
-    chipsEl.textContent = ''; var f = frag();
+    chipsEl.textContent = ''; genreSelect.textContent = ''; var f = frag();
     [['All', collection.length]].concat(names.map(function(n){ return [n, counts[n]]; })).forEach(function(p){
       var b = el('button','chip', p[0]); b.type='button'; b.dataset.folder = p[0];
       b.setAttribute('aria-pressed', String(p[0]===state.folder));
       b.append(el('span','n', String(p[1]))); f.append(b);
+      var option = el('option','',p[0]+' ('+p[1]+')'); option.value = p[0]; genreSelect.append(option);
     });
     chipsEl.append(f);
     if(focusedFolder){
@@ -3810,6 +3812,12 @@ async function idbDelete(key){
   function syncChips(){
     var kids = chipsEl.children;
     for(var i=0;i<kids.length;i++) kids[i].setAttribute('aria-pressed', String(kids[i].dataset.folder===state.folder));
+    var unavailable = genreSelect.querySelector('[data-unavailable]');
+    if(unavailable) unavailable.remove();
+    if(!Array.from(genreSelect.options).some(function(option){ return option.value === state.folder; })){
+      var option = el('option','',state.folder+' (0)'); option.value = state.folder; option.dataset.unavailable = '1'; genreSelect.append(option);
+    }
+    genreSelect.value = state.folder;
   }
   /* Collection-wide refresh after data changes; batched so typing in notes doesn't redraw on every key. */
   var refreshTimer, needIndex = false;
@@ -6498,7 +6506,7 @@ async function idbDelete(key){
       root.querySelector('#collection-tools').removeAttribute('open');
       var scannerScript = root.querySelector('#barcode-scanner-library'); if(scannerScript) scannerScript.remove();
       root.removeAttribute('data-theme');
-      ['out','artists-view-grid','artists-view-total','labels-view-nav','labels-view-list','labels-view-total','stats','chips','count','dlg','artist-dlg','artists-list','labels-list','artists-meta','labels-meta','add-preview',
+      ['out','artists-view-grid','artists-view-total','labels-view-nav','labels-view-list','labels-view-total','stats','chips','genre-select','count','dlg','artist-dlg','artists-list','labels-list','artists-meta','labels-meta','add-preview',
        'add-barcode-results','add-camera-status','folder-suggest','folder-list-inline','covers-log','photos-log','add-status','export-status','queue-list','notice-message','random-status','discovery-results','discovery-status','discovery-wishlist-list','jazz-fetch-log','jazz-fetch-status'].forEach(function(id){
         var n = root.querySelector('#' + id); if(n) n.textContent = '';
       });
@@ -6642,6 +6650,7 @@ async function idbDelete(key){
       root.querySelector('#random'),root.querySelector('#discovery-btn'),root.querySelector('#queue-btn')
     );
     bar.insertBefore(root.querySelector('#chips'),root.querySelector('#filter-home'));
+    root.querySelector('#chips').hidden = false;
     bar.append(root.querySelector('#mobile-more'));
     root.querySelector('#filter-home').append(root.querySelector('#filter-controls'));
   }
@@ -6672,6 +6681,7 @@ async function idbDelete(key){
       moreActions.append($('random'),$('discovery-btn'),vJazz);
       morePanel.append($('collection-tools'));
       genreFilters.append(chipsEl);
+      chipsEl.hidden = true;
       $('filters-body').append($('filter-controls'));
       resultsRow.append($('queue-btn'));
       chipsEl.setAttribute('aria-label','Genres');
@@ -6888,6 +6898,9 @@ async function idbDelete(key){
   chipsEl.addEventListener('click', function(e){
     var b = e.target.closest('button'); if(!b) return;
     state.folder = b.dataset.folder; syncChips(); render();
+  });
+  genreSelect.addEventListener('change',function(){
+    state.folder = genreSelect.value; syncChips(); render();
   });
   countEl.addEventListener('click', function(e){
     var b = e.target.closest('button[data-clear-filter]'); if(!b) return;

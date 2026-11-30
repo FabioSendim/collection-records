@@ -316,7 +316,7 @@ test('mobile browsing uses two rows, More actions and removable genre filters', 
   await openCollection(page);
   const total = await page.locator('#out .tile').count();
   await expect(page.locator('#vtable')).toBeHidden();
-  await expect(page.locator('.seg button:visible')).toHaveText(['Sleeves', 'CDs', 'Artists', 'Labels']);
+  await expect(page.locator('.seg button:visible')).toHaveText(['Records', 'CDs', 'Artists', 'Labels']);
   await expect(page.locator('.search kbd')).toBeHidden();
   await expect(page.locator('#q')).toHaveAttribute('placeholder', 'Search collection');
   await expect(page.locator('#queue-btn')).toBeHidden();
@@ -348,9 +348,11 @@ test('mobile browsing uses two rows, More actions and removable genre filters', 
   await page.locator('#vgrid').click();
 
   await page.locator('#filters-btn').click();
-  const jazz = page.locator('#filters-body #chips button[data-folder="Jazz"]');
-  const jazzCount = Number(await jazz.locator('.n').innerText());
-  await jazz.click();
+  const genres = page.getByRole('combobox', { name: 'Genre', exact: true });
+  await expect(genres).toBeVisible();
+  await expect(page.locator('#filters-body #chips')).toBeHidden();
+  const jazzCount = Number((await genres.locator('option[value="Jazz"]').innerText()).match(/\((\d+)\)$/)[1]);
+  await genres.selectOption('Jazz');
   await page.locator('#filters-show').click();
   await expect(page.locator('#count > span').first()).toHaveText(jazzCount + ' records');
   await expect(page.locator('[data-clear-filter="folder"]')).toHaveText('Jazz ✕');
@@ -358,6 +360,7 @@ test('mobile browsing uses two rows, More actions and removable genre filters', 
   await page.locator('[data-clear-filter="folder"]').click();
   await expect(page.locator('#out .tile')).toHaveCount(total);
   await expect(page.locator('[data-clear-filter="folder"]')).toHaveCount(0);
+  await expect(page.locator('#genre-select')).toHaveValue('All');
 
   await page.locator('#q').fill('Miles Davis');
   await expect(page.locator('[data-clear-filter="q"]')).toBeVisible();
@@ -396,13 +399,19 @@ test('responsive header stays compact with visible artwork and restores desktop 
     await expect.poll(() => page.locator('#mobile-more').evaluate(el => el.hidden)).toBe(width > 600);
     const layout = await page.evaluate(() => {
       const title = document.querySelector('.record-shop h1'), range = document.createRange();
+      const theme = document.querySelector('#theme'), themeIcon = theme.querySelector('svg');
       range.selectNodeContents(title);
       return {
         overflow: document.documentElement.scrollWidth > innerWidth,
         headerHeight: document.querySelector('.record-shop').offsetHeight,
         toolbarHeight: document.querySelector('.bar').offsetHeight,
         titleRight: range.getBoundingClientRect().right,
-        artLeft: document.querySelector('.record-shop-shelf svg').getBoundingClientRect().left
+        artLeft: document.querySelector('.record-shop-shelf svg').getBoundingClientRect().left,
+        themeWidth: theme.getBoundingClientRect().width,
+        themeHeight: theme.getBoundingClientRect().height,
+        themeBorder: parseFloat(getComputedStyle(theme).borderTopWidth),
+        themeIconWidth: themeIcon.getBoundingClientRect().width,
+        themeIconHeight: themeIcon.getBoundingClientRect().height
       };
     });
     expect(layout.overflow).toBe(false);
@@ -411,11 +420,19 @@ test('responsive header stays compact with visible artwork and restores desktop 
       expect(layout.headerHeight).toBeLessThanOrEqual(230);
       expect(layout.toolbarHeight).toBeLessThanOrEqual(135);
       expect(layout.titleRight).toBeLessThanOrEqual(layout.artLeft);
+      expect(layout.themeIconWidth).toBeLessThanOrEqual(18);
+      expect(layout.themeIconHeight).toBeLessThanOrEqual(18);
+      expect(layout.themeBorder).toBe(0);
+      expect(layout.themeWidth).toBeGreaterThanOrEqual(44);
+      expect(layout.themeHeight).toBeGreaterThanOrEqual(44);
       await expect(page.locator('#filters-body #chips')).toHaveCount(1);
     } else {
+      expect(layout.themeIconWidth).toBe(22);
+      expect(layout.themeIconHeight).toBe(22);
+      expect(layout.themeBorder).toBe(1);
       await expect(page.locator('.bar > #chips')).toBeVisible();
       await expect(page.locator('.seg #vjazz')).toBeVisible();
-      await expect(page.locator('.seg button:visible')).toHaveText(['Sleeves', 'CDs', 'Artists', 'Labels', 'Jazz styles', 'Table']);
+      await expect(page.locator('.seg button:visible')).toHaveText(['Records', 'CDs', 'Artists', 'Labels', 'Jazz styles', 'Table']);
       await expect(page.locator('.listening-row #queue-btn')).toBeVisible();
     }
   }
