@@ -500,8 +500,13 @@ test('release information stops after the current release and surfaces a cloud s
   const requests = [];
   await seedOwner(page);
   await mockCloud(page, { owner: true, payload });
-  await page.route(CLOUD_ORIGIN + '/rest/v1/rpc/save_collection', route =>
-    route.fulfill({ status: 503, headers: { 'access-control-allow-origin': '*', 'content-type': 'application/json' }, body: JSON.stringify({ message: 'Test save failure' }) }));
+  let saveAttempts = 0;
+  await page.route(CLOUD_ORIGIN + '/rest/v1/rpc/save_collection', route => {
+    saveAttempts++;
+    return route.fulfill(saveAttempts === 1
+      ? { status: 503, headers: { 'access-control-allow-origin': '*', 'content-type': 'application/json' }, body: JSON.stringify({ message: 'Test save failure' }) }
+      : { status: 200, headers: { 'access-control-allow-origin': '*', 'content-type': 'application/json' }, body: JSON.stringify({ version: 2 }) });
+  });
   await mockCdDiscogs(page, { release: async id => {
     requests.push(id); releaseRequest(); await gate;
     return { id: Number(id), tracklist: [], extraartists: [], identifiers: [], labels: [] };
@@ -516,6 +521,9 @@ test('release information stops after the current release and surfaces a cloud s
   await expect(page.locator('#details-status')).toContainText('Stopped.');
   await expect(page.locator('#cloud-status')).toContainText('Not saved to cloud.');
   expect(requests).toEqual(['999123']);
+  await page.evaluate(() => window.dispatchEvent(new Event('online')));
+  await expect(page.locator('#cloud-status')).toContainText('Saved to cloud.');
+  expect(saveAttempts).toBe(2);
 });
 
 test('CD barcode matches are selected, previewed, saved and reloaded as actual CDs', async ({ page }) => {
@@ -1361,13 +1369,15 @@ test('closing the CD dialog during a camera permission request stops a late stre
 test('album summary receives saved recording dates and collection credits', async ({ page }) => {
   await seedOwner(page);
   const payload = collectionPayload();
+  let saved, summaryCalls = 0;
   payload.CSV = 'Artist,Title,release_id,CollectionFolder,Recording Year Start,Recording Year End,Recording Source URL,Recording Date Status\n' +
     'Cloud Test Artist,Cloud Test Album,999123,Jazz,1958,1959,https://example.org/source,verified\n';
-  await mockCloud(page, { owner: true, payload });
+  await mockCloud(page, { owner: true, payload, onSave: value => { saved = value; Object.assign(payload, value); } });
   await page.route('**/.netlify/functions/discogs?status=1', route =>
     route.fulfill({ json: { ai: true, discogsToken: true } }));
   let summaryRequest;
   await page.route('**/.netlify/functions/summary', route => {
+    summaryCalls++;
     summaryRequest = route.request().postDataJSON();
     return route.fulfill({ json: { text: 'A new summary.', styles: [] } });
   });
@@ -1380,14 +1390,18 @@ test('album summary receives saved recording dates and collection credits', asyn
   await expect(about.locator('[data-summary]')).toBeVisible();
   await page.locator('#dlg [data-summary]').click();
   await expect(page.locator('#dlg .about')).toContainText('A new summary.');
+  await expect(page.locator('#cloud-status')).toContainText('Saved to cloud.');
+  expect(JSON.stringify(saved.EXTRA.summaries)).toContain('A new summary.');
   await expect(page.locator('#dlg .about')).toHaveAttribute('open');
   await expect(page.locator('#dlg .about p').first()).toBeVisible();
   await page.locator('#dlg .about summary').click();
   await expect(page.locator('#dlg .about p').first()).toBeHidden();
   await page.locator('#dlg .x').click();
+  await page.reload();
   await page.locator('#out .tile').click();
   await expect(page.locator('#dlg .about')).not.toHaveAttribute('open');
-  await expect(page.locator('#dlg .about p').first()).toBeHidden();
+  await expect(page.locator('#dlg .about')).toContainText('A new summary.');
+  expect(summaryCalls).toBe(1);
   expect(summaryRequest.recordingYears).toEqual({ start: 1958, end: 1959, status: 'verified', source: 'https://example.org/source' });
   expect(summaryRequest.personnel).toContainEqual({ name: 'Cloud Test Artist', role: 'piano' });
 });

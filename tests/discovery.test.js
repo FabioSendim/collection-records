@@ -110,6 +110,24 @@ test('summaries and discovery use independent defaults and model overrides', asy
   }
 }));
 
+test('summary function logs status and duration without album or prompt data', async () => withAI(async () => {
+  const originalInfo = console.info;
+  const logs = [];
+  console.info = (message) => logs.push(JSON.parse(message));
+  try {
+    const result = await handler(event({ artist: 'Private Artist', title: 'Private Album' }));
+    assert.equal(result.statusCode, 200);
+  } finally {
+    console.info = originalInfo;
+  }
+  assert.equal(logs.length, 1);
+  assert.equal(logs[0].event, 'netlify_function_complete');
+  assert.equal(logs[0].function, 'summary');
+  assert.equal(logs[0].statusCode, 200);
+  assert.equal(Number.isFinite(logs[0].durationMs), true);
+  assert.equal(JSON.stringify(logs[0]).includes('Private'), false);
+}));
+
 test('discovery accepts one to three clues and requests a structured candidate pool', async () => withAI(async () => {
   for (const keys of [[' jazz '], ['Kind of Blue', 'Bill Evans', 'modal jazz']]) {
     global.fetch = async (url, options) => {

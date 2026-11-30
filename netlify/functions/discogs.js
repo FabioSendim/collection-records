@@ -10,7 +10,7 @@
 const UA = 'RecordsCollection/2.0';
 const IMG_HOSTS = /^(i\.discogs\.com|img\.discogs\.com|upload\.wikimedia\.org|(www\.|r2\.)?theaudiodb\.com)$/i;
 
-exports.handler = async function (event) {
+async function handleRequest(event) {
   if (event.httpMethod && event.httpMethod !== 'GET') return json(405, { error: 'Method not allowed' });
   if (!sameOrigin(event)) return json(403, { error: 'Forbidden' });
 
@@ -54,6 +54,26 @@ exports.handler = async function (event) {
     return { statusCode: res.status, headers: out, body: await res.text() };
   } catch (err) {
     return json(502, { error: String((err && err.message) || err) });
+  }
+}
+
+exports.handler = async function (event) {
+  const startedAt = Date.now();
+  let statusCode = 500;
+  try {
+    const result = await handleRequest(event);
+    statusCode = result.statusCode;
+    return result;
+  } finally {
+    const durationMs = Date.now() - startedAt;
+    if (statusCode >= 400 || durationMs >= 1000) {
+      console.info(JSON.stringify({
+        event: 'netlify_function_complete',
+        function: 'discogs',
+        statusCode,
+        durationMs
+      }));
+    }
   }
 };
 

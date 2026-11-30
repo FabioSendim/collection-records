@@ -1890,6 +1890,7 @@ async function idbDelete(key){
     notify('Could not load the saved HTML collection: ' + err.message, null, true);
     return;
   }
+  var ARTWORK_BATCH_SIZE = 5, ARTWORK_CONCURRENCY = 2;
   var cloud = {
     enabled:location.protocol !== 'file:',
     hostedShell:hostedShell,
@@ -1897,7 +1898,8 @@ async function idbDelete(key){
     key:'sb_publishable_00u5O-4JNKSOh2J2zA9A3w_TjnwZUPE',
     owner:'e585fe35-5450-4588-b33a-0098fbf93415',
     session:null, rememberSession:false, ready:false, published:false, version:0, dirty:false, saving:false,
-    conflict:false, generation:0, timer:null, pendingKey:'collection-cloud-pending-v1',
+    conflict:false, generation:0, timer:null, pendingKey:'collection-cloud-pending-v1', pendingSaved:false,
+    onlineRetryPending:false,
     knownAssets:new Set(), hashes:new Map(), persistence:Promise.resolve(),
     artwork:{assets:new Map(),pending:new Map(),failures:new Map(),queue:[],active:0,timer:null,observer:null,total:0,cacheError:false,exporting:false}
   };
@@ -1935,15 +1937,20 @@ async function idbDelete(key){
     if(authenticated) await cloudRefreshSession();
     var headers = Object.assign({apikey:cloud.key,'Content-Type':'application/json'},options.headers || {});
     if(authenticated) headers.Authorization = 'Bearer ' + cloud.session.access_token;
-    var controller = new AbortController(), timeout = setTimeout(function(){ controller.abort(); },30000);
+    var controller = new AbortController(), timedOut = false;
+    var timeout = setTimeout(function(){ timedOut = true; controller.abort(); },30000);
     try {
       var response = await fetch(cloud.url + path,Object.assign({},options,{headers:headers,signal:controller.signal}));
       var text = await response.text(), body = text ? JSON.parse(text) : null;
       if(!response.ok){
         var error = new Error(body && (body.message || body.msg || body.error_description || body.error) || 'Cloud HTTP ' + response.status);
-        error.code = body && body.code; throw error;
+        error.code = body && body.code; error.status = response.status; throw error;
       }
       return body;
+    } catch(err){
+      if(timedOut) throw new Error('Cloud request timed out after 30 seconds. Check your connection and retry.');
+      if(err.name === 'AbortError') throw new Error('Cloud request was interrupted before a response arrived. Check your connection and retry.');
+      throw err;
     } finally { clearTimeout(timeout); }
   }
   function cloudClearSession(){
@@ -2041,8 +2048,8 @@ async function idbDelete(key){
   function cloudPumpArtwork(){
     var artwork = cloud.artwork;
     artwork.timer = null;
-    while(artwork.active < 3 && artwork.queue.length){
-      var batch = artwork.queue.splice(0,10);
+    while(artwork.active < ARTWORK_CONCURRENCY && artwork.queue.length){
+      var batch = artwork.queue.splice(0,ARTWORK_BATCH_SIZE);
       artwork.active++;
       cloudFetchArtwork(batch).finally(function(){
         artwork.active--;
@@ -2142,6 +2149,7 @@ async function idbDelete(key){
       if(cloud.session){
         var pending = await htmlBackupStore('get',null,cloud.pendingKey);
         if(pending){
+          cloud.pendingSaved = true;
           cloud.dirty = true; cloud.conflict = pending.version !== cloud.version;
           data = pending.data;
         }
@@ -2170,14 +2178,17 @@ async function idbDelete(key){
   function cloudPersist(data){
     var pending = {version:cloud.version,data:data};
     cloud.persistence = cloud.persistence.catch(function(){ /* A later edit retries the failed local write. */ }).then(function(){
-      return htmlBackupStore('put',pending,cloud.pendingKey);
+      cloud.pendingSaved = false;
+      return htmlBackupStore('put',pending,cloud.pendingKey).then(function(){
+        cloud.pendingSaved = true;
+      });
     });
     return cloud.persistence;
   }
   function cloudChanged(){
     if(!cloud.enabled || !cloud.session || !cloud.ready || cloud.conflict || cloud.replacing) return;
     cloud.dirty = true; cloud.generation++;
-    cloudStatus(cloud.published ? 'Changes pending cloud save. Keep this page open.' : 'Unpublished changes saved on this device. Use Publish collection to make them public.');
+    cloudStatus(cloud.published ? 'Changes pending cloud save. Keep this page open.' : 'Unpublished changes pending. Keep this page open to publish them.');
     cloudPersist(cloudSnapshot()).catch(function(err){ cloudSaveError(err); });
     clearTimeout(cloud.timer);
     cloud.timer = setTimeout(function(){
@@ -2187,7 +2198,8 @@ async function idbDelete(key){
   function cloudSaveError(err){
     if(err.code === '40001') cloud.conflict = true;
     cloudStatus((cloud.conflict ? 'Conflict: another device saved changes. Export your edits, then load the latest collection. ' :
-      'Not saved to cloud. Changes remain on this device; keep an HTML backup and retry. ') + err.message);
+      cloud.pendingSaved ? 'Not saved to cloud. A local recovery copy is saved; keep an HTML backup and retry. ' :
+        'Not saved to cloud. The changes are still open in this page, but local recovery could not be confirmed. Keep the page open and export an HTML backup. ') + err.message);
     notify('Cloud save failed: ' + err.message,null,true);
   }
   async function cloudEncode(data){
@@ -2217,6 +2229,43 @@ async function idbDelete(key){
     }
     return payload;
   }
+  function stableCloudJSON(value){
+    if(value === undefined) return 'null';
+    if(Array.isArray(value)) return '['+value.map(stableCloudJSON).join(',')+']';
+    if(value && typeof value === 'object'){
+      return '{'+Object.keys(value).filter(function(key){ return value[key] !== undefined; }).sort().map(function(key){
+        return JSON.stringify(key)+':'+stableCloudJSON(value[key]);
+      }).join(',')+'}';
+    }
+    return JSON.stringify(value);
+  }
+  async function cloudCommit(payload, expectedVersion){
+    var options = {
+      method:'POST',body:JSON.stringify({expected_version:expectedVersion,new_payload:payload})
+    };
+    try {
+      return await cloudRequest('/rest/v1/rpc/save_collection',options,true);
+    } catch(err){
+      if(err.code === '40001' || (Number.isInteger(err.status) && err.status < 500)) throw err;
+      var rows;
+      try {
+        rows = await cloudRequest('/rest/v1/collection_state?id=eq.true&select=version,payload');
+      } catch(verifyError){
+        throw new Error('Cloud save status could not be verified. '+err.message+' Verification failed: '+verifyError.message);
+      }
+      if(!Array.isArray(rows) || rows.length !== 1){
+        throw new Error('Cloud save status could not be verified; the collection state response was invalid.');
+      }
+      var current = rows[0];
+      if(current.version === expectedVersion + 1 && stableCloudJSON(current.payload) === stableCloudJSON(payload)){
+        return {version:current.version};
+      }
+      if(current.version === expectedVersion) throw err;
+      var conflict = new Error('Another cloud version was saved while this save was being confirmed. Export your edits, then load the latest collection.');
+      conflict.code = '40001';
+      throw conflict;
+    }
+  }
   async function cloudSave(replacement){
     if(!cloudCanEdit()) throw new Error('Cloud save is not available.');
     if(cloud.saving) throw new Error('A cloud save is already running. Wait for it to finish.');
@@ -2230,21 +2279,28 @@ async function idbDelete(key){
     try {
       await cloudPersist(data);
       var payload = await cloudEncode(data);
-      var row = await cloudRequest('/rest/v1/rpc/save_collection',{
-        method:'POST',body:JSON.stringify({expected_version:cloud.version,new_payload:payload})
-      },true);
+      var row = await cloudCommit(payload,cloud.version);
       if(Array.isArray(row)) row = row[0];
       if(!row || row.version !== cloud.version + 1) throw new Error('Cloud save returned an invalid version.');
       cloud.version = row.version; cloud.published = true;
       if(generation === cloud.generation){
         await htmlBackupStore('delete',null,cloud.pendingKey);
+        cloud.pendingSaved = false;
         cloud.dirty = false;
       } else {
         await cloudPersist(cloudSnapshot());
       }
       cloudStatus(cloud.dirty ? 'More changes pending cloud save.' : 'Saved to cloud. Available when you open this site on another device.');
     } catch(err){ cloudSaveError(err); throw err; }
-    finally { cloud.saving = false; cloud.replacing = false; $('cloud-save-btn').disabled = !cloud.ready || cloud.conflict; }
+    finally {
+      cloud.saving = false; cloud.replacing = false; $('cloud-save-btn').disabled = !cloud.ready || cloud.conflict;
+      if(cloud.onlineRetryPending){
+        cloud.onlineRetryPending = false;
+        if(cloud.dirty && cloud.session && cloud.ready && !cloud.conflict){
+          setTimeout(function(){ if(!cloud.saving) cloudSave().catch(function(err){ console.error('Cloud reconnect retry failed:',err); }); },0);
+        }
+      }
+    }
     if(cloud.dirty) cloud.timer = setTimeout(function(){ cloudSave().catch(function(err){ console.error('Cloud retry failed:',err); }); },600);
   }
 
@@ -5175,7 +5231,7 @@ async function idbDelete(key){
   }
 
   /* ---------- image helpers ---------- */
-  async function downscale(blob, maxW, quality){
+  async function downscale(blob, maxDimension, quality){
     var url = URL.createObjectURL(blob);
     try {
       return await new Promise(function(resolve, reject){
@@ -5183,9 +5239,10 @@ async function idbDelete(key){
         im.onload = function(){
           try {
             var c = document.createElement('canvas');
-            var scale = Math.min(1, maxW / (im.naturalWidth||maxW));
-            c.width = Math.max(1, Math.round((im.naturalWidth||maxW) * scale));
-            c.height = Math.max(1, Math.round((im.naturalHeight||maxW) * scale));
+            var width = im.naturalWidth || maxDimension, height = im.naturalHeight || maxDimension;
+            var scale = Math.min(1, maxDimension / width, maxDimension / height);
+            c.width = Math.max(1, Math.round(width * scale));
+            c.height = Math.max(1, Math.round(height * scale));
             c.getContext('2d').drawImage(im, 0, 0, c.width, c.height);
             resolve(c.toDataURL('image/jpeg', quality||0.78));
           } catch(err){ reject(err); }
@@ -6604,6 +6661,7 @@ async function idbDelete(key){
     if(cloud.dirty && !confirm('Discard unsaved local changes and load the latest cloud collection? Export an HTML backup first to keep them.')) return;
     try {
       await htmlBackupStore('delete',null,cloud.pendingKey);
+      cloud.pendingSaved = false;
       clearTimeout(cloud.timer);
       cloud.dirty = false;
       location.reload();
@@ -6617,6 +6675,18 @@ async function idbDelete(key){
       cloudClearSession();
       location.reload();
     } catch(err){ notify('Could not sign out: ' + err.message,null,true); }
+  });
+  window.addEventListener('offline',function(){
+    if(cloud.enabled && cloud.dirty){
+      cloudStatus('Offline. Cloud changes are still pending. ' +
+        (cloud.pendingSaved ? 'A local recovery copy is saved.' : 'Keep this page open and export an HTML backup.'));
+    }
+  });
+  window.addEventListener('online',function(){
+    if(!cloud.enabled || !cloud.session || !cloud.ready || !cloud.dirty || cloud.conflict) return;
+    if(cloud.saving){ cloud.onlineRetryPending = true; return; }
+    cloudStatus('Connection restored. Retrying the cloud save...');
+    cloudSave().catch(function(err){ console.error('Cloud reconnect retry failed:',err); });
   });
   window.addEventListener('beforeunload',function(event){
     flushNotes();

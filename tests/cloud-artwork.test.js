@@ -13,6 +13,7 @@ const IMAGE = 'data:image/png;base64,aGVsbG8=';
 
 function app(request, store = new Map()) {
   const context = {
+    ARTWORK_BATCH_SIZE: 5, ARTWORK_CONCURRENCY: 2,
     cloud: {
       knownAssets: new Set(), hashes: new Map(),
       artwork: {
@@ -83,7 +84,7 @@ test('missing artwork rejects export and can be retried without losing reference
   assert.equal(context.cloud.artwork.failures.size, 0);
 });
 
-test('artwork fetching stays within three concurrent batches of ten', async () => {
+test('artwork fetching stays within two concurrent batches of five', async () => {
   let release, started, active = 0, peak = 0;
   const gate = new Promise(resolve => { release = resolve; });
   const firstBatches = new Promise(resolve => { started = resolve; });
@@ -93,7 +94,7 @@ test('artwork fetching stays within three concurrent batches of ten', async () =
     batches.push(hashes);
     active++;
     peak = Math.max(peak, active);
-    if (batches.length === 3) started();
+    if (batches.length === 2) started();
     await gate;
     active--;
     return hashes.map(hash => ({ hash, content: IMAGE }));
@@ -101,12 +102,12 @@ test('artwork fetching stays within three concurrent batches of ten', async () =
   const images = Array.from({ length: 45 }, (_, i) => context.cloudLoadAsset(i.toString(16).padStart(64, '0')));
   try {
     await firstBatches;
-    assert.equal(peak, 3);
-    assert.equal(batches.length, 3);
+    assert.equal(peak, 2);
+    assert.equal(batches.length, 2);
   } finally { release(); }
   await Promise.all(images);
-  assert.ok(batches.every(batch => batch.length <= 10));
-  assert.equal(peak, 3);
+  assert.ok(batches.every(batch => batch.length <= 5));
+  assert.equal(peak, 2);
   assert.equal(new Set(batches.flat()).size, 45);
 });
 

@@ -9,10 +9,11 @@ const html = readFileSync(join(__dirname, '..', 'index.html'), 'utf8');
 const formats = html.slice(html.indexOf('  function hasCdFormat('), html.indexOf('  function scoreLetter('));
 const barcode = html.slice(html.indexOf('  function normalizedBarcode('), html.indexOf('  function stopBarcodeCamera('));
 
-function proxy(token = 'test-token') {
+function proxy(token = 'test-token', logs = []) {
   const requests = [];
   const context = {
     exports: {}, process: { env: { DISCOGS_TOKEN: token } }, URL, Buffer,
+    console: { info: (message) => logs.push(JSON.parse(message)) },
     fetch: async (url, options) => {
       requests.push({ url, options });
       return { status: 200, ok: true, headers: new Headers(), text: async () => '{"results":[]}' };
@@ -21,6 +22,24 @@ function proxy(token = 'test-token') {
   runInNewContext(source, context);
   return { handler: context.exports.handler, requests };
 }
+
+test('Discogs function logs failed requests without request data', async () => {
+  const logs = [];
+  const { handler } = proxy('test-token', logs);
+  const response = await handler({
+    queryStringParameters: { id: 'not-an-id' },
+    headers: { host: 'crate.test', origin: 'https://crate.test' }
+  });
+  assert.equal(response.statusCode, 400);
+  assert.deepEqual(logs, [{
+    event: 'netlify_function_complete',
+    function: 'discogs',
+    statusCode: 400,
+    durationMs: logs[0].durationMs
+  }]);
+  assert.equal(Number.isFinite(logs[0].durationMs), true);
+  assert.equal(JSON.stringify(logs[0]).includes('not-an-id'), false);
+});
 
 test('barcode proxy filters CD, SACD or vinyl releases, preserves leading zeroes and supports pagination', async () => {
   for (const format of [undefined, 'CD', 'SACD', 'Vinyl']) {

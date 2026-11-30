@@ -23,8 +23,10 @@ HTML backup or CSV to populate it.
 
 Records, filters and counts become available as soon as the collection metadata
 loads. Covers are fetched near the viewport; artist photos wait until their
-view is opened. Artwork requests are deduplicated and limited to three concurrent
-batches of up to ten images. An artwork status line reports loading or failures;
+view is opened. Artwork requests are deduplicated and limited to two concurrent
+batches of up to five images to keep individual downloads smaller on mobile
+connections. New covers are downscaled to a maximum 400-pixel dimension and
+artist photos to 320 pixels. An artwork status line reports loading or failures;
 **Retry artwork** retries failed images without reloading the collection.
 
 Immutable image content is cached in IndexedDB by its Supabase hash. Subsequent
@@ -74,7 +76,12 @@ sign-ups can be disabled; creating another account does not grant owner access.
   remain local.
 - **Save / retry cloud changes** retries failed saves. Pending snapshots are
   stored in this browser's IndexedDB and recovered after reload for the signed-in
-  owner. Browser storage can still be cleared or unavailable; keep HTML/CSV backups.
+  owner. When connectivity returns, the page retries pending cloud changes; keep
+  the page open until it confirms **Saved to cloud**. Browser storage can still
+  be cleared or unavailable; keep HTML/CSV backups.
+- Successfully generated album summaries are saved with the shared collection
+  and reused on later visits. Choosing **Refresh album summary** intentionally
+  requests a new AI summary.
 - If another browser saved first, the server rejects the stale write. Export
   your pending edits, then use **Load latest cloud collection**. It explicitly
   asks before discarding pending changes. There is no automatic conflict merge.
@@ -139,6 +146,10 @@ Album summaries remain synchronous and use their separate model setting.
   hourly `discovery-cleanup` scheduled function. Clues are removed from the stored
   job as soon as generation finishes. Cleanup runs automatically on the published
   production deploy, not Deploy Previews.
+- Album-summary, Discovery-submission and background functions emit structured
+  completion log entries; Discogs logs failures and slow requests to avoid
+  flooding logs with routine lookups. Entries include function name, status where
+  available and elapsed time, but omit album prompts, search terms and secrets.
 - If submission fails, inspect the `discovery` function logs. For generation
   failures inspect `discovery-background`; job data is in the `discovery-jobs`
   Blobs store. Do not share API keys or the contents of private jobs.

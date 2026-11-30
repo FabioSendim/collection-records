@@ -14,5 +14,11 @@ export default async function (request) {
     console.error('Invalid background Discovery job ID');
     return;
   }
+  const startedAt = Date.now();
   await jobs.run(body.jobId);
+  console.info(JSON.stringify({
+    event: 'netlify_function_complete',
+    function: 'discovery-background',
+    durationMs: Date.now() - startedAt
+  }));
 }

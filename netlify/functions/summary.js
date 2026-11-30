@@ -11,7 +11,7 @@ const DEFAULT_MODEL = 'gemini-3.5-flash-lite';
 const DEFAULT_DISCOVERY_MODEL = 'gemini-3.8-flash';
 const UA = 'RecordsCollection/2.0';
 
-exports.handler = async function (event) {
+async function handleSummary(event) {
   if (event.httpMethod !== 'POST') return json(405, { error: 'Method not allowed' });
   if (!sameOrigin(event)) return json(403, { error: 'Forbidden' });
   const key = process.env.GEMINI_API_KEY;
@@ -56,6 +56,7 @@ exports.handler = async function (event) {
             discogsPersonnel.push({ name, role, scope, source: 'Discogs' });
           }
         };
+
         if (Array.isArray(release.tracklist)) release.tracklist.forEach(track => {
           if (track && typeof track === 'object') {
             const label = [clip(track.position, 40), clip(track.title, 200)].filter(Boolean).join(' - ');
@@ -117,6 +118,23 @@ ${JSON.stringify(albumData)}`;
     return json(200, { text, styles });
   } catch (err) {
     return json(502, { error: String((err && err.message) || err) });
+  }
+}
+
+exports.handler = async function (event) {
+  const startedAt = Date.now();
+  let statusCode = 500;
+  try {
+    const result = await handleSummary(event);
+    statusCode = result.statusCode;
+    return result;
+  } finally {
+    console.info(JSON.stringify({
+      event: 'netlify_function_complete',
+      function: 'summary',
+      statusCode,
+      durationMs: Date.now() - startedAt
+    }));
   }
 };
 
