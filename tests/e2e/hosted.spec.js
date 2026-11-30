@@ -289,12 +289,7 @@ test('missing-information collections update, compose with filters and include C
   await mockCloud(page, { owner: true, payload });
   await page.goto('/hosted.html');
   await expect(page.locator('#cloud-status')).toContainText('Owner signed in');
-  await expect(page.locator('.collection-status')).toBeVisible();
-  const position = await page.evaluate(() => ({
-    status: document.querySelector('.collection-status').getBoundingClientRect().top,
-    collection: document.querySelector('#out').getBoundingClientRect().top
-  }));
-  expect(position.status).toBeLessThan(position.collection);
+  await expect(page.locator('.collection-status')).toBeHidden();
   const missing = page.getByRole('combobox', { name: 'Missing information' });
   for (const [value, title] of [
     ['cover', 'No cover or tracks'],
@@ -335,6 +330,42 @@ test('missing-information collections update, compose with filters and include C
   await page.locator('#reset-filters-btn').click();
   await expect(missing).toHaveValue('any');
   await expect(page.locator('[data-clear-filter="missing"]')).toHaveCount(0);
+});
+
+test('collection status appears for saves and errors, then hides after success', async ({ page }) => {
+  let releaseSave;
+  const gate = new Promise(resolve => { releaseSave = resolve; });
+  let attempts = 0;
+  await seedOwner(page);
+  await mockCloud(page, { owner: true });
+  await page.route(CLOUD_ORIGIN + '/rest/v1/rpc/save_collection', async route => {
+    attempts++;
+    if (attempts === 1) {
+      await gate;
+      await route.fulfill({ status: 400, headers: { 'access-control-allow-origin': '*', 'content-type': 'application/json' }, body: JSON.stringify({ message: 'Test save failure' }) });
+    } else {
+      await route.fulfill({ status: 200, headers: { 'access-control-allow-origin': '*', 'content-type': 'application/json' }, body: JSON.stringify({ version: 2 }) });
+    }
+  });
+  await page.goto('/hosted.html');
+  await expect(page.locator('#cloud-status')).toContainText('Owner signed in');
+  const status = page.locator('#collection-status');
+  await expect(status).toBeHidden();
+  await page.locator('#out .tile').click();
+  await page.locator('#dlg .recording-fold summary').click();
+  await page.locator('#recording-year').fill('1999');
+  await page.getByRole('button', { name: 'Save recording year' }).click();
+  await page.locator('#dlg .x').click();
+  await expect(status).toBeVisible();
+  await expect(page.locator('#cloud-status')).toContainText('Saving collection');
+  releaseSave();
+  await expect(page.locator('#cloud-status')).toContainText('Not saved to cloud');
+  await page.waitForTimeout(4200);
+  await expect(status).toBeVisible();
+  await page.evaluate(() => window.dispatchEvent(new Event('online')));
+  await expect(page.locator('#cloud-status')).toContainText('Saved to cloud');
+  await expect(status).toBeVisible();
+  await expect(status).toBeHidden({ timeout: 6000 });
 });
 
 test('chooses a Discogs image for a shared release and saves it to the cloud', async ({ page }) => {
@@ -390,6 +421,7 @@ test('offline uploaded cover survives reload and restoring an older HTML backup'
   const localFile = pathToFileURL(join(__dirname, '..', '..', 'index.html')).href;
   await page.addInitScript(() => { window.showSaveFilePicker = undefined; });
   await page.goto(localFile);
+  await expect(page.locator('#collection-status')).toBeHidden();
   const first = page.locator('#out .tile').first();
   const label = await first.getAttribute('aria-label');
   const original = await first.locator('img.cover').getAttribute('src');
@@ -421,6 +453,9 @@ test('offline uploaded cover survives reload and restoring an older HTML backup'
   });
   await picker.getByRole('button', { name: 'Save cover' }).click();
   await expect(picker).toBeHidden();
+  await expect(page.locator('#collection-status')).toContainText('Cover saved on this device');
+  await expect(page.locator('#collection-status')).toBeVisible();
+  await expect(page.locator('#collection-status')).toBeHidden({ timeout: 6000 });
   const chosen = await page.locator('#dlg img.cover-lg').getAttribute('src');
   expect(chosen).toMatch(/^data:image\/jpeg;base64,/);
   expect(chosen).not.toBe(original);
@@ -2449,10 +2484,12 @@ test('failed artwork leaves records usable and can be retried', async ({ page })
   await expect(page.locator('#out')).toContainText('Cloud Test Album');
   await page.locator('#out .tile').scrollIntoViewIfNeeded();
   await expect(page.locator('#artwork-status')).toContainText('Some artwork could not load');
+  await expect(page.locator('#collection-status')).toBeVisible();
   failing = false;
   await page.locator('#artwork-retry').click();
   await expect(page.locator('#out .tile img')).toHaveAttribute('src', IMAGE);
   await expect(page.locator('#artwork-retry')).toBeHidden();
+  await expect(page.locator('#collection-status')).toBeHidden();
 });
 
 test('saving notes while artwork is pending preserves all cloud image references', async ({ page }) => {

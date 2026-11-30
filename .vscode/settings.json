@@ -1,0 +1,6 @@
+{
+    "accessibility.signals.chatUserActionRequired": {
+        "sound": "off",
+        "announcement": "off"
+    }
+}

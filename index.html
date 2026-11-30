@@ -1193,9 +1193,9 @@ dl.facts .p:hover,.a-timeline .p:hover{text-decoration-color:currentColor}
     </div></div>
   </section>
 
-  <div class="collection-status">
+  <div class="collection-status" id="collection-status" hidden="">
     <strong>Collection status</strong>
-    <p id="cloud-status" role="status">Local file mode. Edits stay in this browser; save an HTML backup to transfer them.</p>
+    <p id="cloud-status" role="status" hidden="">Local file mode. Edits stay in this browser; save an HTML backup to transfer them.</p>
     <p id="artwork-status" role="status" hidden=""></p>
     <button type="button" class="btn ghost" id="artwork-retry" hidden="">Retry artwork</button>
   </div>
@@ -1543,6 +1543,7 @@ dl.facts .p:hover,.a-timeline .p:hover{text-decoration-color:currentColor}
         <dt>Backspace</dt><dd>Back within record or artist details</dd>
       </div>
       <p>Notes save automatically on this device. Use Collection tools to export a backup. Play next is a listening list, not an audio player.</p>
+      <p>Collection status appears during saves and when something needs attention. Successful save messages disappear after a few seconds.</p>
       <p>On phones, More contains Random, Discovery, Jazz styles and Collection tools. Filters contains a genre dropdown with collection counts and sorting; active filters can be removed beside the results. Play next appears beside the results when the queue has records.</p>
       <p>Records and CDs count releases, not individual discs. Every release containing CDs is included in the CD count. Releases containing vinyl and CDs appear in both views but are saved only once.</p>
       <p>Jazz styles groups albums by subgenre, with sections ordered by approximate origins. It shows all jazz records independently of collection filters, which remain in place when you return to your records. Styles overlap: an album can appear in more than one section, regardless of recording year. Fetch missing style metadata from the Jazz styles view, or open Jazz styles in record details to review or correct a classification. Unclassified albums remain visible. Recording years can be edited in record or CD details and appear in the artist timeline. CSV and HTML backups include manual classifications and recording-date edits.</p>
@@ -1901,7 +1902,7 @@ async function idbDelete(key){
     owner:'e585fe35-5450-4588-b33a-0098fbf93415',
     session:null, rememberSession:false, ready:false, published:false, version:0, dirty:false, saving:false,
     conflict:false, generation:0, timer:null, pendingKey:'collection-cloud-pending-v1', pendingSaved:false,
-    onlineRetryPending:false,
+    onlineRetryPending:false, statusTimer:null,
     knownAssets:new Set(), hashes:new Map(), persistence:Promise.resolve(),
     artwork:{assets:new Map(),pending:new Map(),failures:new Map(),queue:[],active:0,timer:null,observer:null,total:0,cacheError:false,exporting:false}
   };
@@ -1909,8 +1910,12 @@ async function idbDelete(key){
   var fadeOnFirstRender = cloud.enabled;
   var BAKED_AT = DATA.META.bakedAt || '';
 
-  function cloudStatus(message){
+  function updateCollectionStatus(){
+    $('collection-status').hidden = $('cloud-status').hidden && $('artwork-status').hidden;
+  }
+  function cloudStatus(message, visibility){
     var status = $('cloud-status'), loading = message === 'Loading cloud collection...';
+    clearTimeout(cloud.statusTimer);
     status.classList.toggle('is-loading',loading);
     $('loading-skeleton').hidden = !loading;
     if(loading){
@@ -1919,6 +1924,11 @@ async function idbDelete(key){
       status.replaceChildren(label);
     }else{
       status.textContent = message;
+    }
+    status.hidden = visibility === 'hidden';
+    updateCollectionStatus();
+    if(visibility === 'transient'){
+      cloud.statusTimer = setTimeout(function(){ status.hidden = true; updateCollectionStatus(); },4000);
     }
     $('cloud-login-btn').hidden = !cloud.enabled || !!cloud.session;
     $('cloud-logout-btn').hidden = !cloud.session;
@@ -2008,7 +2018,7 @@ async function idbDelete(key){
   }
   function cloudArtworkStatus(){
     var artwork = cloud.artwork, status = $('artwork-status'), retry = $('artwork-retry');
-    status.hidden = !artwork.total && !artwork.cacheError && !artwork.exporting;
+    status.hidden = !artwork.failures.size && !artwork.cacheError && !artwork.exporting;
     retry.hidden = !artwork.failures.size;
     if(artwork.failures.size){
       status.textContent = 'Some artwork could not load. '+artwork.failures.size+' images failed; retry artwork to try again.';
@@ -2019,6 +2029,7 @@ async function idbDelete(key){
         ' · '+artwork.assets.size+' of '+artwork.total+' images ready. You can browse now.';
     }
     if(artwork.cacheError) status.textContent += ' Image caching is unavailable; images may download again next visit.';
+    updateCollectionStatus();
   }
   function cloudArtworkCacheError(err){
     if(!cloud.artwork.cacheError) console.warn('Cloud artwork cache unavailable:',err);
@@ -2133,7 +2144,7 @@ async function idbDelete(key){
     return images;
   }
   async function cloudStart(){
-    if(!cloud.enabled){ cloudStatus('Local file mode. Edits stay in this browser; save an HTML backup to transfer them.'); return; }
+    if(!cloud.enabled){ cloudStatus('Local file mode. Edits stay in this browser; save an HTML backup to transfer them.','hidden'); return; }
     cloudStatus('Loading cloud collection...');
     try {
       var stored = localStorage.getItem('collection-owner-session');
@@ -2167,7 +2178,8 @@ async function idbDelete(key){
       cloudStatus(cloud.conflict ? 'Unsaved local changes conflict with the cloud. Export a backup before loading the latest collection.' :
         cloud.dirty ? 'Recovered unsaved changes. Use Save / retry cloud changes.' :
         cloud.published ? 'Cloud collection loaded. ' + (cloud.session ? 'Owner signed in; edits save automatically.' : 'Public read-only view. Sign in to edit.') :
-        'No cloud collection published yet. Sign in and publish your current collection.');
+        'No cloud collection published yet. Sign in and publish your current collection.',
+        !cloud.conflict && !cloud.dirty && cloud.published ? 'hidden' : undefined);
     } catch(err){
       cloudStatus((cloud.hostedShell ? 'Cloud unavailable. No collection loaded. ' :
         'Cloud unavailable. Showing a local backup, not necessarily the latest collection. ') + err.message);
@@ -2298,7 +2310,8 @@ async function idbDelete(key){
       } else {
         await cloudPersist(cloudSnapshot());
       }
-      cloudStatus(cloud.dirty ? 'More changes pending cloud save.' : 'Saved to cloud. Available when you open this site on another device.');
+      cloudStatus(cloud.dirty ? 'More changes pending cloud save.' : 'Saved to cloud. Available when you open this site on another device.',
+        cloud.dirty ? undefined : 'transient');
     } catch(err){ cloudSaveError(err); throw err; }
     finally {
       cloud.saving = false; cloud.replacing = false; $('cloud-save-btn').disabled = !cloud.ready || cloud.conflict;
@@ -2885,6 +2898,7 @@ async function idbDelete(key){
     updateDataButtons();
     scheduleRefresh(!Object.keys(patch).every(function(f){ return f === 'n' || f === 'x' || f === 'cdComments'; }));
     cloudChanged();
+    if(!cloud.enabled) cloudStatus('Edit saved on this device. Save an HTML backup to transfer it.','transient');
     return true;
   }
 
@@ -5392,6 +5406,7 @@ async function idbDelete(key){
       }
       r.img = image;
       cloudChanged();
+      if(!cloud.enabled) cloudStatus('Cover saved on this device. Save an HTML backup to transfer it.','transient');
       coverPickerBusy = false; coverPicker.close();
       render(); renderDetail(r.key,{keepScroll:true});
       var button = dlg.querySelector('[data-choose-cover]'); if(button) button.focus({preventScroll:true});
@@ -6741,6 +6756,8 @@ async function idbDelete(key){
       root.querySelector('#cloud-remember').checked = false;
       root.querySelector('#cloud-remember').removeAttribute('checked');
       root.querySelector('#cloud-login-status').textContent = '';
+      root.querySelector('#collection-status').hidden = true;
+      root.querySelector('#cloud-status').hidden = true;
       root.querySelector('#artwork-status').textContent = '';
       root.querySelector('#artwork-status').hidden = true;
       root.querySelector('#artwork-retry').hidden = true;

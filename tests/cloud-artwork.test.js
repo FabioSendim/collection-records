@@ -28,6 +28,7 @@ function app(request, store = new Map()) {
       store.set(key, value);
     },
     $: () => ({}),
+    updateCollectionStatus() {},
     console: { warn() {}, error() {} },
     crypto: webcrypto, TextEncoder, setTimeout, clearTimeout
   };
