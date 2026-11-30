@@ -357,10 +357,11 @@ dialog.artist{width:min(900px,calc(100% - 24px));max-height:min(92vh,900px)}
 .a-chips button:hover{border-color:var(--accent);color:var(--accent)}
 .a-chips .n{font:400 10px var(--font-mono);color:var(--ink-3);font-variant-numeric:tabular-nums}
 .a-timeline{display:grid;gap:3px;border-left:2px solid var(--line);padding-left:14px;margin:4px 0 0}
-.a-timeline .ev{display:grid;grid-template-columns:58px 1fr;gap:10px;align-items:baseline;font-size:13px}
-.a-timeline.recording-timeline .ev{grid-template-columns:88px 1fr}
+.a-timeline .ev{display:grid;grid-template-columns:58px minmax(0,1fr);gap:10px;align-items:start;font-size:13px}
+.a-timeline.recording-timeline .ev{grid-template-columns:88px minmax(0,1fr)}
 .a-timeline .yr{font:500 11px var(--font-mono);color:var(--ink-3);font-variant-numeric:tabular-nums}
-.a-timeline .what{color:var(--ink)}
+.a-timeline .what{min-width:0;color:var(--ink);overflow-wrap:anywhere}
+.a-timeline .what button{max-width:100%;white-space:normal;overflow-wrap:anywhere;vertical-align:top}
 .a-timeline .what em{font-style:normal;color:var(--ink-2)}
 .a-works{display:grid;grid-template-columns:repeat(auto-fill,minmax(160px,1fr));gap:10px}
 .a-work{border:1px solid var(--line);border-radius:var(--radius-s);background:var(--surface-2);padding:12px;text-align:left;display:grid;gap:5px;grid-template-columns:1fr;align-items:start;transition:border-color .12s ease,transform .12s ease;position:relative}

@@ -1883,6 +1883,54 @@ test('main labels use the first credit and corrections persist without changing 
   await expect(cd.locator('.facts')).toContainText('Analogue Productions, RCA Victor Red Seal');
 });
 
+test('label timeline wraps long titles and artist credits without overlapping rows', async ({ page }) => {
+  const payload = collectionPayload();
+  payload.CSV = 'Artist,Title,release_id,Format,Label,Released\n' +
+    'The Dave Brubeck Quartet,Time Out,999501,LP,Analogue Productions,2015\n' +
+    '"The London Proms Symphony Orchestra, Sir Charles Mackerras",Finlandia - Music Of Grieg And Sibelius,999502,LP,Analogue Productions,2016\n' +
+    'John Coltrane,Lush Life,999503,LP,Analogue Productions,2021\n';
+  payload.EXTRA = {}; payload.COVERS = {}; payload.PORTRAITS = {};
+  await mockCloud(page, { payload });
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto('/hosted.html#view=labels');
+  await page.locator('#labels-view-list button').click();
+  const rows = page.locator('#artist-dlg .a-timeline .ev');
+  await expect(rows).toHaveCount(3);
+  for (const width of [320, 390, 600, 1000]) {
+    await page.setViewportSize({ width, height: 844 });
+    const layout = await rows.evaluateAll(elements => elements.map(row => {
+      const box = row.getBoundingClientRect();
+      const what = row.querySelector('.what');
+      const content = what.getBoundingClientRect();
+      const year = row.querySelector('.yr').getBoundingClientRect();
+      return {
+        top: box.top, bottom: box.bottom, left: content.left, right: content.right,
+        yearTop: year.top, contentTop: content.top,
+        width: what.clientWidth, scrollWidth: what.scrollWidth,
+        buttons: Array.from(what.querySelectorAll('button')).map(button => {
+          const rect = button.getBoundingClientRect();
+          return { top: rect.top, bottom: rect.bottom, left: rect.left, right: rect.right };
+        })
+      };
+    }));
+    for (let i = 0; i < layout.length; i++) {
+      const row = layout[i];
+      expect(Math.abs(row.yearTop - row.contentTop)).toBeLessThan(8);
+      expect(row.scrollWidth).toBeLessThanOrEqual(row.width);
+      for (const button of row.buttons) {
+        expect(button.top).toBeGreaterThanOrEqual(row.top - 1);
+        expect(button.bottom).toBeLessThanOrEqual(row.bottom + 1);
+        expect(button.left).toBeGreaterThanOrEqual(row.left - 1);
+        expect(button.right).toBeLessThanOrEqual(row.right + 1);
+      }
+      if (i) expect(row.top).toBeGreaterThanOrEqual(layout[i - 1].bottom);
+    }
+  }
+  await rows.nth(1).locator('.tlink').click();
+  await expect(page.locator('#dlg')).toBeVisible();
+  await expect(page.locator('#dlg')).toContainText('Finlandia - Music Of Grieg And Sibelius');
+});
+
 test('Labels view browses main labels across media and opens their spotlights', async ({ page }) => {
   const payload = collectionPayload();
   payload.CSV = 'Artist,Title,release_id,Format,Label\n' +
