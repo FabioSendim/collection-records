@@ -450,6 +450,8 @@ dialog.form-dlg{width:min(560px,calc(100% - 24px));max-height:min(92vh,760px)}
 .discovery-actions .btn{white-space:normal;height:auto;min-height:40px}
 .discovery-wishlist{border-top:1px solid var(--line);padding-top:14px}
 .discovery-wishlist summary{cursor:pointer;font-weight:600;margin-bottom:12px}
+#discovery-add-clue{justify-self:start}
+#discovery-add-clue:disabled{opacity:.5;cursor:not-allowed}
 #discovery-dlg .notice{position:sticky;bottom:0;left:auto;transform:none;margin:12px auto}
 .spinner{display:inline-block;width:10px;height:10px;border-radius:50%;border:2px solid currentColor;border-right-color:transparent;animation:spin .7s linear infinite;vertical-align:-1px;margin-right:6px}
 .collection-status{display:grid;gap:4px;padding:10px 14px;background:var(--surface);border:1px solid var(--line);border-left:3px solid var(--accent);border-radius:var(--radius-s)}
@@ -1287,8 +1289,9 @@ dl.facts .p:hover,.a-timeline .p:hover{text-decoration-color:currentColor}
   </div>
   <form id="discovery-form" class="form-body">
     <div class="fld"><label for="discovery-key-1">Music clue 1</label><input id="discovery-key-1" type="text" maxlength="200" required="" placeholder="e.g. Kind of Blue"></div>
-    <div class="fld"><label for="discovery-key-2">Music clue 2 (optional)</label><input id="discovery-key-2" type="text" maxlength="200" placeholder="e.g. Bill Evans"></div>
-    <div class="fld"><label for="discovery-key-3">Music clue 3 (optional)</label><input id="discovery-key-3" type="text" maxlength="200" placeholder="e.g. modal jazz"></div>
+    <div class="fld" id="discovery-clue-2" hidden=""><label for="discovery-key-2">Music clue 2 (optional)</label><input id="discovery-key-2" type="text" maxlength="200" placeholder="e.g. Bill Evans"></div>
+    <div class="fld" id="discovery-clue-3" hidden=""><label for="discovery-key-3">Music clue 3 (optional)</label><input id="discovery-key-3" type="text" maxlength="200" placeholder="e.g. modal jazz"></div>
+    <button type="button" class="btn ghost" id="discovery-add-clue" aria-controls="discovery-clue-2 discovery-clue-3">Add another clue</button>
     <div class="form-actions"><button type="submit" class="btn primary" id="discovery-submit">Discover 3 albums</button></div>
     <p class="status" id="discovery-status" role="status" aria-live="polite"></p>
     <ol class="discovery-list" id="discovery-results" aria-label="Discovered albums"></ol>
@@ -1303,7 +1306,7 @@ dl.facts .p:hover,.a-timeline .p:hover{text-decoration-color:currentColor}
       <summary>About Discovery</summary>
       <p class="status">Use up to three clues: an album, artist, genre, mood or instrument. Suggestions exclude albums already in your collection; your current search and filters do not apply.</p>
       <p class="status">Requires the hosted site and its configured AI service. Only your clues are sent to Gemini, not your collection. AI suggestions may be inaccurate; use the Discogs search links to check them.</p>
-      <p class="status">Discovery runs in the background and can take up to three minutes. Keep this dialog open to receive the results. Closing it stops waiting, but an accepted job may continue on the server. Clues and results expire after ten minutes and are removed from temporary server storage by hourly cleanup.</p>
+      <p class="status">Discovery runs in the background and can take up to three minutes. You can close this dialog and browse while it runs; reopen it to see the results. Keep this page open while waiting. Clues and results expire after ten minutes and are removed from temporary server storage by hourly cleanup.</p>
       <p class="status">YouTube and Qobuz links search for the artist and album; they are not verified album pages. Qobuz may require sign-in and its mobile app.</p>
       <p class="status">Your wishlist is not synced or included in collection backups. Clearing browser storage removes it. Saved links work without generating new suggestions.</p>
     </details>
@@ -5200,9 +5203,9 @@ async function idbDelete(key){
     discoveryController = controller;
     var timer = setTimeout(function(){ timedOut = true; controller.abort(); },180000);
     var startedAt = Date.now();
-    btn.disabled = true; inputs.forEach(function(n){ n.readOnly = true; });
-    discoveryPicks = []; discoveryKeys = [];
-    results.textContent = ''; results.setAttribute('aria-busy','true');
+    btn.disabled = true; $('discovery-add-clue').disabled = true; inputs.forEach(function(n){ n.readOnly = true; });
+    $('discovery-btn').textContent = 'Discovery · Searching';
+    results.setAttribute('aria-busy','true');
     status.textContent = 'Submitting background Discovery...';
     try {
       var job = await discoveryRequest('discovery',{
@@ -5244,14 +5247,16 @@ async function idbDelete(key){
       if(picks.length !== 3) throw new Error('Not enough new albums matched outside your collection. Try different clues or discover again.');
       discoveryPicks = picks; discoveryKeys = keys.slice(); renderDiscoveryLists();
       status.className = 'status ok'; status.textContent = 'Three albums to explore. Discover again for another set of suggestions.';
+      $('discovery-btn').textContent = $('discovery-dlg').open ? 'Discovery' : 'Discovery · Ready';
     } catch(err){
       status.className = 'status err';
       status.textContent = controller.signal.aborted
         ? (timedOut ? 'Discovery timed out. Please try again.' : 'Discovery cancelled.')
         : 'Could not discover albums: ' + fetchError(err);
+      $('discovery-btn').textContent = $('discovery-dlg').open ? 'Discovery' : 'Discovery · Check';
     } finally {
       clearTimeout(timer); discoveryController = null;
-      btn.disabled = onFileProtocol; inputs.forEach(function(n){ n.readOnly = false; });
+      btn.disabled = onFileProtocol; $('discovery-add-clue').disabled = false; inputs.forEach(function(n){ n.readOnly = false; });
       results.removeAttribute('aria-busy');
     }
   }
@@ -6734,7 +6739,12 @@ async function idbDelete(key){
       root.querySelector('#cover-upload').value = '';
       root.querySelector('#details-artists').checked = false;
       root.querySelector('#details-artists').removeAttribute('checked');
+      root.querySelector('#discovery-btn').textContent = 'Discovery';
       root.querySelector('#discovery-submit').disabled = false;
+      root.querySelector('#discovery-add-clue').hidden = false;
+      root.querySelector('#discovery-add-clue').disabled = false;
+      root.querySelector('#discovery-clue-2').hidden = true;
+      root.querySelector('#discovery-clue-3').hidden = true;
       root.querySelectorAll('#add-dlg button').forEach(function(button){ button.disabled = button.id === 'add-submit'; });
       root.querySelector('#add-camera').hidden = true;
       root.querySelector('#add-barcode-more').hidden = true;
@@ -7005,14 +7015,19 @@ async function idbDelete(key){
   wireDialogClose($('random-dlg'), ['random-close']);
   wireDialogClose($('discovery-dlg'), ['discovery-close']);
   $('discovery-form').addEventListener('submit', requestDiscovery);
+  $('discovery-add-clue').addEventListener('click',function(){
+    var n = $('discovery-clue-2').hidden ? 2 : 3;
+    $('discovery-clue-'+n).hidden = false;
+    if(n === 3) this.hidden = true;
+    $('discovery-key-'+n).focus();
+  });
   $('discovery-dlg').addEventListener('click', handleWishlistAction);
   window.addEventListener('storage', function(e){
     if((e.key === LS_WISHLIST || e.key === null) && $('discovery-dlg').open){ loadDiscoveryWishlist(); renderDiscoveryLists(); }
   });
-  $('discovery-dlg').addEventListener('close', function(){ if(discoveryController) discoveryController.abort(); });
-  $('discovery-dlg').addEventListener('cancel', function(){ if(discoveryController) discoveryController.abort(); });
   $('discovery-btn').addEventListener('click', function(){
     loadDiscoveryWishlist(); renderDiscoveryLists();
+    $('discovery-btn').textContent = discoveryController ? 'Discovery · Searching' : 'Discovery';
     $('discovery-submit').disabled = onFileProtocol || !!discoveryController;
     if(onFileProtocol){
       $('discovery-status').className = 'status err';

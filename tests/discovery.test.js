@@ -304,13 +304,16 @@ test('browser surfaces a background job failure without reporting success', asyn
   let calls = 0;
   const context = discoveryContext(async () => browserResponse(++calls === 1
     ? { jobId } : { status: 'failed', error: 'Gemini quota exceeded' }));
+  context.discoveryPicks = [albums[0]];
+  context.discoveryKeys = ['previous clue'];
   await context.requestDiscovery({ preventDefault() {} });
   assert.match(context.$('discovery-status').textContent, /Gemini quota exceeded/);
-  assert.equal(context.discoveryPicks.length, 0);
+  assert.equal(context.discoveryPicks[0], albums[0]);
+  assert.equal(context.discoveryKeys[0], 'previous clue');
   assert.equal(context.$('discovery-submit').disabled, false);
 });
 
-test('closing Discovery cancels polling immediately and restores the form', async (t) => {
+test('aborting Discovery cancels polling immediately and restores the form', async (t) => {
   t.mock.timers.enable({ apis: ['setTimeout'] });
   let calls = 0;
   const context = discoveryContext(async () => browserResponse(++calls === 1 ? { jobId } : { status: 'running' }));

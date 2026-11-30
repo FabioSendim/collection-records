@@ -146,6 +146,109 @@ async function openReleaseInformation(page) {
   await page.locator('#details-btn').click();
 }
 
+test('Discovery reveals optional clues one at a time and submits them', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  let releaseFirst, requests = [];
+  const gate = new Promise(resolve => { releaseFirst = resolve; });
+  const recommendations = [1, 2, 3].map(n => ({ artist: 'Clue Artist ' + n, title: 'Clue Album ' + n, reason: 'Matches the clues' }));
+  await mockCloud(page);
+  await page.route('**/.netlify/functions/discovery**', async route => {
+    if (route.request().method() === 'POST') {
+      requests.push(route.request().postDataJSON().keys);
+      await route.fulfill({ contentType: 'application/json', body: JSON.stringify({ jobId: '1999999999999-' + 'b'.repeat(48) }) });
+      return;
+    }
+    if (requests.length === 1) await gate;
+    await route.fulfill({ contentType: 'application/json', body: JSON.stringify({ status: 'complete', recommendations }) });
+  });
+  await page.goto('/hosted.html');
+  await page.locator('#mobile-more > summary').click();
+  await page.locator('#discovery-btn').click();
+  const add = page.getByRole('button', { name: 'Add another clue' });
+  await expect(page.locator('#discovery-key-1')).toBeVisible();
+  await expect(page.locator('#discovery-key-2')).toBeHidden();
+  await expect(page.locator('#discovery-key-3')).toBeHidden();
+  await page.locator('#discovery-key-1').fill('jazz');
+  await page.locator('#discovery-submit').click();
+  await expect(add).toBeDisabled();
+  releaseFirst();
+  await expect(add).toBeEnabled();
+  await add.click();
+  await expect(page.locator('#discovery-key-2')).toBeFocused();
+  await expect(page.locator('#discovery-key-3')).toBeHidden();
+  await page.locator('#discovery-key-2').fill('Bill Evans');
+  await add.click();
+  await expect(page.locator('#discovery-key-3')).toBeFocused();
+  await expect(add).toBeHidden();
+  await page.locator('#discovery-key-3').fill('modal jazz');
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+  await page.locator('#discovery-close').click();
+  if (!(await page.locator('#discovery-btn').isVisible())) await page.locator('#mobile-more > summary').click();
+  await page.locator('#discovery-btn').click();
+  await expect(page.locator('#discovery-key-2')).toHaveValue('Bill Evans');
+  await expect(page.locator('#discovery-key-3')).toHaveValue('modal jazz');
+  await page.locator('#discovery-submit').click();
+  await expect.poll(() => requests.length).toBe(2);
+  expect(requests).toEqual([['jazz'], ['jazz', 'Bill Evans', 'modal jazz']]);
+  await expect(page.locator('#discovery-status')).toContainText('Three albums to explore');
+});
+
+test('Discovery continues while closed and retains earlier results after a failed search', async ({ page }) => {
+  const firstResults = [1, 2, 3].map(n => ({ artist: 'First Artist ' + n, title: 'First Album ' + n, reason: 'First match' }));
+  const nextResults = [1, 2, 3].map(n => ({ artist: 'Next Artist ' + n, title: 'Next Album ' + n, reason: 'Next match' }));
+  let releaseFirst, releaseFailure, attempt = 0;
+  const firstGate = new Promise(resolve => { releaseFirst = resolve; });
+  const failureGate = new Promise(resolve => { releaseFailure = resolve; });
+  await mockCloud(page);
+  await page.route('**/.netlify/functions/discovery**', async route => {
+    if (route.request().method() === 'POST') {
+      attempt++;
+      await route.fulfill({ contentType: 'application/json', body: JSON.stringify({ jobId: '1999999999999-' + 'a'.repeat(48) }) });
+      return;
+    }
+    if (attempt === 1) await firstGate;
+    if (attempt === 2) await failureGate;
+    const body = attempt === 2 ? { status: 'failed', error: 'Test discovery failure' } :
+      { status: 'complete', recommendations: attempt === 1 ? firstResults : nextResults };
+    await route.fulfill({ contentType: 'application/json', body: JSON.stringify(body) });
+  });
+  await page.goto('/hosted.html');
+  await page.locator('#discovery-btn').click();
+  const dialog = page.locator('#discovery-dlg'), results = page.locator('#discovery-results');
+  await page.locator('#discovery-key-1').fill('jazz');
+  await page.locator('#discovery-submit').click();
+  await page.locator('#discovery-close').click();
+  await expect(page.locator('#discovery-btn')).toHaveText('Discovery · Searching');
+  await page.locator('#q').fill('Cloud');
+  await expect(page.locator('#out')).toContainText('Cloud Test Album');
+  await page.locator('#discovery-btn').click();
+  await expect(page.locator('#discovery-submit')).toBeDisabled();
+  await page.keyboard.press('Escape');
+  await expect(dialog).toBeHidden();
+  releaseFirst();
+  await expect(page.locator('#discovery-btn')).toHaveText('Discovery · Ready');
+  await page.locator('#discovery-btn').click();
+  await expect(results.locator('li')).toHaveCount(3);
+  await expect(results).toContainText('First Album 1');
+
+  await page.locator('#discovery-key-1').fill('ambient');
+  await page.locator('#discovery-submit').click();
+  await expect(results).toContainText('First Album 1');
+  await results.locator('li').first().getByRole('button', { name: /Save to wishlist/ }).click();
+  await page.locator('#discovery-wishlist summary').click();
+  await expect(page.locator('#discovery-wishlist-list')).toContainText('Clues: jazz');
+  await page.locator('#discovery-close').click();
+  releaseFailure();
+  await expect(page.locator('#discovery-btn')).toHaveText('Discovery · Check');
+  await page.locator('#discovery-btn').click();
+  await expect(page.locator('#discovery-status')).toContainText('Test discovery failure');
+  await expect(results).toContainText('First Album 1');
+  await page.locator('#discovery-submit').click();
+  await expect(results).toContainText('Next Album 1');
+  await expect(results).not.toContainText('First Album 1');
+  await expect(page.locator('#discovery-wishlist-list')).toContainText('Clues: jazz');
+});
+
 test('Jazz explorer uses owned records, saved covers and recording dates', async ({ page }) => {
   const payload = {
     CSV: 'Artist,Title,release_id,Format,CollectionFolder,Year,Recording Year Start,Recording Year End,Recording Date Status,Jazz Style Override\n' +
@@ -422,6 +525,10 @@ test('offline uploaded cover survives reload and restoring an older HTML backup'
   await page.addInitScript(() => { window.showSaveFilePicker = undefined; });
   await page.goto(localFile);
   await expect(page.locator('#collection-status')).toBeHidden();
+  await page.locator('#discovery-btn').click();
+  await page.locator('#discovery-add-clue').click();
+  await page.locator('#discovery-add-clue').click();
+  await page.locator('#discovery-close').click();
   const first = page.locator('#out .tile').first();
   const label = await first.getAttribute('aria-label');
   const original = await first.locator('img.cover').getAttribute('src');
@@ -474,6 +581,9 @@ test('offline uploaded cover survives reload and restoring an older HTML backup'
     const freshPage = await freshContext.newPage();
     await freshPage.goto(pathToFileURL(updatedBackup).href);
     await expect(freshPage.locator('#out .tile').first().locator('img.cover')).toHaveAttribute('src', chosen);
+    await freshPage.locator('#discovery-btn').click();
+    await expect(freshPage.locator('#discovery-key-2')).toBeHidden();
+    await expect(freshPage.locator('#discovery-add-clue')).toBeVisible();
   } finally { await freshContext.close(); }
 
   page.once('dialog', dialog => dialog.accept());
