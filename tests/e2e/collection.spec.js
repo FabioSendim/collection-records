@@ -285,6 +285,22 @@ test('switches between sleeves, table, and jazz styles', async ({ page }) => {
   await expect(page.locator('#vgrid')).toHaveAttribute('aria-pressed', 'true');
 });
 
+test('Jazz Styles hides collection filters without applying or clearing them', async ({ page }) => {
+  await mockCloud(page);
+  await openCollection(page);
+  await page.locator('#q').fill('no-matching-record-98127');
+  await expect(page.locator('#out .empty')).toBeVisible();
+  await page.locator('#vjazz').click();
+  await expect(page.locator('#out .jazz-styles')).toBeVisible();
+  await expect(page.locator('#jazz-style-modal .jazz-key-match').filter({ hasText: /kind of blue/i }).first()).toHaveCount(1);
+  for (const selector of ['#q', '#chips', '#filter-home', '#random', '#discovery-btn', '#queue-btn', '.results-row']) {
+    await expect(page.locator(selector)).toBeHidden();
+  }
+  await page.locator('#vgrid').click();
+  await expect(page.locator('#q')).toHaveValue('no-matching-record-98127');
+  await expect(page.locator('#out .empty')).toBeVisible();
+});
+
 test('CD view includes shared releases in its total without adding duplicate records', async ({ page }) => {
   await mockCloud(page);
   await openCollection(page);
@@ -316,7 +332,7 @@ test('mobile browsing uses two rows, More actions and removable genre filters', 
   await openCollection(page);
   const total = await page.locator('#out .tile').count();
   await expect(page.locator('#vtable')).toBeHidden();
-  await expect(page.locator('.seg button:visible')).toHaveText(['Sleeves', 'CDs', 'Artists']);
+  await expect(page.locator('.seg button:visible')).toHaveText(['Sleeves', 'CDs', 'Artists', 'Labels']);
   await expect(page.locator('.search kbd')).toBeHidden();
   await expect(page.locator('#q')).toHaveAttribute('placeholder', 'Search collection');
   await expect(page.locator('#queue-btn')).toBeHidden();
@@ -342,6 +358,9 @@ test('mobile browsing uses two rows, More actions and removable genre filters', 
   await page.locator('#vjazz').click();
   await expect(page.locator('#mobile-more')).toHaveAttribute('data-view', 'jazz');
   await expect(page.locator('#mobile-more')).not.toHaveAttribute('open', '');
+  await expect(page.locator('#q')).toBeHidden();
+  await expect(page.locator('#filters-btn')).toBeHidden();
+  await expect(page.locator('.results-row')).toBeHidden();
   await page.locator('#vgrid').click();
 
   await page.locator('#filters-btn').click();
@@ -412,6 +431,7 @@ test('responsive header stays compact with visible artwork and restores desktop 
     } else {
       await expect(page.locator('.bar > #chips')).toBeVisible();
       await expect(page.locator('.seg #vjazz')).toBeVisible();
+      await expect(page.locator('.seg button:visible')).toHaveText(['Sleeves', 'CDs', 'Artists', 'Labels', 'Jazz styles', 'Table']);
       await expect(page.locator('.listening-row #queue-btn')).toBeVisible();
     }
   }
@@ -479,7 +499,7 @@ for (const { name, savedTheme, hash, expectedTheme, colorScheme, width } of [
   await expect(page.locator('#cloud-status')).not.toHaveClass(/is-loading/);
   await expect(page.locator('#loading-skeleton')).toBeHidden();
   await expect(page.locator('.bar')).toHaveAttribute('data-controls-ready', '');
-  await expect(page.locator('.seg button:visible')).toHaveText(['Sleeves', 'CDs', 'Artists']);
+  await expect(page.locator('.seg button:visible')).toHaveText(['Sleeves', 'CDs', 'Artists', 'Labels']);
   await expect(page.locator('#mobile-more')).toBeVisible();
   expect(Math.abs(await page.locator('.bar').evaluate(el => el.offsetHeight) - loadingHeight)).toBeLessThanOrEqual(8);
   await expect(page.locator('html')).toHaveAttribute('data-theme', expectedTheme);

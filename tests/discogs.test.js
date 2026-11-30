@@ -22,8 +22,8 @@ function proxy(token = 'test-token') {
   return { handler: context.exports.handler, requests };
 }
 
-test('barcode proxy filters CD or vinyl releases, preserves leading zeroes and supports pagination', async () => {
-  for (const format of [undefined, 'CD', 'Vinyl']) {
+test('barcode proxy filters CD, SACD or vinyl releases, preserves leading zeroes and supports pagination', async () => {
+  for (const format of [undefined, 'CD', 'SACD', 'Vinyl']) {
     const { handler, requests } = proxy();
     const query = { barcode: '0077774615225', page: '2' };
     if (format !== undefined) query.format = format;
@@ -56,6 +56,21 @@ test('invalid barcode or page and missing token fail before calling Discogs', as
   const anonymous = proxy('');
   assert.equal((await anonymous.handler({ queryStringParameters: { barcode: '4006381333931' } })).statusCode, 401);
   assert.equal(anonymous.requests.length, 0);
+});
+
+test('hybrid SACDs have a CD layer while SACD-only discs do not', () => {
+  const context = {};
+  runInNewContext(formats, context);
+  for (const format of ['SACD, Hybrid, Multichannel, Stereo', '2xSACD, Hybrid, Album', 'Box Set, SACD, Hybrid']) {
+    assert.equal(context.isCdFormat(format), true, format);
+    assert.equal(context.hasCdFormat(format), true, format);
+  }
+  for (const format of ['SACD, Stereo', 'SACD, Single Layer', 'SACD + CD', 'CD-ROM, Hybrid', 'LP, Hybrid']) {
+    assert.equal(context.isCdFormat(format), false, format);
+  }
+  assert.equal(context.hasCdFormat('SACD, Stereo'), false);
+  assert.equal(context.isCdFormat('Vinyl, SACD, LP, Hybrid'), false);
+  assert.equal(context.hasCdFormat('Vinyl, SACD, LP, Hybrid'), true);
 });
 
 test('CD classification uses the main medium, including multi-disc and CD-R releases', () => {

@@ -28,7 +28,7 @@ function collectionPayload() {
   };
 }
 
-async function mockCloud(page, { status = 200, published = true, payload = collectionPayload(), assetGate, onAssets, owner = false, onSave } = {}) {
+async function mockCloud(page, { status = 200, published = true, payload = collectionPayload(), assetGate, onAssets, owner = false, onSave, allowAssetRehash = false } = {}) {
   const assets = new Map();
   let version = published ? 1 : 0;
   await page.route(CLOUD_ORIGIN + '/**', async route => {
@@ -67,8 +67,10 @@ async function mockCloud(page, { status = 200, published = true, payload = colle
       const request = route.request().postDataJSON();
       expect(request.expected_version).toBe(version);
       const saved = request.new_payload;
-      expect(saved.COVERS).toEqual(expect.objectContaining(payload.COVERS));
-      expect(saved.PORTRAITS).toEqual(expect.objectContaining(payload.PORTRAITS));
+      if (!allowAssetRehash) {
+        expect(saved.COVERS).toEqual(expect.objectContaining(payload.COVERS));
+        expect(saved.PORTRAITS).toEqual(expect.objectContaining(payload.PORTRAITS));
+      }
       if (onSave) onSave(saved);
       body = { version: ++version };
     } else {
@@ -100,12 +102,8 @@ async function seedOwner(page) {
 }
 
 async function openAddDialog(page, mode = 'cd') {
-  const button = page.locator(mode === 'cd' ? '#add-cd-btn' : '#add-btn');
-  if (!(await button.isVisible())) {
-    const tools = page.locator('#collection-tools > summary');
-    if (!(await tools.isVisible())) await page.locator('#mobile-more > summary').click();
-    if (!(await button.isVisible())) await tools.click();
-  }
+  const button = page.locator(mode === 'cd' ? '#out [data-add-cd]' : '#out [data-add-record]');
+  if (!(await button.isVisible())) await page.locator(mode === 'cd' ? '#vcd' : '#vgrid').click();
   await button.click();
 }
 
@@ -141,6 +139,264 @@ async function mockCdDiscogs(page, { search, release, onSearch } = {}) {
   });
 }
 
+async function openReleaseInformation(page) {
+  const tools = page.locator('#collection-tools > summary');
+  if (!(await tools.isVisible())) await page.locator('#mobile-more > summary').click();
+  if (!(await page.locator('#details-btn').isVisible())) await tools.click();
+  await page.locator('#details-btn').click();
+}
+
+test('Artists and Labels stay accessible without redundant collection tools', async ({ page }) => {
+  await mockCloud(page);
+  await page.goto('/hosted.html');
+  await expect(page.locator('#out .tile')).toHaveCount(1);
+  await page.locator('#collection-tools > summary').click();
+  await expect(page.locator('#collection-tools').getByRole('button', { name: /browse (artists|labels)/i })).toHaveCount(0);
+  await page.keyboard.press('a');
+  await expect(page.locator('#artists-dlg')).toBeVisible();
+  await page.locator('#artists-close').click();
+  await page.keyboard.press('b');
+  await expect(page.locator('#labels-dlg')).toBeVisible();
+  await page.locator('#labels-close').click();
+  await page.locator('#vartists').click();
+  await expect(page.locator('#artists-view')).toBeVisible();
+  await page.locator('#vlabels').click();
+  await expect(page.locator('#labels-view')).toBeVisible();
+});
+
+for (const viewport of [{ width: 1280, height: 800 }, { width: 390, height: 844 }]) {
+  test('collection guidance is in Help & shortcuts at ' + viewport.width + 'px', async ({ page }) => {
+    await page.setViewportSize(viewport);
+    await mockCloud(page);
+    await page.goto('/hosted.html');
+    await expect(page.locator('#out .tile')).toHaveCount(1);
+    if (!(await page.locator('#collection-tools > summary').isVisible())) await page.locator('#mobile-more > summary').click();
+    await page.locator('#collection-tools > summary').click();
+    await expect(page.locator('#collection-tools .tools-panel p')).toHaveCount(0);
+    await page.locator('#help-btn').click();
+    const help = page.getByRole('dialog', { name: 'Help and shortcuts' });
+    await expect(help).toBeVisible();
+    await expect(help).toContainText('Only the signed-in owner can publish changes');
+    await expect(help).toContainText('Import HTML backup restores a saved collection');
+    await expect(help).toContainText('Save release information checks records and CDs');
+    await help.getByText('Save release information checks records and CDs', { exact: false }).scrollIntoViewIfNeeded();
+    await expect(help.getByText('Save release information checks records and CDs', { exact: false })).toBeInViewport();
+    await page.locator('#shortcuts-close').click();
+    await page.keyboard.press('?');
+    await expect(help).toBeVisible();
+  });
+}
+
+test('Sleeves has a matching collection heading and add button, including with no matches', async ({ page }) => {
+  await seedOwner(page);
+  await mockCloud(page, { owner: true });
+  await page.goto('/hosted.html');
+  await expect(page.locator('#cloud-status')).toContainText('Owner signed in');
+  const section = page.locator('#out .record-collection');
+  const heading = section.getByRole('heading', { name: 'Record collection' });
+  const add = section.getByRole('button', { name: '+ Add record' });
+  await expect(heading).toBeVisible();
+  await expect(section.locator('.grid .tile')).toHaveCount(1);
+  const headingBox = await heading.boundingBox(), addBox = await add.boundingBox();
+  expect(addBox.x).toBeGreaterThan(headingBox.x);
+  expect(Math.abs((headingBox.y + headingBox.height / 2) - (addBox.y + addBox.height / 2))).toBeLessThan(2);
+  await page.locator('#q').fill('no-matching-record-98127');
+  await expect(section.locator('.empty')).toBeVisible();
+  await expect(add).toBeVisible();
+  await add.click();
+  await expect(page.getByRole('dialog', { name: 'Add a record' })).toBeVisible();
+  await page.locator('#add-close').click();
+  await page.locator('#vtable').click();
+  await expect(page.locator('#out .record-collection')).toHaveCount(0);
+  await page.locator('#vgrid').click();
+  await page.setViewportSize({ width: 320, height: 800 });
+  await expect(heading).toBeVisible();
+  await expect(add).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
+  const mobileHeading = await heading.boundingBox(), mobileAdd = await add.boundingBox();
+  expect(mobileAdd.x).toBeGreaterThan(mobileHeading.x);
+  expect(Math.abs((mobileHeading.y + mobileHeading.height / 2) - (mobileAdd.y + mobileAdd.height / 2))).toBeLessThan(2);
+});
+
+test('adding records and CDs remains available from their views and the record shortcut', async ({ page }) => {
+  await seedOwner(page);
+  await mockCloud(page, { owner: true });
+  await page.goto('/hosted.html');
+  await expect(page.locator('#cloud-status')).toContainText('Owner signed in');
+  await page.locator('#collection-tools > summary').click();
+  await expect(page.locator('#collection-tools').getByRole('button', { name: /^\+ Add (record|CD)$/i })).toHaveCount(0);
+  await page.locator('#collection-tools > summary').click();
+  await openAddDialog(page, 'record');
+  await expect(page.getByRole('dialog', { name: 'Add a record' })).toBeVisible();
+  await page.locator('#add-close').click();
+  await openAddDialog(page, 'cd');
+  await expect(page.getByRole('dialog', { name: 'Add a CD' })).toBeVisible();
+  await page.locator('#add-close').click();
+  await page.keyboard.press('n');
+  await expect(page.getByRole('dialog', { name: 'Add a record' })).toBeVisible();
+});
+
+test('release information fills gaps, preserves existing data and only rechecks missing sources on request', async ({ page }, testInfo) => {
+  const payload = {
+    CSV: 'Catalog#,Artist,Title,Format,release_id,CollectionFolder,Country,Barcode,Collection Revision Notes\n' +
+      'Original,Cloud Test Artist,Existing Album,LP,999123,Jazz,Japan,original barcode,Keep this note\n' +
+      ',Second Artist,Missing Album,CD,999124,Jazz,,,\n' +
+      ',No ID Artist,No ID Album,LP,,Jazz,,,\n',
+    META: { bakedAt: '2026-01-01T00:00:00.000Z' }, EXTRA: structuredClone(EXTRA),
+    COVERS: { '999123': HASH }, PORTRAITS: { 'cloud test artist': PORTRAIT_HASH }
+  };
+  const requests = [];
+  let saved, improved = false;
+  await page.addInitScript(() => { window.showSaveFilePicker = undefined; });
+  await seedOwner(page);
+  await mockCloud(page, { owner: true, payload, allowAssetRehash: true, onSave: value => { saved = value; Object.assign(payload, value); } });
+  await mockCdDiscogs(page, { release: async id => {
+    requests.push(id);
+    if (id === '999123') return {
+      ...cdRelease(Number(id)),
+      extraartists: [{ name: 'Discogs Composer', role: 'Composed By' }],
+      tracklist: [{ position: 'A1', title: 'Barcode Test Track', duration: '4:12', extraartists: [{ name: 'Track Composer', role: 'Composed By' }] }]
+    };
+    if (!improved) return { id: Number(id), tracklist: [], extraartists: [], identifiers: [], labels: [] };
+    return { ...cdRelease(Number(id)), extraartists: [{ name: 'New Composer', role: 'Composed By' }] };
+  } });
+  await page.goto('/hosted.html');
+  await expect(page.locator('#cloud-status')).toContainText('Owner signed in');
+  await openReleaseInformation(page);
+  await expect(page.locator('#details-count')).toContainText('1 release without an ID skipped');
+  await page.locator('#details-start').click();
+  await expect(page.locator('#details-status')).toContainText('Finished.');
+  await expect(page.locator('#details-log')).toContainText('Discogs did not provide tracklist, credits, country, barcode, catalogue number, cover');
+  await expect.poll(() => saved && saved.EXTRA.releaseDetails && saved.EXTRA.releaseDetails['999124']).toBeTruthy();
+  await expect(page.locator('#cloud-status')).toContainText('Saved to cloud.');
+  expect(saved.CSV).toContain('Original,Cloud Test Artist,Existing Album');
+  expect(saved.CSV).toContain('original barcode');
+  expect(saved.CSV).toContain('Keep this note');
+  expect(saved.COVERS['999123']).toBe(HASH);
+  expect(saved.EXTRA.credits['999123'].trk).toEqual(['Cloud track']);
+  expect(saved.EXTRA.releaseDetails['999123'].tracklist[0].title).toBe('Barcode Test Track');
+  expect(saved.EXTRA.releaseDetails['999123'].tracklist[0].credits[0].name).toBe('Track Composer');
+  expect(saved.EXTRA.releaseDetails['999123'].personnel[0].role).toBe('Composed By');
+  expect(requests).toEqual(['999123', '999124']);
+  await page.reload();
+  await expect(page.locator('#cloud-status')).toContainText('Owner signed in');
+  await openReleaseInformation(page);
+  await expect(page.locator('#details-status')).toHaveText('Nothing to check');
+  improved = true;
+  await page.locator('#details-retry').check();
+  await page.locator('#details-start').click();
+  await expect(page.locator('#details-status')).toContainText('Finished.');
+  await expect.poll(() => saved && saved.EXTRA.releaseDetails['999124'].tracklist.length).toBe(1);
+  await expect(page.locator('#cloud-status')).toContainText('Saved to cloud.');
+  expect(saved.EXTRA.releaseDetails['999124'].credits.pers[0].n).toBe('New Composer');
+  expect(saved.CSV).toContain('4006381333931');
+  expect(saved.COVERS['999124']).toMatch(/^[a-f0-9]{64}$/);
+  expect(requests).toEqual(['999123', '999124', '999124']);
+  await page.reload();
+  await page.locator('#vcd').click();
+  await page.locator('#out .cd-item').filter({ hasText: 'Missing Album' }).click();
+  await expect(page.getByRole('dialog', { name: 'CD details' })).toContainText('4006381333931');
+  await page.keyboard.press('Escape');
+  const tools = page.locator('#collection-tools > summary');
+  if (!(await page.locator('#save-html-to-btn').isVisible())) await tools.click();
+  const downloaded = page.waitForEvent('download');
+  await page.locator('#save-html-to-btn').click();
+  const backupPath = testInfo.outputPath('release-information-backup.html');
+  await (await downloaded).saveAs(backupPath);
+  const html = readFileSync(backupPath, 'utf8');
+  const start = '/*<DATA:EXTRA>*/var EXTRA=';
+  const extra = JSON.parse(html.slice(html.indexOf(start) + start.length, html.indexOf(';/*</DATA:EXTRA>*/')));
+  expect(extra.releaseDetails['999124'].tracklist[0].title).toBe('Barcode Test Track');
+  const accept = dialog => dialog.accept();
+  page.on('dialog', accept);
+  await Promise.all([page.waitForEvent('load'), page.locator('#import-html-file').setInputFiles(backupPath)]);
+  page.off('dialog', accept);
+  await expect(page.locator('#cloud-status')).toContainText('Owner signed in');
+  expect(saved.EXTRA.releaseDetails['999124'].credits.pers[0].n).toBe('New Composer');
+  await page.goto(pathToFileURL(backupPath).href);
+  await page.locator('#vcd').click();
+  await page.locator('#out .cd-item').filter({ hasText: 'Missing Album' }).click();
+  await expect(page.getByRole('dialog', { name: 'CD details' })).toContainText('4006381333931');
+});
+
+test('release information retries ID mismatches and failed cover downloads without losing metadata', async ({ page }) => {
+  const payload = {
+    CSV: 'Artist,Title,Format,release_id,CollectionFolder\nFirst,First Album,LP,999123,Jazz\nSecond,Second Album,CD,999124,Jazz\n',
+    META: { bakedAt: '2026-01-01T00:00:00.000Z' }, EXTRA: { credits: {}, summaries: {}, bios: {}, dgArtists: {} },
+    COVERS: {}, PORTRAITS: {}
+  };
+  let saved, retry = false;
+  await seedOwner(page);
+  await mockCloud(page, { owner: true, payload, onSave: value => { saved = value; Object.assign(payload, value); } });
+  await page.route('**/.netlify/functions/discogs?**', async route => {
+    const params = new URL(route.request().url()).searchParams;
+    if (params.has('img')) return route.fulfill({ status: 503, body: 'Image unavailable' });
+    const id = Number(params.get('id'));
+    const release = { ...cdRelease(id), extraartists: [{ name: 'Saved Composer', role: 'Composed By' }] };
+    if (!retry && id === 999123) release.id = 42;
+    if (!retry && id === 999124) release.images = [{ uri: 'https://i.discogs.com/broken.jpg' }];
+    return route.fulfill({ json: params.has('status') ? { discogsToken: true } : release });
+  });
+  await page.goto('/hosted.html');
+  await expect(page.locator('#cloud-status')).toContainText('Owner signed in');
+  await openReleaseInformation(page);
+  await page.locator('#details-start').click();
+  await expect(page.locator('#details-status')).toContainText('Finished.');
+  await expect(page.locator('#details-log')).toContainText('different release ID');
+  await expect(page.locator('#details-log')).toContainText('Image proxy HTTP 503');
+  await expect.poll(() => saved && saved.EXTRA.releaseDetails && saved.EXTRA.releaseDetails['999124']).toBeTruthy();
+  expect(saved.EXTRA.releaseDetails['999123']).toBeUndefined();
+  expect(saved.EXTRA.releaseDetails['999124'].tracklist[0].title).toBe('Barcode Test Track');
+  retry = true;
+  await page.locator('#details-start').click();
+  await expect(page.locator('#details-status')).toContainText('Finished.');
+  await expect.poll(() => saved && saved.COVERS['999123'] && saved.COVERS['999124']).toBeTruthy();
+  await expect(page.locator('#cloud-status')).toContainText('Saved to cloud.');
+  expect(saved.EXTRA.releaseDetails['999124'].credits.pers[0].n).toBe('Saved Composer');
+});
+
+test('release information respects read-only access', async ({ page }) => {
+  let requests = 0;
+  await mockCloud(page);
+  await mockCdDiscogs(page, { release: async id => { requests++; return cdRelease(Number(id)); } });
+  await page.goto('/hosted.html');
+  await expect(page.locator('#cloud-status')).toContainText('Public read-only view');
+  await openReleaseInformation(page);
+  await page.locator('#details-start').click();
+  await expect(page.locator('#notice')).toContainText('Sign in as the owner');
+  expect(requests).toBe(0);
+});
+
+test('release information stops after the current release and surfaces a cloud save failure', async ({ page }) => {
+  const payload = {
+    CSV: 'Artist,Title,Format,release_id,CollectionFolder\nFirst,First Album,LP,999123,Jazz\nSecond,Second Album,CD,999124,Jazz\n',
+    META: { bakedAt: '2026-01-01T00:00:00.000Z' }, EXTRA: { credits: {}, summaries: {}, bios: {}, dgArtists: {} },
+    COVERS: {}, PORTRAITS: {}
+  };
+  let releaseRequest, resumeRelease;
+  const started = new Promise(resolve => { releaseRequest = resolve; });
+  const gate = new Promise(resolve => { resumeRelease = resolve; });
+  const requests = [];
+  await seedOwner(page);
+  await mockCloud(page, { owner: true, payload });
+  await page.route(CLOUD_ORIGIN + '/rest/v1/rpc/save_collection', route =>
+    route.fulfill({ status: 503, headers: { 'access-control-allow-origin': '*', 'content-type': 'application/json' }, body: JSON.stringify({ message: 'Test save failure' }) }));
+  await mockCdDiscogs(page, { release: async id => {
+    requests.push(id); releaseRequest(); await gate;
+    return { id: Number(id), tracklist: [], extraartists: [], identifiers: [], labels: [] };
+  } });
+  await page.goto('/hosted.html');
+  await expect(page.locator('#cloud-status')).toContainText('Owner signed in');
+  await openReleaseInformation(page);
+  await page.locator('#details-start').click();
+  await started;
+  await page.locator('#details-stop').click();
+  resumeRelease();
+  await expect(page.locator('#details-status')).toContainText('Stopped.');
+  await expect(page.locator('#cloud-status')).toContainText('Not saved to cloud.');
+  expect(requests).toEqual(['999123']);
+});
+
 test('CD barcode matches are selected, previewed, saved and reloaded as actual CDs', async ({ page }) => {
   const payload = collectionPayload();
   let saved, searched;
@@ -161,10 +417,12 @@ test('CD barcode matches are selected, previewed, saved and reloaded as actual C
   await expect(page.locator('#add-preview')).toContainText('Barcode Test Label');
   await expect(page.locator('#add-preview')).toContainText('4006381333931');
   await page.locator('#add-submit').click();
+  await expect(page.locator('#dlg')).toBeVisible();
   await expect.poll(() => saved && saved.CSV).toContain('Barcode Test Album');
   expect(saved.CSV).toContain('2xCD, Album');
   expect(saved.CSV).toContain('4006381333931');
   expect(saved.EXTRA.credits['888111'].trk).toContain('Barcode Test Track');
+  expect(saved.EXTRA.releaseDetails['888111'].tracklist[0].title).toBe('Barcode Test Track');
   await page.reload();
   await expect(page.locator('#out .cd-item')).toHaveCount(1);
   await expect(page.locator('#out .cd-item')).toContainText('Barcode Test Album');
@@ -183,6 +441,166 @@ test('CD barcode matches are selected, previewed, saved and reloaded as actual C
   await page.locator('#add-lookup').click();
   await expect(page.locator('#add-status')).toContainText('already in the collection');
   await expect(page.locator('#add-submit')).toBeDisabled();
+});
+
+test('keep adding CDs resets the form after each save and retains the option', async ({ page }) => {
+  const payload = collectionPayload();
+  let saved;
+  await seedOwner(page);
+  await mockCloud(page, { owner: true, payload, onSave: value => { saved = value; Object.assign(payload, value); } });
+  await mockCdDiscogs(page);
+  await page.goto('/hosted.html');
+  await expect(page.locator('#cloud-status')).toContainText('Owner signed in');
+  await openAddDialog(page);
+  await page.getByLabel('Keep adding CDs after saving').check();
+  await page.locator('#add-barcode').fill('4006381333931');
+  await page.locator('#add-barcode-search').click();
+  await page.locator('.barcode-result').first().click();
+  await expect(page.locator('#add-submit')).toBeEnabled();
+  await page.locator('#add-folder').fill('My CDs');
+  await page.evaluate(() => {
+    window.originalStorageSetItem = Storage.prototype.setItem;
+    Storage.prototype.setItem = function(key, value) {
+      if (key === 'fs-user-records-v4') throw new DOMException('Simulated full storage', 'QuotaExceededError');
+      return window.originalStorageSetItem.call(this, key, value);
+    };
+  });
+  await page.locator('#add-submit').click();
+  await expect(page.locator('#add-status')).toContainText('could not be saved');
+  await expect(page.locator('#add-preview')).toBeVisible();
+  await expect(page.locator('#add-keep')).toBeChecked();
+  await page.evaluate(() => { Storage.prototype.setItem = window.originalStorageSetItem; });
+  await page.locator('#notice-close').click();
+  await page.locator('#add-submit').click();
+  await expect(page.locator('#add-dlg')).toBeVisible();
+  await expect(page.locator('#add-status')).toContainText('Ready for the next CD');
+  await expect(page.locator('#add-barcode')).toBeFocused();
+  await expect(page.locator('#add-barcode')).toHaveValue('');
+  await expect(page.locator('#add-url')).toHaveValue('');
+  await expect(page.locator('#add-folder')).toHaveValue('');
+  await expect(page.locator('#add-preview')).toBeHidden();
+  await expect(page.locator('.barcode-result')).toHaveCount(0);
+  await expect(page.locator('#add-submit')).toBeDisabled();
+  await expect(page.locator('#add-keep')).toBeChecked();
+  await page.locator('#add-url').fill('888112');
+  await page.locator('#add-lookup').click();
+  await expect(page.locator('#add-submit')).toBeEnabled();
+  await page.locator('#add-submit').click();
+  await expect(page.locator('#add-status')).toContainText('Ready for the next CD');
+  await expect(page.locator('#add-keep')).toBeChecked();
+  await expect.poll(() => saved && saved.CSV).toContain('888112');
+  expect(saved.CSV).toContain('888111');
+  await page.reload();
+  await expect(page.locator('#out .cd-item')).toHaveCount(2);
+  await openAddDialog(page);
+  await expect(page.locator('#add-keep')).not.toBeChecked();
+  await page.locator('#add-cancel').click();
+  await openAddDialog(page, 'record');
+  await expect(page.locator('#add-keep-label')).toBeHidden();
+});
+
+test('mobile shelves and artists display three items per row', async ({ page }) => {
+  const payload = collectionPayload();
+  payload.CSV = 'Artist,Title,release_id,Format,CollectionFolder\n' +
+    Array.from({ length: 4 }, (_, i) => `Artist ${i},Record ${i},${810000 + i},LP,Jazz\n`).join('') +
+    Array.from({ length: 4 }, (_, i) => `CD Artist ${i},CD ${i},${820000 + i},CD,Jazz\n`).join('');
+  payload.COVERS = {};
+  payload.PORTRAITS = {};
+  payload.EXTRA = {};
+  await mockCloud(page, { payload });
+  await page.setViewportSize({ width: 320, height: 800 });
+  await page.goto('/hosted.html');
+  await expect(page.locator('#out .tile')).toHaveCount(4);
+  for (const width of [320, 390, 600]) {
+    await page.setViewportSize({ width, height: 800 });
+    for (const [view, selector] of [
+      ['#vgrid', '#out .tile'],
+      ['#vcd', '#out .cd-item'],
+      ['#vartists', '#artists-view-grid .artists-view-card']
+    ]) {
+      await page.locator(view).click();
+      const items = page.locator(selector);
+      await expect(items).toHaveCount(view === '#vartists' ? 8 : 4);
+      const boxes = await Promise.all([0, 1, 2, 3].map(i => items.nth(i).boundingBox()));
+      expect(boxes[1].y).toBeCloseTo(boxes[0].y, 0);
+      expect(boxes[2].y).toBeCloseTo(boxes[0].y, 0);
+      expect(boxes[3].y).toBeGreaterThan(boxes[0].y);
+      expect(boxes[2].x + boxes[2].width).toBeLessThanOrEqual(width);
+    }
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+  }
+});
+
+test('hybrid SACD barcode lookup, direct preview and cloud reload preserve its CD layer', async ({ page }) => {
+  const payload = collectionPayload(), searched = [];
+  let saved;
+  await seedOwner(page);
+  await page.addInitScript(() => {
+    navigator.mediaDevices.getUserMedia = async () => {
+      const digits = '4547366033311';
+      const left = ['0001101','0011001','0010011','0111101','0100011','0110001','0101111','0111011','0110111','0001011'];
+      const alternate = ['0100111','0110011','0011011','0100001','0011101','0111001','0000101','0010001','0001001','0010111'];
+      const right = ['1110010','1100110','1101100','1000010','1011100','1001110','1010000','1000100','1001000','1110100'];
+      const parity = 'LGLLGG';
+      const bars = '101' + [...digits.slice(1, 7)].map((d, i) => (parity[i] === 'L' ? left : alternate)[Number(d)]).join('') +
+        '01010' + [...digits.slice(7)].map(d => right[Number(d)]).join('') + '101';
+      const canvas = document.createElement('canvas');
+      canvas.width = 640; canvas.height = 240;
+      const ctx = canvas.getContext('2d');
+      ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, canvas.width, canvas.height);
+      ctx.fillStyle = '#000';
+      for (let i = 0; i < bars.length; i++) if (bars[i] === '1') ctx.fillRect(80 + i * 5, 40, 5, 160);
+      return canvas.captureStream(10);
+    };
+  });
+  await mockCloud(page, { owner: true, payload, onSave: value => { saved = value; Object.assign(payload, value); } });
+  await mockCdDiscogs(page, {
+    onSearch: params => searched.push([params.get('format'), params.get('page')]),
+    search: params => {
+      if (params.get('format') === 'CD') return { results: [], pagination: { pages: 0 } };
+      return params.get('page') === '1' ? {
+        results: [{ id: 6502590, type: 'release', title: 'SACD only', format: ['SACD', 'Stereo'] }],
+        pagination: { pages: 2 }
+      } : {
+        results: [{ id: 6502589, type: 'release', title: 'Miles Davis - In A Silent Way', format: ['SACD', 'Hybrid', 'Stereo'], country: 'Japan' }],
+        pagination: { pages: 2 }
+      };
+    },
+    release: id => ({
+      ...cdRelease(Number(id), 'SACD'),
+      title: id === '6502589' ? 'In A Silent Way' : 'SACD only',
+      formats: [{ name: 'SACD', qty: '1', descriptions: id === '6502589' ? ['Hybrid', 'Stereo'] : ['Stereo'] }],
+      identifiers: [{ type: 'Barcode', value: '4547366033311' }]
+    })
+  });
+  await page.goto('/hosted.html');
+  await expect(page.locator('#cloud-status')).toContainText('Owner signed in');
+  await openAddDialog(page);
+  await page.locator('#add-url').fill('https://www.discogs.com/release/6502590');
+  await page.locator('#add-lookup').click();
+  await expect(page.locator('#add-status')).toContainText('not a CD');
+  await page.locator('#add-url').fill('https://www.discogs.com/release/6502589-Miles-Davis-In-A-Silent-Way');
+  await page.locator('#add-lookup').click();
+  await expect(page.locator('#add-preview')).toContainText('SACD, Hybrid, Stereo');
+  await page.locator('#add-scan').click();
+  await expect(page.locator('#add-barcode')).toHaveValue('4547366033311');
+  await expect(page.locator('#add-status')).toContainText('Select More releases');
+  await expect(page.locator('.barcode-result')).toHaveCount(0);
+  await page.locator('#add-barcode-more').click();
+  await expect(page.locator('.barcode-result')).toHaveCount(1);
+  expect(searched).toEqual(expect.arrayContaining([['CD', '1'], ['SACD', '1'], ['SACD', '2']]));
+  expect(searched).not.toContainEqual(['CD', '2']);
+  await page.locator('.barcode-result').click();
+  await expect(page.locator('#add-preview')).toContainText('SACD, Hybrid, Stereo');
+  await page.locator('#add-submit').click();
+  await expect.poll(() => saved && saved.CSV).toContain('SACD, Hybrid, Stereo');
+  await page.reload();
+  await expect(page.locator('#vcd')).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.locator('#out .cd-item')).toContainText('In A Silent Way');
+  await expect(page.locator('#cd-count')).toHaveText('1');
+  await expect(page.locator('#record-count')).toHaveText('1');
+  await page.locator('#vgrid').click();
+  await expect(page.locator('#out')).not.toContainText('In A Silent Way');
 });
 
 test('vinyl barcodes select a pressing, reject CD matches and save bonus-CD sets once', async ({ page }) => {
@@ -635,8 +1053,7 @@ test('CD previews reject vinyl, discard changed releases and update folders with
     await expect(page.locator('#add-preview')).toBeHidden();
   } finally { resolveRelease(); }
   await page.locator('#add-close').click();
-  await page.locator('#collection-tools > summary').click();
-  await page.locator('#add-btn').click();
+  await openAddDialog(page, 'record');
   await expect(page.locator('#add-barcode-fields')).toBeVisible();
   await expect(page.getByRole('textbox', { name: 'Vinyl barcode', exact: true })).toBeVisible();
   await page.locator('#add-url').fill('888111');
@@ -934,6 +1351,584 @@ test('Artists view includes primary record and CD artists, not guest-only credit
   await expect(page.locator('#artist-dlg h2')).toHaveText('Guest Musician');
 });
 
+test('artist credits split collaborations and combine verified name variations', async ({ page }) => {
+  const payload = collectionPayload();
+  let saved;
+  payload.CSV = 'Artist,Title,release_id,Format,CollectionFolder\n' +
+    'Beethoven,Short credit,810001,CD,Classical\n' +
+    'Ludwig van Beethoven,Full credit,810002,LP,Classical\n' +
+    'Berliner Philharmoniker • Herbert von Karajan,Orchestra credit,810003,CD,Classical\n' +
+    'Bernstein Conducts Stravinsky,Conductor credit,810004,LP,Classical\n' +
+    'Simon & Garfunkel,Group credit,810005,LP,Rock\n' +
+    'Sally Beethoven,Unrelated artist,810006,LP,Rock\n' +
+    'Berliner Philharmoniker · Herbert von Karajan,Other separator,810007,LP,Classical\n' +
+    'AC·DC,Unspaced name,810008,LP,Rock\n';
+  const composer = { id: 1001, name: 'Ludwig van Beethoven', anv: 'Beethoven' };
+  const fullComposer = { id: 1001, name: 'Ludwig van Beethoven', anv: '' };
+  const orchestra = { id: 1002, name: 'Berliner Philharmoniker', anv: '' };
+  const conductor = { id: 1003, name: 'Herbert von Karajan', anv: '' };
+  payload.EXTRA = {
+    credits: { '810003': { pers: [{ n: 'Beethoven', r: 'Composer' }] } },
+    artistCredits: {
+      '810001': { artists: [composer], people: [composer] },
+      '810002': { artists: [fullComposer], people: [fullComposer] },
+      '810003': { artists: [orchestra, conductor], people: [orchestra, conductor, composer] },
+      '810007': { artists: [orchestra, conductor], people: [orchestra, conductor] }
+    }
+  };
+  payload.COVERS = {};
+  payload.PORTRAITS = { beethoven: PORTRAIT_HASH };
+  await seedOwner(page);
+  await mockCloud(page, { owner: true, payload, onSave: value => { saved = value; Object.assign(payload, value); } });
+  await page.goto('/hosted.html#view=artists');
+  await expect(page.locator('#cloud-status')).toContainText('Cloud collection loaded.');
+  await expect(page.locator('#artists-view-total')).toHaveText('8 artists');
+  const cards = page.locator('#artists-view-grid .artists-view-card');
+  await expect(cards.locator('.artists-view-name')).toHaveText([
+    'AC·DC', 'Berliner Philharmoniker', 'Bernstein', 'Herbert von Karajan', 'Ludwig van Beethoven',
+    'Sally Beethoven', 'Simon & Garfunkel', 'Stravinsky'
+  ]);
+  const beethoven = cards.filter({ hasText: 'Ludwig van Beethoven' });
+  await expect(beethoven.locator('img')).toHaveAttribute('src', IMAGE);
+  await beethoven.click();
+  await expect(page.locator('#artist-dlg h2')).toHaveText('Ludwig van Beethoven');
+  await expect(page.locator('#artist-dlg')).toContainText('Short credit');
+  await expect(page.locator('#artist-dlg')).toContainText('Full credit');
+  await expect(page.locator('#artist-dlg')).toContainText('Orchestra credit');
+  await page.locator('#artist-dlg [data-show-artist]').click();
+  await expect(page.locator('#out .tile')).toHaveCount(1);
+  await expect(page.locator('#out .tile')).toContainText('Full credit');
+  await page.locator('#vcd').click();
+  await expect(page.locator('#out .cd-item')).toHaveCount(2);
+  await page.locator('#out .cd-item').filter({ hasText: 'Orchestra credit' }).click();
+  await expect(page.locator('#dlg')).toContainText('Berliner Philharmoniker • Herbert von Karajan');
+  await page.getByRole('textbox', { name: 'Comments', exact: true }).fill('Preserve original credits');
+  await expect.poll(() => saved && saved.CSV).toContain('Preserve original credits');
+  expect(saved.CSV).toContain('Berliner Philharmoniker • Herbert von Karajan');
+  expect(saved.CSV).toContain('Bernstein Conducts Stravinsky');
+  expect(saved.CSV).toContain('Beethoven,Short credit');
+  await page.locator('#dlg .x').click();
+  await page.goto('/hosted.html#view=cd&artist=Beethoven');
+  await expect(page.locator('#out .cd-item')).toHaveCount(2);
+});
+
+test('owner artist scan verifies names and collaborations, saves progress and retries failures', async ({ page }, testInfo) => {
+  const payload = collectionPayload(), requests = [];
+  let saved, fixInvalid = false;
+  payload.CSV = 'Artist,Title,release_id,Format\n' +
+    'Example,Short,810101,LP\n' +
+    'Walter Example,Full,810102,LP\n' +
+    'Artist One & Artist Two,Collaboration,810103,LP\n' +
+    'Duo & Partner,Band,810104,LP\n';
+  payload.EXTRA = {}; payload.COVERS = {}; payload.PORTRAITS = {};
+  const people = {
+    '810101': [{ id: 501, name: 'Walter Example', anv: 'Example' }],
+    '810102': [{ id: 501, name: 'Walter Example' }],
+    '810103': [{ id: 502, name: 'Artist One' }, { id: 503, name: 'Artist Two' }],
+    '810104': [{ id: 504, name: 'Duo & Partner' }]
+  };
+  await page.addInitScript(() => { window.showSaveFilePicker = undefined; });
+  await seedOwner(page);
+  await mockCloud(page, { owner: true, payload, onSave: value => { saved = value; Object.assign(payload, value); } });
+  await mockCdDiscogs(page, { release: async id => {
+    requests.push(id);
+    return {
+      id: Number(id), title: 'Release', artists: id === '810104' && !fixInvalid ? [{ name: 'Duo & Partner' }] : people[id],
+      tracklist: [], extraartists: [], identifiers: [], labels: []
+    };
+  } });
+  await page.goto('/hosted.html#view=artists');
+  await expect(page.locator('#artists-view-grid')).toContainText('Example');
+  await expect(page.locator('#artists-view-grid')).toContainText('Artist One & Artist Two');
+  expect(requests).toEqual([]);
+  await openReleaseInformation(page);
+  await page.locator('#details-artists').check();
+  await expect(page.locator('#details-count')).toContainText('4 releases');
+  await page.locator('#details-start').click();
+  await expect(page.locator('#details-status')).toContainText('Finished.', { timeout: 30000 });
+  await expect(page.locator('#details-log')).toContainText('incomplete primary artist identities');
+  await expect.poll(() => saved && saved.EXTRA.artistCredits && Object.keys(saved.EXTRA.artistCredits).length).toBe(3);
+  expect(saved.EXTRA.artistCredits['810104']).toBeUndefined();
+  await expect(page.locator('#details-count')).toContainText('4 of 4');
+  fixInvalid = true;
+  await page.locator('#details-start').click();
+  await expect(page.locator('#details-status')).toContainText('Finished.', { timeout: 30000 });
+  await expect.poll(() => saved && saved.EXTRA.artistCredits && saved.EXTRA.artistCredits['810104']).toBeTruthy();
+  expect(requests.filter(id => id === '810101')).toHaveLength(1);
+  expect(requests.filter(id => id === '810104')).toHaveLength(2);
+  await page.locator('#details-close').click();
+  await expect(page.locator('#artists-view-total')).toHaveText('4 artists');
+  const names = page.locator('#artists-view-grid .artists-view-name');
+  await expect(names).toHaveText(['Artist One', 'Artist Two', 'Duo & Partner', 'Walter Example']);
+  await page.reload();
+  await expect(names).toHaveText(['Artist One', 'Artist Two', 'Duo & Partner', 'Walter Example']);
+  await page.getByRole('button', { name: 'Walter Example', exact: true }).click();
+  await expect(page.locator('#artist-dlg')).toContainText('Short');
+  await expect(page.locator('#artist-dlg')).toContainText('Full');
+  await page.locator('#artist-dlg .x').click();
+  await expect(page.locator('#cloud-status')).toContainText('Saved to cloud.');
+  await page.locator('#collection-tools > summary').click();
+  const downloaded = page.waitForEvent('download');
+  await page.locator('#save-html-to-btn').click();
+  const backupPath = testInfo.outputPath('artist-identities-backup.html');
+  await (await downloaded).saveAs(backupPath);
+  await page.goto(pathToFileURL(backupPath).href);
+  await page.locator('#vartists').click();
+  await expect(page.locator('#artists-view-grid .artists-view-name')).toHaveText([
+    'Artist One', 'Artist Two', 'Duo & Partner', 'Walter Example'
+  ]);
+});
+
+test('ambiguous Discogs name variations are not merged', async ({ page }) => {
+  const payload = collectionPayload();
+  const first = { id: 11, name: 'Alex Example', anv: 'Example' };
+  const second = { id: 12, name: 'Blair Example', anv: 'Example' };
+  payload.CSV = 'Artist,Title,release_id,Format\nExample,Verified,810201,LP\nAlex Example,First,810202,LP\nBlair Example,Second,810203,LP\nExample,Unverified,810204,LP\n';
+  payload.EXTRA = { artistCredits: {
+    '810201': { artists: [first], people: [first] },
+    '810202': { artists: [first], people: [first] },
+    '810203': { artists: [second], people: [second] }
+  } };
+  payload.COVERS = {}; payload.PORTRAITS = {};
+  await mockCloud(page, { payload });
+  await page.goto('/hosted.html#view=artists');
+  await expect(page.locator('#artists-view-grid .artists-view-name')).toHaveText(['Alex Example', 'Blair Example', 'Example']);
+  await page.getByRole('button', { name: 'Example', exact: true }).click();
+  await expect(page.locator('#artist-dlg')).toContainText('Unverified');
+  await expect(page.locator('#artist-dlg')).not.toContainText('Verified');
+});
+
+test('an unscanned exact artist name is not merged into a verified identity', async ({ page }) => {
+  const payload = collectionPayload();
+  const artist = { id: 41, name: 'Jordan Example', anv: '' };
+  payload.CSV = 'Artist,Title,release_id,Format\nJordan Example,Verified,810501,LP\nJordan Example,Unverified,810502,LP\n';
+  payload.EXTRA = { artistCredits: { '810501': { artists: [artist], people: [artist] } } };
+  payload.COVERS = {}; payload.PORTRAITS = {};
+  await mockCloud(page, { payload });
+  await page.goto('/hosted.html#view=artists');
+  const cards = page.locator('#artists-view-grid .artists-view-card');
+  await expect(cards).toHaveCount(2);
+  await cards.filter({ hasText: 'Jordan Example' }).first().click();
+  await expect(page.locator('#artist-dlg')).toContainText('Verified');
+  await expect(page.locator('#artist-dlg')).not.toContainText('Unverified');
+});
+
+test('artists with identical Discogs names remain distinct when their IDs differ', async ({ page }) => {
+  const payload = collectionPayload();
+  const one = { id: 31, name: 'Same Name', anv: '' }, two = { id: 32, name: 'Same Name', anv: '' };
+  payload.CSV = 'Artist,Title,release_id,Format\nSame Name,First,810401,LP\nSame Name,Second,810402,LP\n';
+  payload.EXTRA = { artistCredits: {
+    '810401': { artists: [one], people: [one] },
+    '810402': { artists: [two], people: [two] }
+  } };
+  payload.COVERS = {}; payload.PORTRAITS = { 'discogs:31': HASH, 'discogs:32': PORTRAIT_HASH };
+  await mockCloud(page, { payload });
+  await page.goto('/hosted.html#view=artists');
+  const cards = page.locator('#artists-view-grid .artists-view-card');
+  await expect(cards).toHaveCount(2);
+  await expect(cards.first().locator('img')).toHaveAttribute('src', IMAGE);
+  await expect(cards.last().locator('img')).toHaveAttribute('src', IMAGE);
+  await cards.first().click();
+  await expect(page.locator('#artist-dlg')).toContainText('First');
+  await expect(page.locator('#artist-dlg')).not.toContainText('Second');
+  await page.locator('#artist-dlg [data-show-artist]').click();
+  await expect(page.locator('#out .tile')).toHaveCount(1);
+  await expect(page).toHaveURL(/artist=discogs%3A31/);
+  await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem('fs-state-v4') || '{}').view)).toBe('grid');
+  await page.reload();
+  await expect(page.locator('#out .tile')).toHaveCount(1);
+});
+
+test('comma-containing groups stay whole unless individual artists are verified', async ({ page }) => {
+  const payload = collectionPayload();
+  const group = [{ id: 21, name: 'Group A, Group B & Group C', anv: '' }];
+  const collaboration = [
+    { id: 22, name: 'Name A', anv: '' }, { id: 23, name: 'Name B', anv: '' }, { id: 24, name: 'Name C', anv: '' }
+  ];
+  payload.CSV = 'Artist,Title,release_id,Format\n' +
+    '\"Group A, Group B & Group C\",Group,810301,LP\n' +
+    '\"Name A, Name B & Name C\",Collaboration,810302,LP\n' +
+    '\"Unknown A, Unknown B & Unknown C\",Unverified,810303,LP\n';
+  payload.EXTRA = { artistCredits: {
+    '810301': { artists: group, people: group },
+    '810302': { artists: collaboration, people: collaboration }
+  } };
+  payload.COVERS = {}; payload.PORTRAITS = {};
+  await mockCloud(page, { payload });
+  await page.goto('/hosted.html#view=artists');
+  await expect(page.locator('#artists-view-grid .artists-view-name')).toHaveText([
+    'Group A, Group B & Group C', 'Name A', 'Name B', 'Name C', 'Unknown A, Unknown B & Unknown C'
+  ]);
+});
+
+test('artist spotlight combines Wikipedia and Discogs bios with source links and cloud persistence', async ({ page }, testInfo) => {
+  const payload = {
+    CSV: 'Artist,Title,release_id,Format,CollectionFolder\nTest Artist,Test Album,999123,LP,Jazz\n',
+    META: { bakedAt: '2026-01-01T00:00:00.000Z' },
+    EXTRA: { credits: {}, summaries: {}, bios: {}, dgArtists: {} },
+    COVERS: {}, PORTRAITS: {}
+  };
+  const requests = [];
+  let saved;
+  await page.addInitScript(() => { window.showSaveFilePicker = undefined; });
+  await seedOwner(page);
+  await mockCloud(page, { owner: true, payload, onSave: value => { saved = value; Object.assign(payload, value); } });
+  await page.route('**/.netlify/functions/discogs?**', async route => {
+    const params = new URL(route.request().url()).searchParams;
+    if(!params.has('status')) requests.push(params.toString());
+    let body;
+    if(params.has('status')) body = {discogsToken:true};
+    else if(params.has('id')) body = {
+      id:Number(params.get('id')), artists:[{id:5566,name:'Test Artist'}], tracklist:[], extraartists:[]
+    };
+    else if(params.get('artist') === '5566') body = {
+      id:5566,name:'Test Artist',profile:'[a=Test Artist]\\nDiscogs profile with label and release notes.'
+    };
+    else body = {};
+    await route.fulfill({status:200,contentType:'application/json',body:JSON.stringify(body)});
+  });
+  await page.route('https://en.wikipedia.org/w/api.php**', async route => {
+    const url = new URL(route.request().url());
+    expect(url.searchParams.get('action')).toBe('query');
+    await route.fulfill({json:{query:{pages:[{
+      pageid:123,title:'Test Artist',description:'American jazz musician',
+      extract:'Test Artist is an American jazz musician. Their Wikipedia biography is independently sourced.'
+    }]}}});
+  });
+  await page.goto('/hosted.html');
+  await expect(page.locator('#cloud-status')).toContainText('Owner signed in');
+  await page.locator('#vartists').click();
+  await page.locator('.artists-view-card').click();
+  const spotlight = page.locator('#artist-dlg');
+  await expect(spotlight.locator('.bio-sources')).toContainText('Their Wikipedia biography is independently sourced.');
+  await expect(spotlight.locator('.bio-sources')).toContainText('Discogs profile with label and release notes.');
+  const attribution = spotlight.locator('.bio-attribution').filter({ hasText:'Wikipedia: Test Artist' });
+  await expect(attribution.locator('a').first()).toBeHidden();
+  await attribution.locator('summary').click();
+  await expect(attribution.locator('a').first()).toBeVisible();
+  await attribution.locator('summary').click();
+  await expect(attribution.locator('a').first()).toBeHidden();
+  await expect(spotlight.locator('.bio-sources a', {hasText:'Wikipedia: Test Artist'})).toHaveAttribute('href','https://en.wikipedia.org/wiki/Test_Artist');
+  await expect(spotlight.locator('.bio-sources a', {hasText:'page history'})).toHaveAttribute('href','https://en.wikipedia.org/wiki/Test_Artist?action=history');
+  await expect(spotlight.locator('.bio-sources a', {hasText:'CC BY-SA 4.0'})).toHaveAttribute('href','https://creativecommons.org/licenses/by-sa/4.0/');
+  await expect(spotlight.locator('.bio-sources a', {hasText:'Discogs profile'})).toHaveAttribute('href','https://www.discogs.com/artist/5566');
+  await expect.poll(() => saved && saved.EXTRA.wikiBios && saved.EXTRA.wikiBios['test artist']).toBeTruthy();
+  await expect(page.locator('#cloud-status')).toContainText('Saved to cloud.');
+  expect(saved.EXTRA.bios['test artist'].text).toContain('Discogs profile with label');
+  expect(saved.EXTRA.wikiBios['test artist'].src).toBe('wikipedia');
+  expect(requests.some(value => value === 'id=999123')).toBe(true);
+  expect(requests.some(value => value === 'artist=5566')).toBe(true);
+  const requestCount = requests.length;
+  await page.reload();
+  await page.locator('#vartists').click();
+  await page.locator('.artists-view-card').click();
+  await expect(page.locator('#artist-dlg .bio-sources')).toContainText('Wikipedia biography is independently sourced.');
+  await expect(page.locator('#artist-dlg .bio-sources')).toContainText('Discogs profile with label and release notes.');
+  expect(requests).toHaveLength(requestCount);
+  await page.locator('#artist-dlg .x').click();
+  await page.locator('#collection-tools > summary').click();
+  const downloaded=page.waitForEvent('download');
+  await page.locator('#save-html-to-btn').click();
+  const backupPath=testInfo.outputPath('artist-bios-backup.html');
+  await (await downloaded).saveAs(backupPath);
+  const backup=readFileSync(backupPath,'utf8');
+  const marker='/*<DATA:EXTRA>*/var EXTRA=';
+  const backupExtra=JSON.parse(backup.slice(backup.indexOf(marker)+marker.length,backup.indexOf(';/*</DATA:EXTRA>*/')));
+  expect(backupExtra.wikiBios['test artist'].text).toContain('independently sourced');
+  expect(backupExtra.bios['test artist'].text).toContain('Discogs profile with label');
+  await page.goto(pathToFileURL(backupPath).href);
+  await page.locator('#vartists').click();
+  await page.locator('.artists-view-card').click();
+  await expect(page.locator('#artist-dlg .bio-sources')).toContainText('Wikipedia biography is independently sourced.');
+  await expect(page.locator('#artist-dlg .bio-sources')).toContainText('Discogs profile with label and release notes.');
+});
+
+test('Wikipedia biography matches a group only when its leader is mentioned', async ({ page }) => {
+  const payload = {
+    CSV: 'Artist,Title,release_id,Format\nArt Blakey & The Jazz Messengers,Album,999123,LP\nAnother Artist,Other,999124,LP\n',
+    META: { bakedAt:'2026-01-01T00:00:00.000Z' },
+    EXTRA: {
+      credits:{}, summaries:{},
+      bios:{'art blakey & the jazz messengers':{text:'',missing:true},'another artist':{text:'',missing:true}},
+      wikiBios:{'art blakey & the jazz messengers':{missing:true,checkedAt:'2026-01-01T00:00:00.000Z'}},
+      dgArtists:{}
+    },
+    COVERS:{}, PORTRAITS:{}
+  };
+  let saved;
+  const queries = [];
+  await seedOwner(page);
+  await mockCloud(page,{owner:true,payload,onSave:value=>{ saved=value; Object.assign(payload,value); }});
+  await page.route('https://en.wikipedia.org/w/api.php**',async route=>{
+    const params = new URL(route.request().url()).searchParams;
+    queries.push(params.get('titles') || params.get('gsrsearch'));
+    await route.fulfill({json:{query:{pages:[{
+      title:'The Jazz Messengers',description:'American jazz band',
+      extract:'The Jazz Messengers were a jazz group led by Art Blakey.'
+    }]}}});
+  });
+  await page.goto('/hosted.html');
+  await expect(page.locator('#cloud-status')).toContainText('Owner signed in');
+  await page.locator('#vartists').click();
+  await page.locator('.artists-view-card').filter({hasText:'Art Blakey & The Jazz Messengers'}).click();
+  const spotlight = page.locator('#artist-dlg');
+  await expect(spotlight.locator('.bio-sources')).toContainText('The Jazz Messengers were a jazz group led by Art Blakey.');
+  await expect(spotlight.locator('.bio-sources a',{hasText:'Wikipedia: The Jazz Messengers'}))
+    .toHaveAttribute('href','https://en.wikipedia.org/wiki/The_Jazz_Messengers');
+  await expect.poll(()=>saved && saved.EXTRA.wikiBios['art blakey & the jazz messengers'].title).toBe('The Jazz Messengers');
+  await expect(page.locator('#cloud-status')).toContainText('Saved to cloud.');
+  expect(queries[0]).toContain('The Jazz Messengers');
+  await spotlight.locator('.x').click();
+  await page.locator('.artists-view-card').filter({hasText:'Another Artist'}).click();
+  await expect(spotlight.locator('.bio-sources')).toContainText('No public biographies were available');
+  await expect(spotlight.locator('.bio-sources')).not.toContainText('The Jazz Messengers were a jazz group');
+  await expect(page.locator('#cloud-status')).toContainText('Saved to cloud.');
+  const queryCount = queries.length;
+  await page.reload();
+  await page.locator('#vartists').click();
+  await page.locator('.artists-view-card').filter({hasText:'Art Blakey & The Jazz Messengers'}).click();
+  await expect(spotlight.locator('.bio-sources')).toContainText('The Jazz Messengers were a jazz group led by Art Blakey.');
+  expect(queries).toHaveLength(queryCount);
+});
+
+test('artist spotlight keeps Discogs bio when Wikipedia fails and lets the user retry', async ({ page }) => {
+  const payload = {
+    CSV: 'Artist,Title,release_id,Format\nRetry Artist,Test Album,999123,LP\n',
+    META: { bakedAt: '2026-01-01T00:00:00.000Z' },
+    EXTRA: { credits: {}, summaries: {}, bios: {}, wikiBios: {}, dgArtists: { 'retry artist':5566 } },
+    COVERS: {}, PORTRAITS: {}
+  };
+  let wikiCalls = 0;
+  await seedOwner(page);
+  await mockCloud(page,{payload,owner:true});
+  await page.route('**/.netlify/functions/discogs?**',async route=>{
+    const params=new URL(route.request().url()).searchParams;
+    const body=params.has('status')?{discogsToken:true}:{id:5566,name:'Retry Artist',profile:'Discogs profile remains available.'};
+    await route.fulfill({status:200,contentType:'application/json',body:JSON.stringify(body)});
+  });
+  await page.route('https://en.wikipedia.org/w/api.php**',async route=>{
+    wikiCalls++;
+    if(wikiCalls===1) return route.fulfill({status:503,body:'Unavailable'});
+    await route.fulfill({json:{query:{pages:[{
+      pageid:456,title:'Retry Artist',description:'jazz musician',
+      extract:'Wikipedia profile loaded after retry.'
+    }]}}});
+  });
+  await page.goto('/hosted.html');
+  await page.locator('#vartists').click();
+  await page.locator('.artists-view-card').click();
+  const spotlight=page.locator('#artist-dlg');
+  await expect(spotlight.locator('.bio-sources')).toContainText('Discogs profile remains available.');
+  await expect(spotlight.locator('.bio-sources')).toContainText('Could not load Wikipedia: HTTP 503');
+  await expect(spotlight.locator('[data-fetch-bio]')).toHaveText('Refresh bio');
+  await spotlight.locator('[data-fetch-bio]').click();
+  await expect(spotlight.locator('.bio-sources')).toContainText('Wikipedia profile loaded after retry.');
+  await expect(spotlight.locator('.bio-sources')).toContainText('Discogs profile remains available.');
+  expect(wikiCalls).toBe(2);
+});
+
+test('refresh bio updates both saved sources and preserves previous text if either source is unavailable', async ({ page }) => {
+  const payload = {
+    CSV: 'Artist,Title,release_id,Format\nRefresh Artist,Album,999123,LP\n',
+    META: { bakedAt:'2026-01-01T00:00:00.000Z' },
+    EXTRA: {
+      credits:{}, summaries:{},
+      bios:{'refresh artist':{text:'Original Discogs bio',id:5566,src:'discogs'}},
+      wikiBios:{'refresh artist':{text:'Original Wikipedia bio',title:'Refresh Artist',url:'https://en.wikipedia.org/wiki/Refresh_Artist',src:'wikipedia'}},
+      dgArtists:{'refresh artist':5566}
+    },
+    COVERS:{}, PORTRAITS:{}
+  };
+  let saved, unavailable = false, wikiCalls = 0, discogsCalls = 0;
+  await seedOwner(page);
+  await mockCloud(page,{owner:true,payload,onSave:value=>{ saved=value; Object.assign(payload,value); }});
+  await page.route('https://en.wikipedia.org/w/api.php**',async route=>{
+    wikiCalls++;
+    if(unavailable) return route.fulfill({status:503,body:'Unavailable'});
+    await route.fulfill({json:{query:{pages:[{title:'Refresh Artist',description:'jazz musician',extract:'Updated Wikipedia bio'}]}}});
+  });
+  await page.route('**/.netlify/functions/discogs?**',async route=>{
+    const params=new URL(route.request().url()).searchParams;
+    if(params.has('status')) return route.fulfill({json:{discogsToken:true}});
+    discogsCalls++;
+    await route.fulfill({json:{id:5566,name:'Refresh Artist',profile:unavailable?'':'Updated Discogs bio'}});
+  });
+  await page.goto('/hosted.html');
+  await expect(page.locator('#cloud-status')).toContainText('Owner signed in');
+  await page.locator('#vartists').click();
+  await page.locator('.artists-view-card').click();
+  const spotlight=page.locator('#artist-dlg');
+  await expect(spotlight.locator('.bio-sources')).toContainText('Original Wikipedia bio');
+  await expect(spotlight.locator('.bio-sources')).toContainText('Original Discogs bio');
+  await spotlight.getByRole('button',{name:'Refresh bio'}).click();
+  await expect(spotlight.locator('.bio-sources')).toContainText('Updated Wikipedia bio');
+  await expect(spotlight.locator('.bio-sources')).toContainText('Updated Discogs bio');
+  await expect.poll(()=>saved && saved.EXTRA.bios['refresh artist'].text).toBe('Updated Discogs bio');
+  await expect(page.locator('#cloud-status')).toContainText('Saved to cloud.');
+  expect(saved.EXTRA.wikiBios['refresh artist'].text).toBe('Updated Wikipedia bio');
+  unavailable = true;
+  await spotlight.getByRole('button',{name:'Refresh bio'}).click();
+  await expect(spotlight.locator('.bio-sources')).toContainText('Could not load Wikipedia');
+  await expect(spotlight.locator('.bio-sources')).toContainText('No profile available. Previous text was kept.');
+  await expect(spotlight.locator('.bio-sources')).toContainText('Updated Wikipedia bio');
+  await expect(spotlight.locator('.bio-sources')).toContainText('Updated Discogs bio');
+  expect(wikiCalls).toBe(2);
+  expect(discogsCalls).toBe(2);
+  await page.reload();
+  await page.locator('#vartists').click();
+  await page.locator('.artists-view-card').click();
+  await expect(spotlight.locator('.bio-sources')).toContainText('Updated Wikipedia bio');
+  await expect(spotlight.locator('.bio-sources')).toContainText('Updated Discogs bio');
+});
+
+test('read-only visitors cannot refresh saved biographies', async ({ page }) => {
+  await mockCloud(page);
+  await page.route('https://en.wikipedia.org/w/api.php**',route=>route.fulfill({json:{query:{pages:[{
+    title:'Cloud Test Artist',description:'jazz musician',extract:'Existing Wikipedia bio'
+  }]}}}));
+  await page.goto('/hosted.html');
+  await expect(page.locator('#cloud-status')).toContainText('Public read-only view');
+  await page.locator('#vartists').click();
+  await page.locator('.artists-view-card').click();
+  const button = page.locator('#artist-dlg [data-fetch-bio]');
+  await expect(button).toBeEnabled();
+  await button.click();
+  await expect(page.locator('#notice')).toContainText('Sign in as the owner');
+});
+
+test('collection totals omit composers while retaining composer search and credits', async ({ page }) => {
+  const payload = collectionPayload();
+  payload.CSV = 'Artist,Title,release_id,Format,Label\n' +
+    'Lead Featuring Guest One,First,15928051,LP,Contemporary\n' +
+    'Guest One,Solo,999201,CD,Contemporary Records\n' +
+    'Other feat. Guest Only,Second,999202,LP,Mack Avenue\n' +
+    'Lead Two,Third,999203,LP,Mack Avenue Records\n' +
+    'Lead Two,Fourth,999204,LP,Sony Music\n' +
+    'Lead Two,Fifth,999205,LP,Columbia\n';
+  payload.EXTRA = {
+    credits: {
+      '15928051': { comp: 'Writer Only, Lyricist Only', pers: [
+        { n: 'Composer One', r: 'Composed By' }, { n: 'Writer Only', r: 'Written-By' },
+        { n: 'Lyricist Only', r: 'Lyrics By' }
+      ] },
+      '999201': { comp: 'Unstructured Name', pers: [
+        { n: 'Composer One', r: 'Composer' }, { n: 'Composer Two', r: 'Music By' }
+      ] }
+    }
+  };
+  payload.COVERS = {}; payload.PORTRAITS = {};
+  await mockCloud(page, { payload });
+  await page.goto('/hosted.html#view=artists');
+  await expect(page.locator('#cloud-status')).toContainText('Cloud collection loaded.');
+  await expect(page.locator('#stats')).toContainText('4 artists');
+  await expect(page.locator('#stats')).not.toContainText('credited composers');
+  await expect(page.locator('#stats')).toContainText('4 labels');
+  await expect(page.locator('#artists-view-total')).toHaveText('4 artists');
+  await expect(page.locator('#artists-view-grid')).toContainText('Guest One');
+  await expect(page.locator('#artists-view-grid')).not.toContainText('Guest Only');
+  await page.locator('#vlabels').click();
+  await expect(page.locator('#labels-view-nav [data-letter="other"]')).toBeHidden();
+  await page.locator('#vcd').click();
+  await page.locator('#q').fill('Composer Two');
+  await expect(page.locator('#out .cd-item')).toHaveCount(1);
+  await page.locator('#out .cd-item').click();
+  await expect(page.getByRole('dialog', { name: 'CD details' })).toContainText('Composer Two');
+});
+
+test('main labels use the first credit and corrections persist without changing original credits', async ({ page }) => {
+  const payload = collectionPayload();
+  payload.CSV = 'Artist,Title,release_id,Format,Label\n' +
+    'Artist One,Paris,999301,LP,"Sam Records, INA"\n' +
+    'Artist Two,Finlandia,999302,CD,"Analogue Productions, RCA Victor Red Seal"\n' +
+    'Artist Three,Other,999303,LP,"Secondary Label, Sam Records"\n';
+  payload.EXTRA = {}; payload.COVERS = {}; payload.PORTRAITS = {};
+  await seedOwner(page);
+  await mockCloud(page, { owner: true, payload, onSave: value => Object.assign(payload, value) });
+  await page.goto('/hosted.html');
+  await expect(page.locator('#cloud-status')).toContainText('Cloud collection loaded.');
+  await expect(page.locator('#stats')).toContainText('3 labels');
+  await page.locator('#out .tile').filter({ hasText: 'Other' }).click();
+  const details = page.getByRole('dialog', { name: 'Record details' });
+  await details.locator('.main-label-fold summary').click();
+  await details.locator('#main-label').fill('Sam Records');
+  await details.getByRole('button', { name: 'Save main label' }).click();
+  await expect(page.locator('#stats')).toContainText('2 labels');
+  await expect(page.locator('#cloud-status')).toContainText('Saved to cloud.');
+  await page.reload();
+  await page.locator('#out .tile').filter({ hasText: 'Other' }).click();
+  await details.locator('summary').filter({ hasText: 'Release details' }).click();
+  await expect(details.locator('.facts')).toContainText('Secondary Label, Sam Records');
+  await expect(details.locator('.facts [data-label]')).toHaveText('Sam Records');
+  await details.locator('.main-label-fold summary').click();
+  await details.getByRole('button', { name: 'Use first listed label' }).click();
+  await expect(page.locator('#stats')).toContainText('3 labels');
+  await expect(page.locator('#cloud-status')).toContainText('Saved to cloud.');
+  await page.reload();
+  await page.locator('#out .tile').filter({ hasText: 'Other' }).click();
+  await details.locator('summary').filter({ hasText: 'Release details' }).click();
+  await expect(details.locator('.facts [data-label]')).toHaveText('Secondary Label');
+  await expect(details.locator('.facts')).toContainText('Secondary Label, Sam Records');
+  await details.locator('.x').click();
+  await page.locator('#vcd').click();
+  await page.locator('#out .cd-item').filter({ hasText: 'Finlandia' }).click();
+  const cd = page.getByRole('dialog', { name: 'CD details' });
+  await cd.locator('.main-label-fold summary').click();
+  await cd.locator('#main-label').fill('Example Label, Inc.');
+  await cd.getByRole('button', { name: 'Save main label' }).click();
+  await expect(page.locator('#cloud-status')).toContainText('Saved to cloud.');
+  await page.reload();
+  await page.locator('#out .cd-item').filter({ hasText: 'Finlandia' }).click();
+  await cd.locator('summary').filter({ hasText: 'Release details' }).click();
+  await expect(cd.locator('.facts [data-label]')).toHaveText('Example Label, Inc.');
+  await expect(cd.locator('.facts')).toContainText('Analogue Productions, RCA Victor Red Seal');
+});
+
+test('Labels view browses main labels across media and opens their spotlights', async ({ page }) => {
+  const payload = collectionPayload();
+  payload.CSV = 'Artist,Title,release_id,Format,Label\n' +
+    'Artist One,Record,999401,LP,"Blue Note, UMe"\n' +
+    'Artist Two,CD,999402,CD,Blue Note\n' +
+    'Artist Three,Numbered,999403,LP,180g\n' +
+    'Artist Four,Accent,999404,LP,Élan\n' +
+    'Artist Five,Other,999405,CD,日本\n' +
+    'Artist Six,Analog,999406,LP,Analogue Productions\n';
+  payload.EXTRA = {}; payload.COVERS = {}; payload.PORTRAITS = {};
+  await page.setViewportSize({ width: 320, height: 800 });
+  await mockCloud(page, { payload });
+  await page.goto('/hosted.html#view=labels');
+  await expect(page.locator('#cloud-status')).toContainText('Cloud collection loaded.');
+  await expect(page.locator('#vlabels')).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.locator('#labels-view-total')).toHaveText('5 labels');
+  await expect(page.locator('#labels-view-list button')).toHaveCount(5);
+  await expect(page.locator('#labels-view-list')).not.toContainText('UMe');
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
+  await page.locator('#labels-view-nav [data-letter="0-9"]').click();
+  await expect(page.locator('#labels-view-list button')).toHaveText(['180g']);
+  await page.locator('#labels-view-nav [data-letter="E"]').click();
+  await expect(page.locator('#labels-view-list button')).toHaveText(['Élan']);
+  await expect(page.locator('#labels-view-nav [data-letter="other"]')).toBeVisible();
+  await page.locator('#labels-view-nav [data-letter="other"]').click();
+  await expect(page.locator('#labels-view-list button')).toHaveText(['日本']);
+  await page.locator('#labels-view-search').fill('blue');
+  await expect(page.locator('#labels-view-list button')).toHaveText(['Blue Note']);
+  await page.locator('#labels-view-list button').click();
+  await expect(page.locator('#artist-dlg h2')).toHaveText('Blue Note');
+  await expect(page.locator('#artist-dlg')).toContainText('1 record · 1 CD');
+  await page.locator('#artist-dlg [data-show-label]').click();
+  await expect(page.locator('#labels-view')).toBeHidden();
+  await expect(page.locator('#count')).toContainText('Blue Note');
+  await page.locator('#vlabels').click();
+  await expect(page).toHaveURL(/view=labels/);
+  await page.reload();
+  await expect(page.locator('#labels-view')).toBeVisible();
+  await expect(page.locator('#labels-view-nav button')).toHaveCount(29);
+  await page.locator('#labels-view-search').fill('no-such-label');
+  await expect(page.locator('.labels-view-empty')).toBeVisible();
+  await page.locator('#labels-view-search').fill('');
+  await page.keyboard.press('/');
+  await expect(page.locator('#labels-view-search')).toBeFocused();
+});
+
 test('unchanged artwork is cached across reloads while changed hashes are fetched', async ({ page }) => {
   const requests = [], payload = collectionPayload();
   await mockCloud(page, { payload, onAssets: hashes => requests.push(...hashes) });
@@ -1056,6 +2051,8 @@ test('HTML exported from the hosted shell contains current data and opens offlin
   await expect(page.locator('#out .tile')).toHaveCount(1);
   await page.locator('#vartists').click();
   await page.locator('#artists-view-search').fill('Cloud Test Artist');
+  await page.locator('#vlabels').click();
+  await page.locator('#labels-view-search').fill('temporary label search');
   await page.locator('#mobile-more > summary').click();
   await page.locator('#collection-tools > summary').click();
   const downloaded = page.waitForEvent('download');
@@ -1090,7 +2087,11 @@ test('HTML exported from the hosted shell contains current data and opens offlin
   await expect(page.locator('#out .tile img')).toHaveAttribute('src', IMAGE);
   await expect(page.locator('.record-shop-shelf svg')).toBeVisible();
   await expect(page.locator('#mobile-more')).toHaveCount(1);
-  await expect(page.locator('.seg button:visible')).toHaveText(['Sleeves', 'CDs', 'Artists']);
+  await expect(page.locator('.seg button:visible')).toHaveText(['Sleeves', 'CDs', 'Artists', 'Labels']);
+  await page.locator('#vlabels').click();
+  await expect(page.locator('#labels-view-search')).toHaveValue('');
+  await expect(page.locator('#labels-view-nav button')).toHaveCount(29);
+  await page.locator('#vgrid').click();
   await expect(page.locator('#filters-body #chips')).toHaveCount(1);
   await page.setViewportSize({ width: 1152, height: 900 });
   await expect(page.locator('.bar > #chips')).toBeVisible();

@@ -52,8 +52,9 @@ test('interface separates browsing, listening and administration without duplica
   for (const id of ['q', 'vgrid', 'vtable', 'vjazz', 'filters-btn']) {
     assert.ok(browsing.includes('id="' + id + '"'));
   }
-  assert.ok(tools.includes('id="add-btn"'));
-  for (const id of ['q', 'random', 'discovery-btn', 'queue-btn', 'add-btn']) {
+  assert.ok(!tools.includes('id="add-btn"'));
+  assert.ok(!tools.includes('id="add-cd-btn"'));
+  for (const id of ['q', 'random', 'discovery-btn', 'queue-btn']) {
     assert.equal(html.split('id="' + id + '"').length - 1, 1);
   }
 });

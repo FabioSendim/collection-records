@@ -3,7 +3,7 @@
 //   ?id=<release id>      release JSON
 //   ?artist=<artist id>   artist JSON (profile, images)
 //   ?search=<name>        artist search (needs the token)
-//   ?barcode=<digits>&page=<n>&format=CD|Vinyl release search (defaults to CD; needs the token)
+//   ?barcode=<digits>&page=<n>&format=CD|SACD|Vinyl release search (defaults to CD; needs the token)
 //   ?img=<url>            image from Discogs / Wikimedia / TheAudioDB
 //   ?status=1             { discogsToken, ai } so the app knows what is configured
 
@@ -30,7 +30,7 @@ exports.handler = async function (event) {
   } else if (p.barcode) {
     if (!/^(?:\d{8}|\d{12,14})$/.test(p.barcode)) return json(400, { error: 'Use an 8, 12, 13 or 14 digit barcode' });
     const format = p.format === undefined ? 'CD' : p.format;
-    if (format !== 'CD' && format !== 'Vinyl') return json(400, { error: 'Barcode format must be CD or Vinyl' });
+    if (format !== 'CD' && format !== 'SACD' && format !== 'Vinyl') return json(400, { error: 'Barcode format must be CD, SACD or Vinyl' });
     if (p.page && (!/^\d{1,4}$/.test(p.page) || +p.page < 1 || +p.page > 1000)) {
       return json(400, { error: 'Bad search page' });
     }
