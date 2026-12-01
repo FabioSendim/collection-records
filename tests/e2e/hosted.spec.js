@@ -28,7 +28,7 @@ function collectionPayload() {
   };
 }
 
-async function mockCloud(page, { status = 200, published = true, payload = collectionPayload(), assetGate, onAssets, owner = false, onSave, allowAssetRehash = false, prices = {}, onPriceSave, priceLoadFailure = false } = {}) {
+async function mockCloud(page, { status = 200, published = true, payload = collectionPayload(), assetGate, onAssets, owner = false, onSave, allowAssetRehash = false, prices = {}, onPriceSave, priceLoadFailure = false, priceSaveFailure, priceSaveGate } = {}) {
   const assets = new Map();
   let version = published ? 1 : 0;
   let priceVersion = 0;
@@ -71,6 +71,11 @@ async function mockCloud(page, { status = 200, published = true, payload = colle
     } else if (owner && url.pathname === '/rest/v1/rpc/save_collection_prices') {
       const request = route.request().postDataJSON();
       expect(request.expected_version).toBe(priceVersion);
+      if (priceSaveFailure && priceSaveFailure()) {
+        await route.fulfill({ status: 503, headers: { 'access-control-allow-origin': '*', 'content-type': 'application/json' }, body: JSON.stringify({ message: 'Price storage unavailable' }) });
+        return;
+      }
+      if (priceSaveGate) await priceSaveGate();
       prices = request.new_prices;
       if (onPriceSave) onPriceSave(prices);
       body = { version: ++priceVersion, prices };
@@ -159,14 +164,22 @@ test('one-time price import previews matches and does not replace existing price
     onPriceSave: prices => { savedPrices = prices; }
   });
   await page.goto('/hosted.html');
-  await expect(page.locator('#import-prices-btn')).toBeAttached();
+  await page.locator('#collection-tools summary').click();
+  await expect(page.locator('#collection-tools #import-prices-btn')).toHaveCount(0);
+  await page.locator('#export-btn').click();
+  await expect(page.locator('#import-prices-btn')).toBeHidden();
+  await page.locator('#price-backup-options summary').click();
+  await expect(page.locator('#import-prices-btn')).toBeVisible();
   const messages = [];
   page.on('dialog', async dialog => {
     messages.push(dialog.message());
     if (messages.length === 1) await dialog.dismiss();
     else await dialog.accept();
   });
-  await page.locator('#import-prices-file').setInputFiles({
+  const [chooser] = await Promise.all([
+    page.waitForEvent('filechooser'), page.locator('#import-prices-btn').click()
+  ]);
+  await chooser.setFiles({
     name: 'discogs.csv', mimeType: 'text/csv',
     buffer: Buffer.from('Artist,Title,release_id,Collection Buy Value €\nA,First,1,"12,34"\nA,Second,2,0\nA,Third,3,-2\nA,Unknown,4,5\n')
   });
@@ -174,6 +187,10 @@ test('one-time price import previews matches and does not replace existing price
   expect(messages[1]).toContain('1 unmatched');
   expect(messages[1]).toContain('1 invalid');
   expect(messages[1]).toContain('4 — A — Unknown');
+  await page.locator('#export-close-2').click();
+  await page.locator('#collection-tools summary').click();
+  await page.locator('#export-btn').click();
+  await expect(page.locator('#import-prices-btn')).toBeHidden();
 });
 
 test('inline purchase price fits in mobile release details', async ({ page }) => {
@@ -205,8 +222,14 @@ test('owner HTML backups can restore private prices separately', async ({ page }
   await page.getByRole('button', { name: 'Save price' }).click();
   await expect.poll(() => savedPrices && savedPrices['999123']).toBe('5.00');
   await page.keyboard.press('Escape');
+  await page.locator('#collection-tools summary').click();
+  await page.locator('#export-btn').click();
+  await page.locator('#price-backup-options summary').click();
   page.on('dialog', dialog => dialog.accept());
-  await page.locator('#import-prices-file').setInputFiles({ name: 'backup.html', mimeType: 'text/html', buffer: html });
+  const [chooser] = await Promise.all([
+    page.waitForEvent('filechooser'), page.locator('#import-prices-btn').click()
+  ]);
+  await chooser.setFiles({ name: 'backup.html', mimeType: 'text/html', buffer: html });
   await expect.poll(() => savedPrices && savedPrices['999123']).toBe('12.34');
 });
 
@@ -215,6 +238,19 @@ test('visitors do not see a price editor', async ({ page }) => {
   await page.goto('/hosted.html');
   await page.locator('#out .tile').click();
   await expect(page.locator('#purchase-price')).toHaveCount(0);
+  await page.keyboard.press('Escape');
+  await page.locator('#collection-tools summary').click();
+  await page.locator('#export-btn').click();
+  await expect(page.locator('#price-backup-options')).toBeHidden();
+});
+
+test('offline price import is available under backup options', async ({ page }) => {
+  await page.goto(pathToFileURL(join(__dirname, '..', '..', 'index.html')).href);
+  await page.locator('#collection-tools summary').click();
+  await page.locator('#export-btn').click();
+  await expect(page.locator('#import-prices-btn')).toBeHidden();
+  await page.locator('#price-backup-options summary').click();
+  await expect(page.locator('#import-prices-btn')).toBeVisible();
 });
 
 test('owner backup is blocked when private prices cannot be loaded', async ({ page }) => {
@@ -1177,9 +1213,9 @@ test('CD barcode matches are selected, previewed, saved and reloaded as actual C
 
 test('keep adding CDs resets the form after each save and retains the option', async ({ page }) => {
   const payload = collectionPayload();
-  let saved;
+  let saved, savedPrices;
   await seedOwner(page);
-  await mockCloud(page, { owner: true, payload, onSave: value => { saved = value; Object.assign(payload, value); } });
+  await mockCloud(page, { owner: true, payload, onSave: value => { saved = value; Object.assign(payload, value); }, onPriceSave: value => { savedPrices = value; } });
   await mockCdDiscogs(page);
   await page.goto('/hosted.html');
   await expect(page.locator('#cloud-status')).toContainText('Owner signed in');
@@ -1190,6 +1226,7 @@ test('keep adding CDs resets the form after each save and retains the option', a
   await page.locator('.barcode-result').first().click();
   await expect(page.locator('#add-submit')).toBeEnabled();
   await page.locator('#add-folder').fill('My CDs');
+  await page.locator('#add-price').fill('0');
   await page.evaluate(() => {
     window.originalStorageSetItem = Storage.prototype.setItem;
     Storage.prototype.setItem = function(key, value) {
@@ -1199,6 +1236,7 @@ test('keep adding CDs resets the form after each save and retains the option', a
   });
   await page.locator('#add-submit').click();
   await expect(page.locator('#add-status')).toContainText('could not be saved');
+  expect(savedPrices).toBeUndefined();
   await expect(page.locator('#add-preview')).toBeVisible();
   await expect(page.locator('#add-keep')).toBeChecked();
   await page.evaluate(() => { Storage.prototype.setItem = window.originalStorageSetItem; });
@@ -1210,6 +1248,8 @@ test('keep adding CDs resets the form after each save and retains the option', a
   await expect(page.locator('#add-barcode')).toHaveValue('');
   await expect(page.locator('#add-url')).toHaveValue('');
   await expect(page.locator('#add-folder')).toHaveValue('');
+  await expect(page.locator('#add-price')).toHaveValue('');
+  expect(savedPrices['888111']).toBe('0.00');
   await expect(page.locator('#add-preview')).toBeHidden();
   await expect(page.locator('.barcode-result')).toHaveCount(0);
   await expect(page.locator('#add-submit')).toBeDisabled();
@@ -1222,6 +1262,7 @@ test('keep adding CDs resets the form after each save and retains the option', a
   await expect(page.locator('#add-keep')).toBeChecked();
   await expect.poll(() => saved && saved.CSV).toContain('888112');
   expect(saved.CSV).toContain('888111');
+  expect(saved.CSV).not.toContain('0.00');
   await page.reload();
   await expect(page.locator('#out .cd-item')).toHaveCount(2);
   await openAddDialog(page);
@@ -1229,6 +1270,106 @@ test('keep adding CDs resets the form after each save and retains the option', a
   await page.locator('#add-cancel').click();
   await openAddDialog(page, 'record');
   await expect(page.locator('#add-keep-label')).toBeHidden();
+});
+
+test('adding a record validates and privately saves an optional purchase price', async ({ page }) => {
+  const payload = collectionPayload();
+  let saved, savedPrices;
+  await seedOwner(page);
+  await mockCloud(page, {
+    owner: true, payload,
+    onSave: value => { saved = value; Object.assign(payload, value); },
+    onPriceSave: value => { savedPrices = value; }
+  });
+  await mockCdDiscogs(page, { release: id => cdRelease(Number(id), 'Vinyl') });
+  await page.goto('/hosted.html');
+  await openAddDialog(page, 'record');
+  await page.locator('#add-url').fill('888111');
+  await page.locator('#add-lookup').click();
+  await expect(page.locator('#add-submit')).toBeEnabled();
+  await page.locator('#add-price').fill('-1');
+  await page.locator('#add-submit').click();
+  await expect(page.locator('#add-status')).toContainText('Invalid purchase price');
+  expect(saved).toBeUndefined();
+  expect(savedPrices).toBeUndefined();
+  await page.locator('#add-price').fill('12,34');
+  await page.locator('#add-submit').click();
+  await expect.poll(() => savedPrices && savedPrices['888111']).toBe('12.34');
+  await expect.poll(() => saved && saved.CSV).toContain('888111');
+  expect(saved.CSV).not.toContain('12.34');
+  await expect(page.locator('#cloud-status')).toContainText('Saved to cloud.');
+  await page.reload();
+  await page.locator('#out .tile').filter({ hasText: 'Barcode Test Album' }).click();
+  await page.locator('#dlg summary').filter({ hasText: 'Release details' }).click();
+  await expect(page.locator('#purchase-price')).toHaveValue('12.34');
+});
+
+test('a failed price save keeps the added release and allows retry without a duplicate', async ({ page }) => {
+  const payload = collectionPayload();
+  let failPrice = true, saved, savedPrices;
+  await seedOwner(page);
+  await mockCloud(page, {
+    owner: true, payload, priceSaveFailure: () => failPrice,
+    onSave: value => { saved = value; Object.assign(payload, value); },
+    onPriceSave: value => { savedPrices = value; }
+  });
+  await mockCdDiscogs(page);
+  await page.goto('/hosted.html');
+  await openAddDialog(page);
+  await page.locator('#add-url').fill('888111');
+  await page.locator('#add-lookup').click();
+  await expect(page.locator('#add-submit')).toBeEnabled();
+  await page.locator('#add-price').fill('12,34');
+  await page.locator('#add-submit').click();
+  await expect(page.locator('#add-status')).toContainText('release was added, but the price was not saved');
+  await expect(page.locator('#add-price')).toHaveValue('12,34');
+  await expect.poll(() => saved && saved.CSV).toContain('888111');
+  failPrice = false;
+  await page.locator('#add-submit').click();
+  await expect.poll(() => savedPrices && savedPrices['888111']).toBe('12.34');
+  await expect(page.locator('#dlg')).toBeVisible();
+  expect(saved.CSV.split('\n').filter(line => line.includes('888111'))).toHaveLength(1);
+});
+
+test('a release can still be added without a price when private storage is unavailable', async ({ page }) => {
+  const payload = collectionPayload();
+  let saved;
+  await seedOwner(page);
+  await mockCloud(page, { owner: true, payload, priceLoadFailure: true, onSave: value => { saved = value; } });
+  await mockCdDiscogs(page);
+  await page.goto('/hosted.html');
+  await openAddDialog(page);
+  await expect(page.locator('#add-price')).toBeDisabled();
+  await expect(page.locator('#add-price-hint')).toContainText('unavailable');
+  await page.locator('#add-url').fill('888111');
+  await page.locator('#add-lookup').click();
+  await expect(page.locator('#add-submit')).toBeEnabled();
+  await page.locator('#add-submit').click();
+  await expect.poll(() => saved && saved.CSV).toContain('888111');
+});
+
+test('adding waits for the private price save before allowing the dialog to close', async ({ page }) => {
+  let release, started;
+  const gate = new Promise(resolve => { release = resolve; });
+  const saving = new Promise(resolve => { started = resolve; });
+  await seedOwner(page);
+  await mockCloud(page, { owner: true, priceSaveGate: async () => { started(); await gate; } });
+  await mockCdDiscogs(page);
+  await page.goto('/hosted.html');
+  await openAddDialog(page);
+  await page.locator('#add-url').fill('888111');
+  await page.locator('#add-lookup').click();
+  await expect(page.locator('#add-submit')).toBeEnabled();
+  await page.locator('#add-price').fill('12,34');
+  try {
+    await page.locator('#add-submit').click();
+    await saving;
+    await expect(page.locator('#add-submit')).toBeDisabled();
+    await expect(page.locator('#add-close')).toBeDisabled();
+    await page.keyboard.press('Escape');
+    await expect(page.locator('#add-dlg')).toBeVisible();
+  } finally { release(); }
+  await expect(page.locator('#dlg')).toBeVisible();
 });
 
 test('mobile shelves and artists display three items per row', async ({ page }) => {

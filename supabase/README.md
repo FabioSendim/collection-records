@@ -75,8 +75,10 @@ Purchase prices are stored separately from the public collection in
 `collection_prices`. Only the configured owner can read them or save them via
 `save_collection_prices`; the save checks a version to detect changes from
 another device. Prices are euros, with up to two decimal places. Zero means
-zero, while an empty field means unknown. Edit a price under **Release details**
-in the record. Prices are associated with a Discogs
+zero, while an empty field means unknown. Enter a price when adding a release
+or edit it under **Release details** in the record. If the private price save
+fails while adding, the release remains in the collection and the form offers
+a retry. Prices are associated with a Discogs
 release ID, so multiple copies of the same release cannot have separate prices.
 Deleting a record does not delete its price.
 
@@ -94,10 +96,11 @@ For an existing deployment:
    invalid values. If you choose to proceed despite them, those values are
    removed from the public snapshot without being saved privately; correct and
    import them from your old CSV afterward.
-3. If there are no existing public prices, use **Import purchase prices** and
-   select a Discogs collection CSV. The importer previews matches by release
-   ID, skips duplicate IDs, invalid amounts and missing releases, and asks
-   before replacing any existing prices. It never imports other record fields.
+3. If there are no existing public prices, open **Export CSV → Private prices →
+   Import purchase prices** and select a Discogs collection CSV. The importer
+   previews matches by release ID, skips duplicate IDs, invalid amounts and
+   missing releases, and asks before replacing any existing prices. It never
+   imports other record fields.
    The app does not synchronize prices with Discogs.
 
 The public snapshot may have exposed old prices before the move; removing them
@@ -107,10 +110,11 @@ update alone does not remove existing values from the public snapshot.
 Owner CSV and HTML backups contain private prices and should not be shared.
 Backups created while signed out do not include private prices. After restoring
 a hosted CSV or HTML collection backup, restore its prices separately using
-**Import purchase prices** and selecting the same backup. Regular collection
-imports do not overwrite private prices. Offline HTML backups contain their
-prices locally and must also be kept private. If private storage is unavailable,
-owner backup export is blocked rather than silently omitting prices.
+**Export CSV → Private prices → Import purchase prices** and selecting the
+same backup. Regular collection imports do not overwrite private prices.
+Offline HTML backups contain their prices locally and must also be kept
+private. If private storage is unavailable, owner backup export is blocked
+rather than silently omitting prices.
 
 ## Saving and recovery
 

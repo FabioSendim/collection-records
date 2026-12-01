@@ -1124,8 +1124,6 @@ dl.facts .p:hover,.a-timeline .p:hover{text-decoration-color:currentColor}
       <button type="button" class="btn" id="photos-btn" title="Fetch missing artist photos (Wikipedia, then Discogs)">Fetch artist photos</button>
       <button type="button" class="btn ghost" id="export-btn" title="Export collection as CSV">Export CSV</button>
       <button type="button" class="btn ghost" id="import-csv-btn">Import CSV</button>
-      <button type="button" class="btn ghost" id="import-prices-btn" hidden="">Import purchase prices</button>
-      <input type="file" id="import-prices-file" accept=".csv,.html,text/csv,text/html" hidden="">
       <button type="button" class="btn ghost" id="move-public-prices-btn" hidden="">Move old public prices</button>
       <button type="button" class="btn ghost" id="backup-public-prices-btn" hidden="">Download old public CSV</button>
       <button type="button" class="btn ghost" id="recover-import-btn" hidden="">Download unreadable CSV</button>
@@ -1384,6 +1382,11 @@ dl.facts .p:hover,.a-timeline .p:hover{text-decoration-color:currentColor}
         <datalist id="folder-suggest"></datalist>
         <p class="hint">Existing folders: <span id="folder-list-inline"></span></p>
       </div>
+      <div class="fld">
+        <label for="add-price">Purchase price (€) (optional)</label>
+        <input id="add-price" type="text" inputmode="decimal" autocomplete="off" placeholder="Unknown" aria-describedby="add-price-hint">
+        <p class="hint" id="add-price-hint">Private to the owner; not sent to Discogs.</p>
+      </div>
       <div class="preview" id="add-preview" hidden=""></div>
       <p class="status err" id="add-status" aria-live="polite"></p>
       <label class="chk" id="add-keep-label" hidden=""><input type="checkbox" id="add-keep"> Keep adding CDs after saving</label>
@@ -1420,10 +1423,16 @@ dl.facts .p:hover,.a-timeline .p:hover{text-decoration-color:currentColor}
     <div class="form-hero">
       <button type="button" class="x" id="export-close" aria-label="Close">✕</button>
       <h2>Export as CSV</h2>
-      <p>The CSV follows the Discogs collection export columns and carries your edits and an <code>App Last Modified</code> column. Owner exports also contain private purchase prices: keep backups private. Use Import purchase prices to restore those prices separately. HTML backups also include fetched style metadata.</p>
+      <p>The CSV follows the Discogs collection export columns and carries your edits and an <code>App Last Modified</code> column. Owner exports also contain private purchase prices: keep backups private. Restore prices separately under Private prices below. HTML backups also include fetched style metadata.</p>
     </div>
     <div class="form-body">
       <p class="status" id="export-status" aria-live="polite"></p>
+      <details class="fold" id="price-backup-options" hidden="">
+        <summary>Private prices</summary>
+        <p>Import prices from a Discogs CSV or restore them from a CSV or HTML backup without changing other record details.</p>
+        <button type="button" class="btn" id="import-prices-btn">Import purchase prices</button>
+        <input type="file" id="import-prices-file" accept=".csv,.html,text/csv,text/html" hidden="">
+      </details>
       <div class="form-actions">
         <button type="button" class="btn ghost" id="export-close-2">Close</button>
         <button type="button" class="btn" id="export-filtered">Download filtered</button>
@@ -3035,7 +3044,7 @@ async function idbDelete(key){
         privatePrices.values = priceRows[0].prices;
         privatePrices.ready = true;
         recs.forEach(function(r){ if(r.id) r.buy = privatePrices.values[String(r.id)] || ''; });
-        $('import-prices-btn').hidden = false;
+        $('price-backup-options').hidden = false;
         $('move-public-prices-btn').hidden = !privatePrices.legacyDetected;
         $('backup-public-prices-btn').hidden = !privatePrices.legacyDetected;
         if(privatePrices.legacyDetected){
@@ -3047,7 +3056,7 @@ async function idbDelete(key){
     }
   } else if(!cloud.enabled){
     privatePrices.ready = true;
-    $('import-prices-btn').hidden = false;
+    $('price-backup-options').hidden = false;
   }
 
   async function savePrivatePrices(values){
@@ -6192,9 +6201,10 @@ async function idbDelete(key){
   });
 
   /* ---------- Add record ---------- */
-  var addDlg = $('add-dlg'), addForm = $('add-form'), addUrl = $('add-url'), addFolder = $('add-folder'),
+  var addDlg = $('add-dlg'), addForm = $('add-form'), addUrl = $('add-url'), addFolder = $('add-folder'), addPrice = $('add-price'),
       addStatus = $('add-status'), addSubmit = $('add-submit'), addLookup = $('add-lookup'), addPreview = $('add-preview');
   var lastPreview = null, lastPreviewDetails = null;
+  var addPriceSaving = false;
   var addMode = 'record', addEpoch = 0, barcodePages = {}, searchedBarcode = '';
   var addBarcode = $('add-barcode'), barcodeResults = $('add-barcode-results'), barcodeMore = $('add-barcode-more');
   var scanEpoch = 0, scanStream = null, scanTimer = null, scannerLibrary = null;
@@ -6212,6 +6222,15 @@ async function idbDelete(key){
     barcodeMore.disabled = busy;
     barcodeResults.querySelectorAll('button').forEach(function(b){ b.disabled = busy || b.dataset.duplicate === '1'; });
   }
+  function setAddPriceSaving(saving){
+    addPriceSaving = saving;
+    ['add-close','add-cancel','add-scan','add-scan-stop','add-url','add-folder','add-barcode','add-keep'].forEach(function(id){
+      $(id).disabled = saving;
+    });
+    addPrice.disabled = saving || (cloud.enabled && !privatePrices.ready);
+    addSubmit.disabled = saving || !lastPreview;
+    setAddBusy(saving);
+  }
   function invalidateAddPreview(){
     addEpoch++; lastPreview = null; lastPreviewDetails = null;
     addPreview.hidden = true; addPreview.textContent = '';
@@ -6226,8 +6245,10 @@ async function idbDelete(key){
     cameraStatus.textContent = '';
   }
   addDlg.addEventListener('close', resetAddDialog);
+  addDlg.addEventListener('cancel', function(e){ if(addPriceSaving) e.preventDefault(); });
   addForm.addEventListener('submit', function(e){ e.preventDefault(); });
   function openAddDialog(mode){
+    if(addPriceSaving){ notify('Wait for the purchase price save to finish.',null,true); return; }
     if(!cloudCanEdit()) return;
     resetAddDialog(); addMode = mode;
     var cd = mode === 'cd';
@@ -6239,6 +6260,9 @@ async function idbDelete(key){
     $('add-barcode-help').textContent = 'No match, or no barcode? You can still paste a Discogs ' + (cd ? 'CD' : 'vinyl') + ' release URL or ID below.';
     $('add-cd-help').hidden = !cd; $('add-record-help').hidden = cd;
     $('add-keep-label').hidden = !cd;
+    addPrice.disabled = cloud.enabled && !privatePrices.ready;
+    $('add-price-hint').textContent = addPrice.disabled ? 'Private price storage is unavailable. You can add the release without a price.' :
+      cloud.enabled ? 'Private to the owner; not sent to Discogs.' : 'Stored in this offline backup; not sent to Discogs.';
     addDlg.showModal();
     if(onFileProtocol) setAddStatus('Adding records needs the hosted site (Discogs is reached through a Netlify function).','err');
     requestAnimationFrame(function(){ addBarcode.focus(); });
@@ -6506,27 +6530,46 @@ async function idbDelete(key){
     } finally { if(epoch === addEpoch) setAddBusy(false); }
   }
   addLookup.addEventListener('click', function(){ previewRelease(parseDiscogsId(addUrl.value)); });
-  addSubmit.addEventListener('click', function(){
+  addSubmit.addEventListener('click', async function(){
     if(!cloudCanEdit()) return;
     if(!lastPreview){ setAddStatus('Use "Preview" first to fetch the release.','err'); return; }
-    var r = lastPreview;
-    if(byKey[r.key]){ setAddStatus('That release is already in the collection.','err'); return; }
-    r.mt = nowISO();
-    if(!saveUserRecords(recs.concat(r))){
-      setAddStatus('The release could not be saved on this device. Free some storage, then try Add to collection again.','err');
-      return;
+    var r = lastPreview, alreadyAdded = byKey[r.key] === r, amount;
+    if(byKey[r.key] && !alreadyAdded){ setAddStatus('That release is already in the collection.','err'); return; }
+    try { amount = normalizePrice(addPrice.value); }
+    catch(err){ setAddStatus('Invalid purchase price: ' + err.message,'err'); addPrice.focus(); return; }
+    if(!alreadyAdded){
+      r.mt = nowISO();
+      r.buy = cloud.enabled ? (privatePrices.values[String(r.id)] || '') : amount;
+      if(!saveUserRecords(recs.concat(r))){
+        setAddStatus('The release could not be saved on this device. Free some storage, then try Add to collection again.','err');
+        return;
+      }
+      r.i = recs.length; recs.push(r); byKey[r.key] = r;
+      if(lastPreviewDetails) cachePut('releaseDetails',r.id,lastPreviewDetails);
+      var removed = lsGet(LS_REMOVED, {}) || {};
+      if(removed[r.key]){
+        delete removed[r.key];
+        if(!lsSet(LS_REMOVED, removed)) notify('The release was saved, but its old removal marker could not be cleaned up. Keep an HTML backup.',null,true);
+      }
+      if(r.img) idbPut('cover:' + r.id, r.img).catch(function(){});
+      needIndex = true; refreshNow();
+      cloudChanged();
+      if(addMode === 'cd'){ setView('cd'); render(); }
     }
-    r.i = recs.length; recs.push(r); byKey[r.key] = r;
-    if(lastPreviewDetails) cachePut('releaseDetails',r.id,lastPreviewDetails);
-    var removed = lsGet(LS_REMOVED, {}) || {};
-    if(removed[r.key]){
-      delete removed[r.key];
-      if(!lsSet(LS_REMOVED, removed)) notify('The release was saved, but its old removal marker could not be cleaned up. Keep an HTML backup.',null,true);
+    if(cloud.enabled && amount && privatePrices.values[String(r.id)] !== amount){
+      var priceEpoch = addEpoch, values = Object.assign({},privatePrices.values);
+      values[String(r.id)] = amount;
+      setAddPriceSaving(true);
+      setAddStatus('Saving the private purchase price...',null,true);
+      try { await savePrivatePrices(values); }
+      catch(err){
+        if(priceEpoch === addEpoch && addDlg.open){
+          setAddStatus('The release was added, but the price was not saved: ' + err.message + ' Retry, or clear the field to finish without changing the price.','err');
+        }else notify('The release was added, but its purchase price was not saved: ' + err.message,null,true);
+        return;
+      } finally { setAddPriceSaving(false); }
+      if(priceEpoch !== addEpoch || !addDlg.open) return;
     }
-    if(r.img) idbPut('cover:' + r.id, r.img).catch(function(){});
-    needIndex = true; refreshNow();
-    cloudChanged();
-    if(addMode === 'cd'){ setView('cd'); render(); }
     if(addMode === 'cd' && $('add-keep').checked){
       resetAddDialog();
       $('add-keep').checked = true;
@@ -6600,6 +6643,7 @@ async function idbDelete(key){
     var edited = recs.filter(function(r){ return r.mt; }).length;
     exportStatus.textContent = collectionSummary(recs) + ' in the collection (' + edited + ' with changes) · ' + current.length + ' matching your current filters.';
     exportStatus.className = 'status';
+    $('price-backup-options').open = false;
     exportDlg.showModal();
   });
   $('export-filtered').addEventListener('click', function(){
@@ -6771,7 +6815,7 @@ async function idbDelete(key){
     });
     var msg = 'Import ' + collectionSummary(rows) + ' from "' + name + '"?\n\n';
     if(cloud.enabled && rows.some(function(row){ return !!trim(row.buy); })){
-      msg += '• Purchase prices are not imported here. Use Import purchase prices separately.\n';
+      msg += '• Purchase prices are not imported here. Use Export CSV → Private prices → Import purchase prices separately.\n';
     }
     if(added) msg += '• ' + added + ' not in this browser yet will be added\n';
     if(hasMt) msg += '• ' + newer + ' changed more recently in the file will update this browser\n';
@@ -6919,7 +6963,7 @@ async function idbDelete(key){
     try {
       var parsed = parseHTMLBackup(await file.text());
       if(!confirm('Restore ' + parsed.count + ' releases from "' + file.name + '"?\n\nThis replaces this browser\'s collection and local edits, including added records and CDs. The backup file and hosted page are not changed.' +
-        (cloud.enabled ? '\n\nPrivate prices in this HTML backup are not restored automatically. Select this HTML file separately using Import purchase prices to restore them.' : '') +
+        (cloud.enabled ? '\n\nPrivate prices in this HTML backup are not restored automatically. Select this file separately under Export CSV → Private prices → Import purchase prices.' : '') +
         '\n\nSave an HTML backup first if you want to keep your current collection.')) return;
       if(cloud.enabled){
         if(!confirm('This will also REPLACE the public cloud collection for every device. Continue?')) return;
