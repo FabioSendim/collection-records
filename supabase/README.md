@@ -69,6 +69,49 @@ Netlify URL during initial setup. Configure Supabase's Site URL when the hosted
 URL is known, particularly before using password-reset email flows. Public
 sign-ups can be disabled; creating another account does not grant owner access.
 
+## Private purchase prices
+
+Purchase prices are stored separately from the public collection in
+`collection_prices`. Only the configured owner can read them or save them via
+`save_collection_prices`; the save checks a version to detect changes from
+another device. Prices are euros, with up to two decimal places. Zero means
+zero, while an empty field means unknown. Edit a price under **Release details**
+in the record. Prices are associated with a Discogs
+release ID, so multiple copies of the same release cannot have separate prices.
+Deleting a record does not delete its price.
+
+For an existing deployment:
+
+1. Keep a backup and run the updated [setup.sql](./setup.sql) in the Supabase
+   SQL Editor, then deploy the updated app. Until deployment, old app versions
+   cannot save collection snapshots containing the purchase-price column.
+   Reload all open tabs after deployment.
+2. Sign in as owner. If **Move old public prices** appears in Collection tools,
+   first choose **Download old public CSV** and keep that file private. Then
+   choose **Move old public prices**. This saves valid prices privately and
+   removes the price column from the current public snapshot. Editing is blocked
+   until the move succeeds. The preview identifies ambiguous, unmatched and
+   invalid values. If you choose to proceed despite them, those values are
+   removed from the public snapshot without being saved privately; correct and
+   import them from your old CSV afterward.
+3. If there are no existing public prices, use **Import purchase prices** and
+   select a Discogs collection CSV. The importer previews matches by release
+   ID, skips duplicate IDs, invalid amounts and missing releases, and asks
+   before replacing any existing prices. It never imports other record fields.
+   The app does not synchronize prices with Discogs.
+
+The public snapshot may have exposed old prices before the move; removing them
+cannot revoke old downloads, deployments, Git history or other copies. The SQL
+update alone does not remove existing values from the public snapshot.
+
+Owner CSV and HTML backups contain private prices and should not be shared.
+Backups created while signed out do not include private prices. After restoring
+a hosted CSV or HTML collection backup, restore its prices separately using
+**Import purchase prices** and selecting the same backup. Regular collection
+imports do not overwrite private prices. Offline HTML backups contain their
+prices locally and must also be kept private. If private storage is unavailable,
+owner backup export is blocked rather than silently omitting prices.
+
 ## Saving and recovery
 
 - Owner changes save automatically after a short delay. Wait for **Saved to

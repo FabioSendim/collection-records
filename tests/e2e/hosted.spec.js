@@ -28,9 +28,10 @@ function collectionPayload() {
   };
 }
 
-async function mockCloud(page, { status = 200, published = true, payload = collectionPayload(), assetGate, onAssets, owner = false, onSave, allowAssetRehash = false } = {}) {
+async function mockCloud(page, { status = 200, published = true, payload = collectionPayload(), assetGate, onAssets, owner = false, onSave, allowAssetRehash = false, prices = {}, onPriceSave, priceLoadFailure = false } = {}) {
   const assets = new Map();
   let version = published ? 1 : 0;
+  let priceVersion = 0;
   await page.route(CLOUD_ORIGIN + '/**', async route => {
     const url = new URL(route.request().url());
     let body;
@@ -61,6 +62,18 @@ async function mockCloud(page, { status = 200, published = true, payload = colle
         if (assetGate && await assetGate(hashes, route) === false) return;
         body = hashes.map(hash => ({ hash, content: assets.get(hash) || IMAGE }));
       }
+    } else if (owner && url.pathname === '/rest/v1/collection_prices') {
+      if (priceLoadFailure) {
+        await route.fulfill({ status: 500, headers: { 'access-control-allow-origin': '*', 'content-type': 'application/json' }, body: JSON.stringify({ message: 'Price storage unavailable' }) });
+        return;
+      }
+      body = [{ version: priceVersion, prices }];
+    } else if (owner && url.pathname === '/rest/v1/rpc/save_collection_prices') {
+      const request = route.request().postDataJSON();
+      expect(request.expected_version).toBe(priceVersion);
+      prices = request.new_prices;
+      if (onPriceSave) onPriceSave(prices);
+      body = { version: ++priceVersion, prices };
     } else if (owner && url.pathname === '/auth/v1/user') {
       body = { id: 'e585fe35-5450-4588-b33a-0098fbf93415' };
     } else if (owner && url.pathname === '/rest/v1/rpc/save_collection') {
@@ -100,6 +113,172 @@ async function seedOwner(page) {
     }));
   });
 }
+
+test('purchase prices are private, editable and included in owner backups', async ({ page }) => {
+  let savedPrices, savedCollection;
+  await seedOwner(page);
+  await mockCloud(page, {
+    owner: true,
+    prices: { '999123': '12.34' },
+    onPriceSave: prices => { savedPrices = prices; },
+    onSave: payload => { savedCollection = payload; }
+  });
+  await page.goto('/hosted.html');
+  await page.locator('#out .tile').click();
+  await expect(page.locator('#purchase-price')).toBeHidden();
+  await page.locator('#dlg summary').filter({ hasText: 'Release details' }).click();
+  await expect(page.locator('#purchase-price')).toBeVisible();
+  const labels = await page.locator('#dlg .facts dt').allTextContents();
+  expect(labels.indexOf('Price (€)')).toBe(labels.indexOf('Plays') + 1);
+  await expect(page.locator('#purchase-price')).toHaveValue('12.34');
+  await page.locator('#purchase-price').fill('0');
+  await page.getByRole('button', { name: 'Save price' }).click();
+  await expect.poll(() => savedPrices && savedPrices['999123']).toBe('0.00');
+  await page.locator('#dlg textarea[data-edit="n"]').fill('Updated note');
+  await expect.poll(() => savedCollection && savedCollection.CSV).toContain('Updated note');
+  expect(savedCollection.CSV).not.toContain('Collection Buy Value');
+  expect(savedCollection.CSV).not.toContain('0.00');
+  await page.keyboard.press('Escape');
+  await page.locator('#collection-tools summary').click();
+  await page.locator('#export-btn').click();
+  const [download] = await Promise.all([page.waitForEvent('download'), page.locator('#export-all').click()]);
+  const backup = readFileSync(await download.path(), 'utf8');
+  expect(backup).toContain('Collection Buy Value');
+  expect(backup).toContain('0.00');
+});
+
+test('one-time price import previews matches and does not replace existing prices by default', async ({ page }) => {
+  let savedPrices;
+  const payload = {
+    CSV: 'Artist,Title,release_id,Format\nA,First,1,LP\nA,Second,2,LP\nA,Third,3,LP\n',
+    META: {}, EXTRA: {}, COVERS: {}, PORTRAITS: {}
+  };
+  await seedOwner(page);
+  await mockCloud(page, {
+    owner: true, payload, prices: { '1': '9.00' },
+    onPriceSave: prices => { savedPrices = prices; }
+  });
+  await page.goto('/hosted.html');
+  await expect(page.locator('#import-prices-btn')).toBeAttached();
+  const messages = [];
+  page.on('dialog', async dialog => {
+    messages.push(dialog.message());
+    if (messages.length === 1) await dialog.dismiss();
+    else await dialog.accept();
+  });
+  await page.locator('#import-prices-file').setInputFiles({
+    name: 'discogs.csv', mimeType: 'text/csv',
+    buffer: Buffer.from('Artist,Title,release_id,Collection Buy Value €\nA,First,1,"12,34"\nA,Second,2,0\nA,Third,3,-2\nA,Unknown,4,5\n')
+  });
+  await expect.poll(() => savedPrices).toEqual({ '1': '9.00', '2': '0.00' });
+  expect(messages[1]).toContain('1 unmatched');
+  expect(messages[1]).toContain('1 invalid');
+  expect(messages[1]).toContain('4 — A — Unknown');
+});
+
+test('inline purchase price fits in mobile release details', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 800 });
+  await seedOwner(page);
+  await mockCloud(page, { owner: true, prices: { '999123': '12.34' } });
+  await page.goto('/hosted.html');
+  await page.locator('#out .tile').click();
+  await page.locator('#dlg summary').filter({ hasText: 'Release details' }).click();
+  const overflow = await page.locator('#dlg .facts').evaluate(element => element.scrollWidth > element.clientWidth);
+  expect(overflow).toBe(false);
+  await expect(page.getByRole('textbox', { name: 'Purchase price (€)' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Save price' })).toBeVisible();
+});
+
+test('owner HTML backups can restore private prices separately', async ({ page }) => {
+  let savedPrices;
+  await page.addInitScript(() => { window.showSaveFilePicker = undefined; });
+  await seedOwner(page);
+  await mockCloud(page, { owner: true, prices: { '999123': '12.34' }, onPriceSave: prices => { savedPrices = prices; } });
+  await page.goto('/hosted.html');
+  await page.locator('#collection-tools summary').click();
+  const [backup] = await Promise.all([page.waitForEvent('download'), page.locator('#save-html-to-btn').click()]);
+  const html = readFileSync(await backup.path());
+  expect(html.toString('utf8')).toContain('12.34');
+  await page.locator('#out .tile').click();
+  await page.locator('#dlg summary').filter({ hasText: 'Release details' }).click();
+  await page.locator('#purchase-price').fill('5');
+  await page.getByRole('button', { name: 'Save price' }).click();
+  await expect.poll(() => savedPrices && savedPrices['999123']).toBe('5.00');
+  await page.keyboard.press('Escape');
+  page.on('dialog', dialog => dialog.accept());
+  await page.locator('#import-prices-file').setInputFiles({ name: 'backup.html', mimeType: 'text/html', buffer: html });
+  await expect.poll(() => savedPrices && savedPrices['999123']).toBe('12.34');
+});
+
+test('visitors do not see a price editor', async ({ page }) => {
+  await mockCloud(page);
+  await page.goto('/hosted.html');
+  await page.locator('#out .tile').click();
+  await expect(page.locator('#purchase-price')).toHaveCount(0);
+});
+
+test('owner backup is blocked when private prices cannot be loaded', async ({ page }) => {
+  await seedOwner(page);
+  await mockCloud(page, { owner: true, priceLoadFailure: true });
+  await page.goto('/hosted.html');
+  await page.locator('#out .tile').click();
+  await expect(page.locator('#purchase-price')).toBeDisabled();
+  await page.keyboard.press('Escape');
+  await page.locator('#collection-tools summary').click();
+  await page.locator('#export-btn').click();
+  await page.locator('#export-all').click();
+  await expect(page.locator('#notice')).toContainText('complete backup is unavailable');
+});
+
+test('old public prices are backed up and moved before collection edits', async ({ page }) => {
+  let savedPrices, savedCollection;
+  const payload = {
+    CSV: 'Artist,Title,release_id,Format,Collection Buy Value €\nA,Legacy,1,LP,"12,34"\n',
+    META: {}, EXTRA: {}, COVERS: {}, PORTRAITS: {}
+  };
+  await seedOwner(page);
+  await mockCloud(page, {
+    owner: true, payload,
+    onPriceSave: prices => { savedPrices = prices; },
+    onSave: collection => { savedCollection = collection; }
+  });
+  await page.goto('/hosted.html');
+  await page.locator('#collection-tools summary').click();
+  await expect(page.locator('#move-public-prices-btn')).toBeVisible();
+  const [backup] = await Promise.all([
+    page.waitForEvent('download'), page.locator('#backup-public-prices-btn').click()
+  ]);
+  expect(readFileSync(await backup.path(), 'utf8')).toContain('12,34');
+  await page.locator('#collection-tools summary').click();
+  page.once('dialog', dialog => dialog.accept());
+  await page.locator('#move-public-prices-btn').click();
+  await expect.poll(() => savedPrices).toEqual({ '1': '12.34' });
+  await expect.poll(() => savedCollection && savedCollection.CSV).toBeTruthy();
+  expect(savedCollection.CSV).not.toContain('Collection Buy Value');
+  expect(savedCollection.CSV).not.toContain('12,34');
+  await expect(page.locator('#move-public-prices-btn')).toBeHidden();
+  await page.locator('#out .tile').click();
+  await expect(page.locator('#purchase-price')).toHaveValue('12.34');
+});
+
+test('ambiguous old public prices are not removed during migration', async ({ page }) => {
+  let saved = false;
+  const payload = {
+    CSV: 'Artist,Title,release_id,Format,Collection Buy Value €\nA,First,1,LP,5\nA,Duplicate,1,LP,8\n',
+    META: {}, EXTRA: {}, COVERS: {}, PORTRAITS: {}
+  };
+  await seedOwner(page);
+  await mockCloud(page, { owner: true, payload, onPriceSave: () => { saved = true; }, onSave: () => { saved = true; } });
+  await page.goto('/hosted.html');
+  await page.locator('#collection-tools summary').click();
+  let warning;
+  page.once('dialog', async dialog => { warning = dialog.message(); await dialog.dismiss(); });
+  await page.locator('#move-public-prices-btn').click();
+  expect(warning).toContain('duplicate');
+  expect(warning).toContain('will NOT be saved');
+  expect(saved).toBe(false);
+  await expect(page.locator('#move-public-prices-btn')).not.toHaveAttribute('hidden', '');
+});
 
 async function openAddDialog(page, mode = 'cd') {
   const button = page.locator(mode === 'cd' ? '#out [data-add-cd]' : '#out [data-add-record]');

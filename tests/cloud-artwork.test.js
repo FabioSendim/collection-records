@@ -22,6 +22,7 @@ function app(request, store = new Map()) {
       }
     },
     cloudRequest: request,
+    withoutPublicPrices: csv => csv,
     openIDB: async () => ({}),
     htmlBackupStore: async (action, value, key) => {
       if (action === 'get') return store.get(key);

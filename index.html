@@ -710,6 +710,9 @@ dl.facts .p:hover,.a-timeline .p:hover{text-decoration-color:currentColor}
 .jazz-editor .hint{font-size:13px;color:var(--ink-2);margin:0}
 .jazz-editor a{color:var(--accent)}
 .recording-editor{display:grid;gap:12px}
+.price-editor{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.price-editor input{width:7em;max-width:100%;min-width:0;height:34px;padding:0 8px;background:var(--surface-2);border:1px solid var(--line);border-radius:var(--radius-s);color:var(--ink)}
+.price-editor input:focus{outline:none;border-color:var(--accent)}
 .recording-editor .year-inputs{display:grid;grid-template-columns:1fr 1fr;gap:12px}
 .recording-editor .hint{font-size:12px;color:var(--ink-2);margin:0}
 .recording-editor a{color:var(--accent)}
@@ -757,7 +760,8 @@ dl.facts .p:hover,.a-timeline .p:hover{text-decoration-color:currentColor}
   .listening-label{grid-column:auto;margin:0;font-size:10px;align-self:center}
   .listening-row .btn{min-width:0;padding:8px;justify-content:center;text-align:center;white-space:normal}
   .search{flex-basis:100%}
-  .search input,.fld input,.fld select,.fld textarea{font-size:16px}
+  .search input,.fld input,.fld select,.fld textarea,.price-editor input{font-size:16px}
+  .price-editor input{min-height:44px}
   .search input,.seg button,.chip,.themebtn,.btn,.lessbtn,.filter-controls select,.filter-controls .dir{min-height:44px;height:auto}
   .search input{height:44px}
   .seg button{padding:0 12px}
@@ -1120,6 +1124,10 @@ dl.facts .p:hover,.a-timeline .p:hover{text-decoration-color:currentColor}
       <button type="button" class="btn" id="photos-btn" title="Fetch missing artist photos (Wikipedia, then Discogs)">Fetch artist photos</button>
       <button type="button" class="btn ghost" id="export-btn" title="Export collection as CSV">Export CSV</button>
       <button type="button" class="btn ghost" id="import-csv-btn">Import CSV</button>
+      <button type="button" class="btn ghost" id="import-prices-btn" hidden="">Import purchase prices</button>
+      <input type="file" id="import-prices-file" accept=".csv,.html,text/csv,text/html" hidden="">
+      <button type="button" class="btn ghost" id="move-public-prices-btn" hidden="">Move old public prices</button>
+      <button type="button" class="btn ghost" id="backup-public-prices-btn" hidden="">Download old public CSV</button>
       <button type="button" class="btn ghost" id="recover-import-btn" hidden="">Download unreadable CSV</button>
       <input type="file" id="import-file" accept=".csv,text/csv" hidden="">
       <button type="button" class="btn ghost" id="import-html-btn">Import HTML backup</button>
@@ -1412,7 +1420,7 @@ dl.facts .p:hover,.a-timeline .p:hover{text-decoration-color:currentColor}
     <div class="form-hero">
       <button type="button" class="x" id="export-close" aria-label="Close">✕</button>
       <h2>Export as CSV</h2>
-      <p>The CSV follows the Discogs collection export columns and carries everything you edit here — folders, scores, notes, play counts, recording dates, jazz style overrides and added records — and an <code>App Last Modified</code> column. Import it in another browser to pick up exactly where you left off: newer changes win, older ones never overwrite. HTML backups also include fetched style metadata.</p>
+      <p>The CSV follows the Discogs collection export columns and carries your edits and an <code>App Last Modified</code> column. Owner exports also contain private purchase prices: keep backups private. Use Import purchase prices to restore those prices separately. HTML backups also include fetched style metadata.</p>
     </div>
     <div class="form-body">
       <p class="status" id="export-status" aria-live="polite"></p>
@@ -1918,6 +1926,7 @@ async function idbDelete(key){
     knownAssets:new Set(), hashes:new Map(), persistence:Promise.resolve(),
     artwork:{assets:new Map(),pending:new Map(),failures:new Map(),queue:[],active:0,timer:null,observer:null,total:0,cacheError:false,exporting:false}
   };
+  var privatePrices = {ready:false, version:0, values:{}, busy:false, moving:false, legacy:{}, legacyDetected:false};
   await cloudStart();
   var fadeOnFirstRender = cloud.enabled;
   var BAKED_AT = DATA.META.bakedAt || '';
@@ -1951,6 +1960,10 @@ async function idbDelete(key){
   }
   function cloudCanEdit(){
     if(!cloud.enabled) return true;
+    if(privatePrices.legacyDetected && !privatePrices.moving){
+      notify('Move the old public purchase prices before editing the collection, so they are not lost.',null,true);
+      return false;
+    }
     if(cloud.ready && cloud.session && !cloud.conflict && !cloud.replacing) return true;
     notify(cloud.conflict ? 'Cloud conflict: export your local changes, then load the latest cloud collection.' :
       'Sign in as the owner before editing. Cloud storage must be available.',null,true);
@@ -2203,7 +2216,7 @@ async function idbDelete(key){
     recs.forEach(function(r){ if(r.img && r.id) covers[r.id] = r.img; });
     Object.keys(artistIndex).forEach(function(key){ if(artistIndex[key].portrait) portraits[key] = artistIndex[key].portrait; });
     return {
-      CSV:recordsToCSV(recs), META:{bakedAt:nowISO()}, EXTRA:mergedExtra(), COVERS:covers, PORTRAITS:portraits,
+      CSV:withoutPublicPrices(recordsToCSV(recs)), META:{bakedAt:nowISO()}, EXTRA:mergedExtra(), COVERS:covers, PORTRAITS:portraits,
       USER_KEYS:recs.filter(function(r){ return r.__userAdded; }).map(function(r){ return r.key; })
     };
   }
@@ -2236,6 +2249,7 @@ async function idbDelete(key){
   }
   async function cloudEncode(data){
     var payload = Object.assign({},data), uploads = new Map();
+    payload.CSV = withoutPublicPrices(payload.CSV);
     for(var kind of ['COVERS','PORTRAITS']){
       payload[kind] = {};
       for(var id of Object.keys(data[kind])){
@@ -2577,6 +2591,26 @@ async function idbDelete(key){
       })
     };
   }
+  function withoutPublicPrices(text){
+    var rows = parseCSV(text);
+    if(!rows.length) return '';
+    var head = rows[0].map(trim);
+    if(!head.some(function(h){ return /^artist$/i.test(h); }) ||
+       !head.some(function(h){ return /^title$/i.test(h); })){
+      throw new Error('Cannot remove private prices from a CSV without an Artist and Title header.');
+    }
+    var keep = head.map(function(h){ return !/^collection buy value/i.test(h); });
+    return rows.map(function(row){
+      return row.filter(function(_,i){ return keep[i] !== false; }).map(csvEscape).join(',');
+    }).join('\r\n') + '\r\n';
+  }
+  function normalizePrice(value){
+    var s = trim(value);
+    if(!s) return '';
+    var m = /^(\d{1,8})(?:[,.](\d{1,2}))?$/.exec(s);
+    if(!m) throw new Error('Use a non-negative euro amount with at most two decimal places.');
+    return String(Number(m[1])) + '.' + (m[2] || '').padEnd(2,'0');
+  }
   function toISO(s){
     s = trim(s);
     if(/^\d{4}-\d{2}-\d{2}/.test(s)) return s.slice(0,19).replace('T',' ');
@@ -2873,7 +2907,7 @@ async function idbDelete(key){
   var USER_FIELDS = ['id','key','a','araw','af','t','l','lraw','mainLabel','c','f','fg','y','d','r','cond','buy','clean','s','sl','p','m','n','x','cdComments','g','mt','xc','comp','pers','trk','hist','hasKB','styles','recording','jazzStyles'];
   function saveUserRecords(records){
     var slim = (records || recs).filter(function(r){ return r.__userAdded; }).map(function(r){
-      var o = {}; USER_FIELDS.forEach(function(k){ if(r[k] !== undefined) o[k] = r[k]; }); o.img = r.img || ''; return o;
+      var o = {}; USER_FIELDS.forEach(function(k){ if((k !== 'buy' || !cloud.enabled) && r[k] !== undefined) o[k] = r[k]; }); o.img = r.img || ''; return o;
     });
     if(lsSet(LS_USER, slim)) return true;
     slim.forEach(function(s){ s.img = ''; });   // covers also live in IndexedDB
@@ -2883,7 +2917,7 @@ async function idbDelete(key){
   }
 
   /* ---------- edits made in this browser ---------- */
-  var EDIT_FIELDS = ['g','sl','n','x','cdComments','p','recording','jazzStyles','mainLabel'];
+  var EDIT_FIELDS = ['g','sl','n','x','cdComments','p','recording','jazzStyles','mainLabel','buy'];
   var edits = cloud.enabled && (cloud.published || cloud.hostedShell) ? {} : lsGet(LS_EDITS, {}) || {};
   function editKey(r){ return r.id ? String(r.id) : r.key; }
   function saveEdits(){ return lsSet(LS_EDITS, edits); }
@@ -2966,6 +3000,81 @@ async function idbDelete(key){
   }
 
   loadCollection();
+  if(cloud.enabled && cloud.ready){
+    if(cloud.session){
+      var legacyRows = parseCSV(DATA.CSV), legacyColumns = [];
+      if(legacyRows.length) legacyRows[0].forEach(function(header,i){
+        if(/^collection buy value/i.test(trim(header))) legacyColumns.push(i);
+      });
+      privatePrices.legacyDetected = legacyRows.slice(1).some(function(row){
+        return legacyColumns.some(function(i){ return !!trim(row[i]); });
+      });
+      $('backup-public-prices-btn').hidden = !privatePrices.legacyDetected;
+    }
+    recs.forEach(function(r){
+      if(cloud.session && r.id && trim(r.buy)) privatePrices.legacy[String(r.id)] = r.buy;
+      r.buy = '';
+      Object.keys(r.xc || {}).forEach(function(header){
+        if(/^collection buy value/i.test(header)) delete r.xc[header];
+      });
+    });
+    if(cloud.session){
+      try {
+        var priceRows = await cloudRequest('/rest/v1/collection_prices?id=eq.true&select=version,prices',{},true);
+        if(!Array.isArray(priceRows) || priceRows.length !== 1 || !Number.isInteger(priceRows[0].version) ||
+           !priceRows[0].prices || typeof priceRows[0].prices !== 'object' || Array.isArray(priceRows[0].prices)){
+          throw new Error('Private price storage is not configured. Run the updated Supabase setup SQL.');
+        }
+        Object.keys(priceRows[0].prices).forEach(function(id){
+          var value = priceRows[0].prices[id];
+          if(!/^[1-9]\d{0,9}$/.test(id) || typeof value !== 'string' || normalizePrice(value) !== value){
+            throw new Error('Private price storage contains an invalid release ID or amount.');
+          }
+        });
+        privatePrices.version = priceRows[0].version;
+        privatePrices.values = priceRows[0].prices;
+        privatePrices.ready = true;
+        recs.forEach(function(r){ if(r.id) r.buy = privatePrices.values[String(r.id)] || ''; });
+        $('import-prices-btn').hidden = false;
+        $('move-public-prices-btn').hidden = !privatePrices.legacyDetected;
+        $('backup-public-prices-btn').hidden = !privatePrices.legacyDetected;
+        if(privatePrices.legacyDetected){
+          notify('Old purchase prices are still in the public collection. Use Collection tools → Move old public prices before editing.',null,true);
+        }
+      } catch(err){
+        notify('Could not load private purchase prices: ' + err.message + ' Price editing and complete backups are unavailable.',null,true);
+      }
+    }
+  } else if(!cloud.enabled){
+    privatePrices.ready = true;
+    $('import-prices-btn').hidden = false;
+  }
+
+  async function savePrivatePrices(values){
+    if(!privatePrices.ready) throw new Error('Private purchase prices are not loaded.');
+    if(privatePrices.busy) throw new Error('Wait for the current price save to finish.');
+    privatePrices.busy = true;
+    try {
+      var saved;
+      try {
+        saved = await cloudRequest('/rest/v1/rpc/save_collection_prices',{
+          method:'POST',body:JSON.stringify({expected_version:privatePrices.version,new_prices:values})
+        },true);
+      } catch(err){
+        var current;
+        try { current = await cloudRequest('/rest/v1/collection_prices?id=eq.true&select=version,prices',{},true); }
+        catch(checkError){ throw new Error('Could not confirm whether the price was saved. Reload before retrying. ' + checkError.message); }
+        if(Array.isArray(current) && current.length === 1 && current[0].version === privatePrices.version + 1 &&
+           stableCloudJSON(current[0].prices) === stableCloudJSON(values)) saved = current[0];
+        else throw new Error('Price save failed or another device changed prices. Reload before retrying. ' + err.message);
+      }
+      if(Array.isArray(saved)) saved = saved[0];
+      if(!saved || saved.version !== privatePrices.version + 1) throw new Error('Price save returned an invalid version.');
+      privatePrices.version = saved.version;
+      privatePrices.values = values;
+      recs.forEach(function(r){ if(r.id) r.buy = values[String(r.id)] || ''; });
+    } finally { privatePrices.busy = false; }
+  }
 
 
   /* ---------- credits → artists ----------
@@ -4414,8 +4523,21 @@ async function idbDelete(key){
     if(!cd){
       fact(dl,'Rating', r.r?r.r+' of 5':'');
       var pd = fact(dl,'Plays', r.p!=null?String(r.p):'0'); if(pd) pd.dataset.plays = '1';
-      fact(dl,'Mono', r.m==='Yes'?'Yes':'');
     }
+    if(!cloud.enabled || cloud.session){
+      var priceForm = el('form','price-editor');
+      priceForm.dataset.priceForm = '1';
+      priceForm.title = cloud.enabled ? 'Private to the owner. Owner backups include prices.' : 'Stored in this offline backup. Keep backups private.';
+      var priceInput = el('input'); priceInput.id = 'purchase-price'; priceInput.type = 'text';
+      priceInput.setAttribute('aria-label','Purchase price (€)');
+      priceInput.inputMode = 'decimal'; priceInput.value = r.buy || ''; priceInput.placeholder = 'Unknown';
+      priceInput.disabled = !privatePrices.ready || (cloud.enabled && (!r.id || !cloud.ready || cloud.conflict || privatePrices.legacyDetected));
+      if(cloud.enabled && !r.id) priceForm.title = 'A Discogs release ID is required to save a price.';
+      var priceSave = el('button','btn','Save'); priceSave.type = 'submit'; priceSave.setAttribute('aria-label','Save price'); priceSave.disabled = priceInput.disabled;
+      priceForm.append(priceInput,priceSave);
+      fact(dl,'Price (€)',priceForm);
+    }
+    if(!cd) fact(dl,'Mono', r.m==='Yes'?'Yes':'');
     if(r.mt) fact(dl,'Last edited', fmtDate(r.mt.slice(0,10)));
     var technical = el('details','fold');
     technical.append(el('summary','','Release details'), dl);
@@ -6460,6 +6582,17 @@ async function idbDelete(key){
     var d = new Date();
     return d.getFullYear()+'-'+('0'+(d.getMonth()+1)).slice(-2)+'-'+('0'+d.getDate()).slice(-2);
   }
+  function priceBackupAvailable(){
+    if(cloud.enabled && cloud.session && !privatePrices.ready){
+      notify('Private prices could not be loaded. A complete backup is unavailable; reload and retry.',null,true);
+      return false;
+    }
+    if(cloud.enabled && cloud.session && privatePrices.legacyDetected){
+      notify('Download the old public CSV and move its prices before exporting a complete backup.',null,true);
+      return false;
+    }
+    return true;
+  }
   var exportDlg = $('export-dlg'), exportStatus = $('export-status');
   wireDialogClose(exportDlg, ['export-close','export-close-2']);
   $('export-btn').addEventListener('click', function(){
@@ -6471,6 +6604,7 @@ async function idbDelete(key){
   });
   $('export-filtered').addEventListener('click', function(){
     flushNotes();
+    if(!priceBackupAvailable()) return;
     var list = current;
     download((state.view === 'cd' ? 'cds' : 'records')+'-filtered-'+todayStamp()+'.csv', '\uFEFF' + recordsToCSV(list), 'text/csv');
     exportStatus.textContent = 'Downloaded ' + collectionSummary(list) + '. Use "Download all" for a full backup.';
@@ -6478,6 +6612,7 @@ async function idbDelete(key){
   });
   $('export-all').addEventListener('click', function(){
     flushNotes();
+    if(!priceBackupAvailable()) return;
     download('records-all-'+todayStamp()+'.csv', '\uFEFF' + recordsToCSV(recs), 'text/csv');
     exportStatus.textContent = 'Downloaded all ' + collectionSummary(recs) + '.';
     exportStatus.className = 'status ok';
@@ -6487,6 +6622,110 @@ async function idbDelete(key){
      The import is merged, not swapped in: per record, the copy changed most recently wins (App Last Modified vs
      the time of your edits here). For files without that column (e.g. a Discogs export) you choose. */
   var importFile = $('import-file');
+  var importPricesFile = $('import-prices-file');
+  $('import-prices-btn').addEventListener('click',function(){
+    if(!cloudCanEdit() || !privatePrices.ready) return;
+    importPricesFile.value = ''; importPricesFile.click();
+  });
+  function previewPrices(text, overwrite){
+    var raw = parseCSV(text), header = raw.length ? raw[0].map(trim) : [];
+    if(header.filter(function(h){ return /^collection buy value/i.test(h); }).length !== 1 ||
+       !header.some(function(h){ return /^release[_ ]?id$/i.test(h); })){
+      throw new Error('The CSV must contain release_id and exactly one Collection Buy Value column.');
+    }
+    var rows = parseTable(text).rows, counts = {}, invalid = 0, unmatched = 0, duplicate = 0, existing = 0, candidates = {};
+    var issues = {unmatched:[],duplicate:[],invalid:[],existing:[]};
+    function issue(kind,row){
+      if(issues[kind].length < 10) issues[kind].push((trim(row.id) || 'missing ID') + ' — ' + trim(row.a).slice(0,60) + ' — ' + trim(row.t).slice(0,80));
+    }
+    rows.forEach(function(row){
+      var id = trim(row.id);
+      if(id) counts[id] = (counts[id] || 0) + 1;
+    });
+    rows.forEach(function(row){
+      if(!trim(row.buy)) return;
+      var id = trim(row.id);
+      if(counts[id] > 1){ duplicate++; issue('duplicate',row); return; }
+      if(!/^[1-9]\d{0,9}$/.test(id) || !byKey['id:' + id]){ unmatched++; issue('unmatched',row); return; }
+      var value;
+      try { value = normalizePrice(row.buy); }
+      catch(err){ invalid++; issue('invalid',row); return; }
+      if((cloud.enabled ? privatePrices.values[id] : byKey['id:' + id].buy)){
+        existing++;
+        issue('existing',row);
+        if(!overwrite) return;
+      }
+      candidates[id] = value;
+    });
+    return {candidates:candidates,invalid:invalid,unmatched:unmatched,duplicate:duplicate,existing:existing,issues:issues};
+  }
+  function pricePreviewMessage(preview){
+    var message = Object.keys(preview.candidates).length + ' prices ready to import.\n' +
+      preview.existing + ' already have a price.\n' +
+      preview.unmatched + ' unmatched, ' + preview.duplicate + ' duplicate rows, and ' +
+      preview.invalid + ' invalid amounts will be skipped.';
+    ['unmatched','duplicate','invalid','existing'].forEach(function(kind){
+      if(preview.issues[kind].length){
+        message += '\n\n' + kind + ' (first 10):\n' + preview.issues[kind].join('\n');
+      }
+    });
+    return message;
+  }
+  async function applyPricePreview(preview){
+    var ids = Object.keys(preview.candidates);
+    if(!ids.length) return;
+    if(cloud.enabled){
+      var values = Object.assign({},privatePrices.values,preview.candidates);
+      await savePrivatePrices(values);
+    }else{
+      for(var i=0;i<ids.length;i++){
+        if(!recordEdit(byKey['id:' + ids[i]],{buy:preview.candidates[ids[i]]})){
+          throw new Error('Only ' + i + ' prices were saved. Check device storage and retry.');
+        }
+      }
+    }
+  }
+  importPricesFile.addEventListener('change',async function(){
+    var file = importPricesFile.files && importPricesFile.files[0]; if(!file || !cloudCanEdit()) return;
+    try {
+      var text = await file.text();
+      if(/\.html?$/i.test(file.name)) text = parseHTMLBackup(text).data.CSV;
+      var preview = previewPrices(text);
+      var overwrite = preview.existing && confirm(preview.existing + ' matching records already have a price.\n\nOK = replace those prices from this file.\nCancel = keep existing prices.');
+      if(overwrite) preview = previewPrices(text,true);
+      if(!confirm('Import purchase prices from "' + file.name + '"?\n\n' + pricePreviewMessage(preview) +
+        '\n\n' + (overwrite ? 'Existing prices will be replaced.' : 'Existing prices will be kept.') +
+        ' All other record details remain unchanged.')) return;
+      await applyPricePreview(preview);
+      notify('Purchase price import complete: ' + Object.keys(preview.candidates).length + ' prices saved. Review skipped records in the preview.');
+    } catch(err){ notify('Could not import purchase prices: ' + err.message,null,true); }
+  });
+  $('backup-public-prices-btn').addEventListener('click',function(){
+    download('old-public-collection-'+todayStamp()+'.csv','\uFEFF'+DATA.CSV,'text/csv');
+    notify('Downloaded the old public CSV. Keep it private: it contains purchase prices.');
+  });
+  $('move-public-prices-btn').addEventListener('click',async function(){
+    if(!privatePrices.ready || !cloud.session || !cloud.ready || cloud.conflict || cloud.replacing) return;
+    try {
+      if(cloud.saving) throw new Error('Wait for the collection save to finish.');
+      var preview = previewPrices(DATA.CSV);
+      if(!confirm('Move old public purchase prices to private storage?\n\n' + pricePreviewMessage(preview) +
+        '\n\nExisting private prices will be kept. The public collection will be saved without its purchase-price column.' +
+        (preview.invalid || preview.unmatched || preview.duplicate ?
+          '\n\nWARNING: skipped values will NOT be saved privately. Download the old public CSV first; correct and import those values separately after moving.' : '') +
+        '\n\nDownload the old public CSV first.')) return;
+      privatePrices.moving = true;
+      await applyPricePreview(preview);
+      cloud.dirty = true;
+      await cloudSave();
+      privatePrices.legacy = {};
+      privatePrices.legacyDetected = false;
+      $('move-public-prices-btn').hidden = true;
+      $('backup-public-prices-btn').hidden = true;
+      notify('Prices saved privately and removed from the current public collection. Older backups and deployments may still contain them.');
+    } catch(err){ notify('Could not complete the move: ' + err.message + ' Old public prices may still be visible.',null,true); }
+    finally { privatePrices.moving = false; }
+  });
   $('recover-import-btn').addEventListener('click', function(){
     var text = lsRaw(LS_IMPORT);
     if(!text){ notify('The saved CSV import is no longer available.',null,true); return; }
@@ -6531,6 +6770,9 @@ async function idbDelete(key){
       }
     });
     var msg = 'Import ' + collectionSummary(rows) + ' from "' + name + '"?\n\n';
+    if(cloud.enabled && rows.some(function(row){ return !!trim(row.buy); })){
+      msg += '• Purchase prices are not imported here. Use Import purchase prices separately.\n';
+    }
     if(added) msg += '• ' + added + ' not in this browser yet will be added\n';
     if(hasMt) msg += '• ' + newer + ' changed more recently in the file will update this browser\n';
     else msg += '• This file has no "App Last Modified" column, so it is treated as newer than the built-in data\n';
@@ -6676,7 +6918,9 @@ async function idbDelete(key){
     var file = importHTMLFile.files && importHTMLFile.files[0]; if(!file) return;
     try {
       var parsed = parseHTMLBackup(await file.text());
-      if(!confirm('Restore ' + parsed.count + ' releases from "' + file.name + '"?\n\nThis replaces this browser\'s collection and local edits, including added records and CDs. The backup file and hosted page are not changed.\n\nSave an HTML backup first if you want to keep your current collection.')) return;
+      if(!confirm('Restore ' + parsed.count + ' releases from "' + file.name + '"?\n\nThis replaces this browser\'s collection and local edits, including added records and CDs. The backup file and hosted page are not changed.' +
+        (cloud.enabled ? '\n\nPrivate prices in this HTML backup are not restored automatically. Select this HTML file separately using Import purchase prices to restore them.' : '') +
+        '\n\nSave an HTML backup first if you want to keep your current collection.')) return;
       if(cloud.enabled){
         if(!confirm('This will also REPLACE the public cloud collection for every device. Continue?')) return;
         if(cloud.saving) throw new Error('Wait for the current cloud save before importing.');
@@ -6707,6 +6951,7 @@ async function idbDelete(key){
       notify('Cannot export a backup before the cloud collection has loaded. Load the latest cloud collection and retry.',null,true);
       return;
     }
+    if(!priceBackupAvailable()) return;
     try {
       var filename = 'Records Collection ' + todayStamp() + '.html', fileHandle = null;
       if(typeof window.showSaveFilePicker === 'function'){
@@ -6725,6 +6970,7 @@ async function idbDelete(key){
       }
       flushNotes();
       var snapshot = cloudSnapshot(), stamp = snapshot.META.bakedAt;
+      snapshot.CSV = recordsToCSV(recs);
       $('save-html-to-btn').disabled = true;
       cloud.artwork.exporting = true; cloudArtworkStatus();
       var images = await cloudResolveImages(snapshot), covers = images.COVERS, portraits = images.PORTRAITS;
@@ -6852,7 +7098,7 @@ async function idbDelete(key){
   });
   $('cloud-reload-btn').addEventListener('click',async function(){
     flushNotes();
-    if(cloud.saving){ notify('Wait for the cloud save to finish before reloading.',null,true); return; }
+    if(cloud.saving || privatePrices.busy){ notify('Wait for the cloud save to finish before reloading.',null,true); return; }
     if(cloud.dirty && !confirm('Discard unsaved local changes and load the latest cloud collection? Export an HTML backup first to keep them.')) return;
     try {
       await htmlBackupStore('delete',null,cloud.pendingKey);
@@ -6864,7 +7110,7 @@ async function idbDelete(key){
   });
   $('cloud-logout-btn').addEventListener('click',async function(){
     flushNotes();
-    if(cloud.dirty || cloud.saving){ notify('Save your pending cloud changes or load the latest collection before signing out.',null,true); return; }
+    if(cloud.dirty || cloud.saving || privatePrices.busy){ notify('Save your pending cloud changes or load the latest collection before signing out.',null,true); return; }
     try {
       await cloudRequest('/auth/v1/logout',{method:'POST'},true);
       cloudClearSession();
@@ -6885,7 +7131,7 @@ async function idbDelete(key){
   });
   window.addEventListener('beforeunload',function(event){
     flushNotes();
-    if(cloud.enabled && (cloud.dirty || cloud.saving)){
+    if(cloud.enabled && (cloud.dirty || cloud.saving || privatePrices.busy)){
       event.preventDefault(); event.returnValue = '';
     }
   });
@@ -7260,7 +7506,27 @@ async function idbDelete(key){
       else e.target.value = r.sl || '';
     }
   });
-  dlg.addEventListener('submit', function(e){
+  dlg.addEventListener('submit', async function(e){
+    if(e.target.dataset.priceForm){
+      e.preventDefault();
+      var pricedRecord = detailRecord(), input = e.target.querySelector('#purchase-price');
+      var button = e.target.querySelector('button');
+      if(!pricedRecord || !cloudCanEdit()) return;
+      button.disabled = true;
+      try {
+        var amount = normalizePrice(input.value);
+        if(cloud.enabled){
+          var nextPrices = Object.assign({},privatePrices.values);
+          if(amount) nextPrices[String(pricedRecord.id)] = amount;
+          else delete nextPrices[String(pricedRecord.id)];
+          await savePrivatePrices(nextPrices);
+        }else if(!recordEdit(pricedRecord,{buy:amount})) return;
+        input.value = amount;
+        notify('Purchase price saved.');
+      } catch(err){ notify('Could not save purchase price: ' + err.message,null,true); }
+      finally { button.disabled = false; }
+      return;
+    }
     if(e.target.dataset.mainLabelForm){
       e.preventDefault(); var mainLabelRecord = detailRecord(); if(mainLabelRecord) saveMainLabel(mainLabelRecord,false); return;
     }

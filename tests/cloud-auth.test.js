@@ -30,6 +30,7 @@ function app(localStorage = storage(), sessionStorage = storage()) {
   const notices = [];
   const context = {
     cloud: { owner: 'owner', enabled: true, session: null, rememberSession: false },
+    privatePrices: { busy: false },
     localStorage, sessionStorage,
     DATA: {},
     location: { reload() { context.reloaded = true; } },
@@ -128,6 +129,16 @@ test('sign-out removes both saved sessions and leaves reopened app signed out', 
   const reopened = app(context.localStorage).context;
   await reopened.cloudStart();
   assert.equal(reopened.cloud.session, null);
+});
+
+test('sign-out waits for an in-flight private price save', async () => {
+  const { context, requests, notices } = app();
+  await signIn(context);
+  context.privatePrices.busy = true;
+  await context.$('cloud-logout-btn').click();
+  assert.notEqual(requests.at(-1).path, '/auth/v1/logout');
+  assert.match(notices.at(-1), /pending cloud changes/);
+  assert.ok(context.cloud.session);
 });
 
 test('rejected remembered refresh clears credentials and reports the error', async () => {
