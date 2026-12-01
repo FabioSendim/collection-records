@@ -509,7 +509,7 @@ test('discovery album identity handles accents, punctuation and Discogs suffixes
   assert.notEqual(context.discoveryAlbum('Artist One', 'Album'), context.discoveryAlbum('Artist Two', 'Album'));
 });
 
-test('discovery and saved cards provide encoded YouTube, Qobuz and Discogs links', () => {
+test('discovery and wishlist cards link only to YouTube', () => {
   const context = wishlistContext();
   context.wishlistReady = true;
   const album = { ...savedAlbum(), title: 'Album & More / <script>' };
@@ -517,11 +517,9 @@ test('discovery and saved cards provide encoded YouTube, Qobuz and Discogs links
   for (const saved of [false, true]) {
     const card = context.discoveryCard(album, saved);
     const actions = card.children.at(-1), links = actions.children.filter((n) => n.tag === 'a');
-    assert.equal(links.length, 3);
+    assert.equal(links.length, 1);
     const query = encodeURIComponent(album.artist + ' ' + album.title);
     assert.equal(links[0].href, 'https://www.youtube.com/results?search_query=' + query);
-    assert.equal(links[1].href, 'https://play.qobuz.com/search/all?searchEntry=' + query);
-    assert.equal(links[2].href, 'https://www.discogs.com/search/?type=master&q=' + query);
     links.forEach((link) => {
       assert.equal(link.target, '_blank');
       assert.equal(link.rel, 'noopener noreferrer');

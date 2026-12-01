@@ -410,11 +410,14 @@ test('Wishlist view shares saved albums with Discovery and other devices', async
   await page.locator('#wishlist-discover').click();
   await page.locator('#discovery-key-1').fill('jazz');
   await page.locator('#discovery-submit').click();
+  await expect(page.locator('#discovery-results li').first().locator('a')).toHaveText(['Search YouTube']);
   await page.locator('#discovery-results li').first().getByRole('button', { name: /Save to wishlist/ }).click();
   await page.locator('#discovery-wishlist summary').click();
   await expect(page.locator('#discovery-wishlist-list')).toContainText('Wishlist Album 1');
+  await expect(page.locator('#discovery-wishlist-list a')).toHaveText(['Search YouTube']);
   await page.locator('#discovery-close').click();
   await expect(page.locator('#wishlist-view-list')).toContainText('Wishlist Album 1');
+  await expect(page.locator('#wishlist-view-list a')).toHaveText(['Search YouTube']);
   await expect(page.locator('#wishlist-view-total')).toHaveText('1 album');
   await page.reload();
   await expect(page.locator('#wishlist-view-list')).toContainText('Wishlist Album 1');

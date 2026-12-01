@@ -1320,9 +1320,9 @@ dl.facts .p:hover,.a-timeline .p:hover{text-decoration-color:currentColor}
     <details class="fold" id="discovery-about">
       <summary>About Discovery</summary>
       <p class="status">Use up to three clues: an album, artist, genre, mood or instrument. Suggestions exclude albums already in your collection; your current search and filters do not apply.</p>
-      <p class="status">Requires the hosted site and its configured AI service. Only your clues are sent to Gemini, not your collection. AI suggestions may be inaccurate; use the Discogs search links to check them.</p>
+      <p class="status">Requires the hosted site and its configured AI service. Only your clues are sent to Gemini, not your collection. AI suggestions may be inaccurate; verify album details independently.</p>
       <p class="status">Discovery runs in the background and can take up to three minutes. You can close this dialog and browse while it runs; reopen it to see the results. Keep this page open while waiting. Clues and results expire after ten minutes and are removed from temporary server storage by hourly cleanup.</p>
-      <p class="status">YouTube and Qobuz links search for the artist and album; they are not verified album pages. Qobuz may require sign-in and its mobile app.</p>
+      <p class="status">YouTube links search for the artist and album; they are not verified album pages.</p>
       <p class="status">Sign in to sync your private wishlist across devices. Owner HTML backups include it; CSV exports do not. Local HTML backups keep edits in this browser until saved again.</p>
     </details>
   </div>
@@ -5348,16 +5348,11 @@ async function idbDelete(key){
     li.append(el('h3','',r.title), el('p','discovery-artist',r.artist), el('p','',r.reason));
     if(saved) li.append(el('p','status','Clues: ' + r.keys.join(' / ') + ' · Saved ' + fmtDate(r.savedAt)));
     var query = encodeURIComponent(r.artist+' '+r.title);
-    [
-      ['Search YouTube','https://www.youtube.com/results?search_query='+query],
-      ['Search Qobuz','https://play.qobuz.com/search/all?searchEntry='+query],
-      ['Search Discogs','https://www.discogs.com/search/?type=master&q='+query]
-    ].forEach(function(pair){
-      var link = el('a','linkbtn',pair[0]); link.href = pair[1];
-      link.target = '_blank'; link.rel = 'noopener noreferrer';
-      link.setAttribute('aria-label',pair[0]+': '+r.artist+' - '+r.title+' (opens in a new tab)');
-      actions.append(link);
-    });
+    var link = el('a','linkbtn','Search YouTube');
+    link.href = 'https://www.youtube.com/results?search_query='+query;
+    link.target = '_blank'; link.rel = 'noopener noreferrer';
+    link.setAttribute('aria-label','Search YouTube: '+r.artist+' - '+r.title+' (opens in a new tab)');
+    actions.append(link);
     var key = discoveryAlbum(r.artist,r.title);
     var alreadySaved = wishlistReady && discoveryWishlist.some(function(item){ return discoveryAlbum(item.artist,item.title) === key; });
     var button = el('button','btn ghost',saved ? 'Remove from wishlist' :
