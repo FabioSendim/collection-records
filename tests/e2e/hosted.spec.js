@@ -28,7 +28,7 @@ function collectionPayload() {
   };
 }
 
-async function mockCloud(page, { status = 200, published = true, payload = collectionPayload(), assetGate, onAssets, owner = false, onSave, allowAssetRehash = false, prices = {}, onPriceSave, priceLoadFailure = false, priceSaveFailure, priceSaveGate } = {}) {
+async function mockCloud(page, { status = 200, published = true, payload = collectionPayload(), assetGate, onAssets, owner = false, onSave, allowAssetRehash = false, prices = {}, onPriceSave, priceLoadFailure = false, priceSaveFailure, priceSaveGate, wishlistState = { version: 0, items: [] }, wishlistLoadFailure = false, wishlistSaveFailure = false } = {}) {
   const assets = new Map();
   let version = published ? 1 : 0;
   let priceVersion = 0;
@@ -79,6 +79,32 @@ async function mockCloud(page, { status = 200, published = true, payload = colle
       prices = request.new_prices;
       if (onPriceSave) onPriceSave(prices);
       body = { version: ++priceVersion, prices };
+    } else if (owner && url.pathname === '/rest/v1/collection_wishlist') {
+      if (wishlistLoadFailure) {
+        await route.fulfill({ status: 500, headers: { 'access-control-allow-origin': '*', 'content-type': 'application/json' }, body: JSON.stringify({ message: 'Wishlist storage unavailable' }) });
+        return;
+      }
+      body = [wishlistState];
+    } else if (owner && url.pathname === '/rest/v1/rpc/save_collection_wishlist') {
+      const request = route.request().postDataJSON();
+      if (wishlistSaveFailure === 'afterCommit') {
+        wishlistState.items = request.new_items;
+        wishlistState.version++;
+        await route.fulfill({ status: 503, headers: { 'access-control-allow-origin': '*', 'content-type': 'application/json' }, body: JSON.stringify({ message: 'Response lost' }) });
+        return;
+      }
+      if (wishlistSaveFailure || request.expected_version !== wishlistState.version) {
+        const conflict = !wishlistSaveFailure;
+        await route.fulfill({
+          status: conflict ? 409 : 503,
+          headers: { 'access-control-allow-origin': '*', 'content-type': 'application/json' },
+          body: JSON.stringify({ code: conflict ? '40001' : 'error', message: conflict ? 'Wishlist changed on another device.' : 'Wishlist storage unavailable' })
+        });
+        return;
+      }
+      wishlistState.items = request.new_items;
+      wishlistState.version++;
+      body = wishlistState;
     } else if (owner && url.pathname === '/auth/v1/user') {
       body = { id: 'e585fe35-5450-4588-b33a-0098fbf93415' };
     } else if (owner && url.pathname === '/rest/v1/rpc/save_collection') {
@@ -361,9 +387,11 @@ async function openReleaseInformation(page) {
   await page.locator('#details-btn').click();
 }
 
-test('Wishlist view shares saved albums with Discovery and other tabs', async ({ page }) => {
+test('Wishlist view shares saved albums with Discovery and other devices', async ({ page, browser }) => {
   const recommendations = [1, 2, 3].map(n => ({ artist: 'Wishlist Artist ' + n, title: 'Wishlist Album ' + n, reason: 'Matches the clue' }));
-  await mockCloud(page);
+  const wishlistState = { version: 0, items: [] };
+  await seedOwner(page);
+  await mockCloud(page, { owner: true, wishlistState });
   await page.route('**/.netlify/functions/discovery**', async route => {
     const body = route.request().method() === 'POST'
       ? { jobId: '1999999999999-' + 'c'.repeat(48) }
@@ -371,6 +399,7 @@ test('Wishlist view shares saved albums with Discovery and other tabs', async ({
     await route.fulfill({ contentType: 'application/json', body: JSON.stringify(body) });
   });
   await page.goto('/hosted.html');
+  await expect(page.locator('#out .tile')).toHaveCount(1);
   await page.locator('#q').fill('Cloud');
   await expect(page).toHaveURL(/q=Cloud/);
   await page.locator('#vwishlist').click();
@@ -389,6 +418,16 @@ test('Wishlist view shares saved albums with Discovery and other tabs', async ({
   await expect(page.locator('#wishlist-view-total')).toHaveText('1 album');
   await page.reload();
   await expect(page.locator('#wishlist-view-list')).toContainText('Wishlist Album 1');
+  const otherContext = await browser.newContext();
+  try {
+    const other = await otherContext.newPage();
+    await seedOwner(other);
+    await mockCloud(other, { owner: true, wishlistState });
+    await other.goto('/hosted.html');
+    await expect(other.locator('#out .tile')).toHaveCount(1);
+    await other.locator('#vwishlist').click();
+    await expect(other.locator('#wishlist-view-list')).toContainText('Wishlist Album 1');
+  } finally { await otherContext.close(); }
   await page.locator('#wishlist-view-list button').click();
   await expect(page.locator('#wishlist-view-list')).toContainText('Your wishlist is empty');
   await expect(page.locator('#wishlist-view-title')).toBeFocused();
@@ -397,19 +436,6 @@ test('Wishlist view shares saved albums with Discovery and other tabs', async ({
   await expect(page.locator('#discovery-wishlist-list')).toContainText('Your wishlist is empty');
   await page.locator('#discovery-close').click();
 
-  const other = await page.context().newPage();
-  try {
-    await mockCloud(other);
-    await other.goto('/hosted.html');
-    await other.evaluate(() => localStorage.setItem('rcDiscoveryWishlist_v1', JSON.stringify([{
-      artist: 'Other Artist', title: 'Other Album', reason: 'New discovery', keys: ['jazz'], savedAt: '2026-01-01T00:00:00.000Z'
-    }])));
-    await expect(page.locator('#wishlist-view-list')).toContainText('Other Album');
-    await other.evaluate(() => localStorage.setItem('rcDiscoveryWishlist_v1', 'invalid'));
-    await expect(page.locator('#wishlist-view-list')).toContainText('Could not load your wishlist');
-    await expect(page.locator('#notice')).toContainText('Existing saved data has not been changed');
-    expect(await page.evaluate(() => localStorage.getItem('rcDiscoveryWishlist_v1'))).toBe('invalid');
-  } finally { await other.close(); }
   await page.setViewportSize({ width: 700, height: 844 });
   await expect(page.locator('.seg button:visible')).toHaveText(['Records', 'CDs', 'Artists', 'Labels', 'Jazz styles', 'Wishlist', 'Table']);
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(700);
@@ -420,6 +446,131 @@ test('Wishlist view shares saved albums with Discovery and other tabs', async ({
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
   await page.locator('#vgrid').click();
   await expect(page.locator('#q')).toHaveValue('Cloud');
+});
+
+function wishlistItem(artist, title) {
+  return { artist, title, reason: 'Matches the clue', keys: ['jazz'], savedAt: '2026-01-01T00:00:00.000Z' };
+}
+
+test('wishlist migration merges existing browser data once and detects conflicts', async ({ page }) => {
+  const duplicate = wishlistItem('Shared Artist', 'Shared Album');
+  const local = wishlistItem('Local Artist', 'Local Album');
+  const wishlistState = { version: 2, items: [duplicate] };
+  await seedOwner(page);
+  await page.addInitScript(items => {
+    if (!sessionStorage.getItem('wishlist-test-seeded')) {
+      localStorage.setItem('rcDiscoveryWishlist_v1', JSON.stringify(items));
+      sessionStorage.setItem('wishlist-test-seeded', '1');
+    }
+  }, [duplicate, local]);
+  await mockCloud(page, { owner: true, wishlistState });
+  await page.goto('/hosted.html');
+  await page.locator('#vwishlist').click();
+  await expect(page.locator('#wishlist-view-list')).toContainText('Local Album');
+  expect(wishlistState.items).toEqual([duplicate, local]);
+  expect(await page.evaluate(() => localStorage.getItem('rcDiscoveryWishlist_v1'))).toBeNull();
+  await page.getByRole('button', { name: 'Remove from wishlist: Local Album' }).click();
+  await expect.poll(() => wishlistState.items.length).toBe(1);
+  await page.reload();
+  await expect(page.locator('#stats')).toContainText('artists');
+  await page.locator('#vwishlist').click();
+  await expect(page.locator('#wishlist-view-list')).toContainText('Shared Album');
+  await expect(page.locator('#wishlist-view-list')).not.toContainText('Local Album');
+  wishlistState.version++;
+  await page.getByRole('button', { name: 'Remove from wishlist: Shared Album' }).click();
+  await expect(page.locator('#wishlist-view-list')).toContainText('Wishlist changed on another device');
+  expect(wishlistState.items).toEqual([duplicate]);
+});
+
+test('wishlist migration failure preserves browser data and signed-out visitors cannot see it', async ({ page }) => {
+  const local = wishlistItem('Private Artist', 'Private Album');
+  await page.addInitScript(() => { window.showSaveFilePicker = undefined; });
+  await page.addInitScript(item => localStorage.setItem('rcDiscoveryWishlist_v1', JSON.stringify([item])), local);
+  await mockCloud(page);
+  let requests = 0;
+  page.on('request', request => { if (request.url().includes('/collection_wishlist')) requests++; });
+  await page.goto('/hosted.html');
+  await page.locator('#vwishlist').click();
+  await expect(page.locator('#wishlist-view-list')).toContainText('Sign in as owner');
+  await expect(page.locator('#wishlist-view-list')).not.toContainText('Private Album');
+  expect(requests).toBe(0);
+  expect(await page.evaluate(() => JSON.parse(localStorage.getItem('rcDiscoveryWishlist_v1')))).toEqual([local]);
+  await page.locator('#collection-tools summary').click();
+  const [backup] = await Promise.all([page.waitForEvent('download'), page.locator('#save-html-to-btn').click()]);
+  expect(readFileSync(await backup.path(), 'utf8')).not.toContain('Private Album');
+
+  await seedOwner(page);
+  await mockCloud(page, { owner: true, wishlistSaveFailure: true });
+  await page.reload();
+  await expect(page.locator('#stats')).toContainText('artists');
+  await page.locator('#vwishlist').click();
+  await expect(page.locator('#wishlist-view-list')).toContainText('Could not load or migrate');
+  expect(await page.evaluate(() => JSON.parse(localStorage.getItem('rcDiscoveryWishlist_v1')))).toEqual([local]);
+});
+
+test('wishlist migration confirms a save when its response is lost', async ({ page }) => {
+  const local = wishlistItem('Local Artist', 'Confirmed Album');
+  const wishlistState = { version: 0, items: [] };
+  await seedOwner(page);
+  await page.addInitScript(item => localStorage.setItem('rcDiscoveryWishlist_v1', JSON.stringify([item])), local);
+  await mockCloud(page, { owner: true, wishlistState, wishlistSaveFailure: 'afterCommit' });
+  await page.goto('/hosted.html');
+  await expect(page.locator('#stats')).toContainText('artists');
+  await page.locator('#vwishlist').click();
+  await expect(page.locator('#wishlist-view-list')).toContainText('Confirmed Album');
+  expect(wishlistState.items).toEqual([local]);
+  expect(await page.evaluate(() => localStorage.getItem('rcDiscoveryWishlist_v1'))).toBeNull();
+});
+
+test('owner HTML backup is blocked when the private wishlist cannot load', async ({ page }) => {
+  await seedOwner(page);
+  await mockCloud(page, { owner: true, wishlistLoadFailure: true });
+  await page.goto('/hosted.html');
+  await expect(page.locator('#stats')).toContainText('artists');
+  await page.locator('#collection-tools summary').click();
+  await page.locator('#save-html-to-btn').click();
+  await expect(page.locator('#notice')).toContainText('Private wishlist is unavailable');
+});
+
+test('owner HTML backup restores wishlist without publishing it', async ({ page, browser }, testInfo) => {
+  const saved = wishlistItem('Backup Artist', 'Backup Album');
+  const wishlistState = { version: 0, items: [saved] };
+  let publicSave;
+  await page.addInitScript(() => { window.showSaveFilePicker = undefined; });
+  await seedOwner(page);
+  await mockCloud(page, { owner: true, wishlistState, allowAssetRehash: true, onSave: payload => { publicSave = payload; } });
+  await page.goto('/hosted.html');
+  await expect(page.locator('#out .tile')).toHaveCount(1);
+  await page.locator('#collection-tools summary').click();
+  const [backup] = await Promise.all([page.waitForEvent('download'), page.locator('#save-html-to-btn').click()]);
+  const backupPath = testInfo.outputPath('wishlist-backup.html');
+  await backup.saveAs(backupPath);
+  expect(readFileSync(backupPath, 'utf8')).toContain('Backup Album');
+  await page.locator('#vwishlist').click();
+  await page.getByRole('button', { name: 'Remove from wishlist: Backup Album' }).click();
+  await expect.poll(() => wishlistState.items.length).toBe(0);
+  page.on('dialog', dialog => dialog.accept());
+  await Promise.all([page.waitForEvent('load'), page.locator('#import-html-file').setInputFiles(backupPath)]);
+  await expect(page.locator('#wishlist-view-list')).toContainText('Backup Album');
+  expect(wishlistState.items).toEqual([saved]);
+  expect(publicSave.META.privateWishlist).toBeUndefined();
+  expect(JSON.stringify(publicSave)).not.toContain('Backup Album');
+
+  const offline = await browser.newContext();
+  try {
+    const localPage = await offline.newPage();
+    await localPage.goto(pathToFileURL(backupPath).href);
+    await localPage.locator('#vwishlist').click();
+    await expect(localPage.locator('#wishlist-view-list')).toContainText('Backup Album');
+    await localPage.evaluate(item => localStorage.setItem('rcDiscoveryWishlist_v1', JSON.stringify([item])), wishlistItem('Other', 'Other Album'));
+    await localPage.locator('#vgrid').click();
+    await localPage.locator('#vwishlist').click();
+    await expect(localPage.locator('#wishlist-view-list')).toContainText('Other Album');
+    localPage.on('dialog', dialog => dialog.accept());
+    await Promise.all([localPage.waitForEvent('load'), localPage.locator('#import-html-file').setInputFiles(backupPath)]);
+    await localPage.locator('#vwishlist').click();
+    await expect(localPage.locator('#wishlist-view-list')).toContainText('Backup Album');
+  } finally { await offline.close(); }
 });
 
 test('Discovery reveals optional clues one at a time and submits them', async ({ page }) => {
@@ -475,7 +626,8 @@ test('Discovery continues while closed and retains earlier results after a faile
   let releaseFirst, releaseFailure, attempt = 0;
   const firstGate = new Promise(resolve => { releaseFirst = resolve; });
   const failureGate = new Promise(resolve => { releaseFailure = resolve; });
-  await mockCloud(page);
+  await seedOwner(page);
+  await mockCloud(page, { owner: true });
   await page.route('**/.netlify/functions/discovery**', async route => {
     if (route.request().method() === 'POST') {
       attempt++;

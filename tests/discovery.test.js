@@ -66,7 +66,7 @@ test('Discovery keeps caveats in a collapsed disclosure after the results', () =
   assert.ok(dialog.indexOf('id="discovery-results"') < dialog.indexOf('id="discovery-about"'));
   assert.ok(about.includes('<summary>About Discovery</summary>'));
   assert.ok(!about.split('>')[0].includes('open'));
-  for (const text of ['Only your clues are sent', 'not verified album pages', 'Clearing browser storage', 'filters do not apply']) {
+  for (const text of ['Only your clues are sent', 'not verified album pages', 'Owner HTML backups', 'filters do not apply']) {
     assert.ok(about.includes(text));
     assert.ok(!dialog.slice(0, dialog.indexOf('id="discovery-results"')).includes(text));
   }
@@ -446,6 +446,7 @@ function wishlistContext(storage = new Map()) {
   const notices = [];
   const context = {
     LS_WISHLIST: 'rcDiscoveryWishlist_v1', notices,
+    cloud: { enabled: false }, DATA: { META: {} },
     localStorage: { getItem: (key) => storage.has(key) ? storage.get(key) : null },
     lsSet: (key, value) => { storage.set(key, JSON.stringify(value)); return true; },
     notify: (...args) => notices.push(args), renderDiscoveryLists: () => {},
@@ -465,11 +466,11 @@ const savedAlbum = () => ({
   keys: ['Kind of Blue', 'piano'], savedAt: '2026-11-09T08:00:00.000Z'
 });
 
-test('wishlist persists album, reason, original clues and date across reloads', () => {
+test('wishlist persists album, reason, original clues and date across reloads', async () => {
   const storage = new Map(), first = wishlistContext(storage);
   assert.equal(first.loadDiscoveryWishlist(), true);
   assert.equal(first.discoveryWishlist.length, 0);
-  assert.equal(first.setDiscoveryWishlist([savedAlbum()]), true);
+  assert.equal(await first.setDiscoveryWishlist([savedAlbum()]), true);
   const reloaded = wishlistContext(storage);
   assert.equal(reloaded.loadDiscoveryWishlist(), true);
   assert.equal(JSON.stringify(reloaded.discoveryWishlist[0]), JSON.stringify(savedAlbum()));
@@ -489,14 +490,14 @@ test('wishlist rejects malformed and duplicate data without overwriting it', () 
   }
 });
 
-test('wishlist reports unavailable or full browser storage without success state', () => {
+test('wishlist reports unavailable or full browser storage without success state', async () => {
   const context = wishlistContext();
   context.localStorage.getItem = () => { throw new Error('Storage blocked'); };
   assert.equal(context.loadDiscoveryWishlist(), false);
   assert.match(context.notices.at(-1)[0], /Storage blocked/);
   context.discoveryWishlist = [savedAlbum()];
   context.lsSet = () => false;
-  assert.equal(context.setDiscoveryWishlist([]), false);
+  assert.equal(await context.setDiscoveryWishlist([]), false);
   assert.equal(context.discoveryWishlist.length, 1);
   assert.equal(context.notices.at(-1)[2], true);
 });

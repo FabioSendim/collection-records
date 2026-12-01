@@ -29,16 +29,25 @@ create table if not exists public.collection_prices (
   prices jsonb not null default '{}'::jsonb check (jsonb_typeof(prices) = 'object')
 );
 
+create table if not exists public.collection_wishlist (
+  id boolean primary key default true check (id),
+  version bigint not null default 0 check (version >= 0),
+  items jsonb not null default '[]'::jsonb check (jsonb_typeof(items) = 'array')
+);
+
 alter table public.collection_state enable row level security;
 alter table public.collection_assets enable row level security;
 alter table public.collection_prices enable row level security;
+alter table public.collection_wishlist enable row level security;
 
 revoke all on public.collection_state from public, anon, authenticated;
 revoke all on public.collection_assets from public, anon, authenticated;
 revoke all on public.collection_prices from public, anon, authenticated;
+revoke all on public.collection_wishlist from public, anon, authenticated;
 grant select on public.collection_state to anon, authenticated;
 grant select on public.collection_assets to anon, authenticated;
 grant select on public.collection_prices to authenticated;
+grant select on public.collection_wishlist to authenticated;
 grant insert on public.collection_assets to authenticated;
 
 drop policy if exists collection_state_public_read on public.collection_state;
@@ -59,10 +68,50 @@ create policy collection_prices_owner_read on public.collection_prices
   for select to authenticated
   using (auth.uid() = 'e585fe35-5450-4588-b33a-0098fbf93415'::uuid);
 
+drop policy if exists collection_wishlist_owner_read on public.collection_wishlist;
+create policy collection_wishlist_owner_read on public.collection_wishlist
+  for select to authenticated
+  using (auth.uid() = 'e585fe35-5450-4588-b33a-0098fbf93415'::uuid);
+
 insert into public.collection_state (id) values (true)
   on conflict (id) do nothing;
 insert into public.collection_prices (id) values (true)
   on conflict (id) do nothing;
+insert into public.collection_wishlist (id) values (true)
+  on conflict (id) do nothing;
+
+create or replace function public.save_collection_wishlist(
+  expected_version bigint,
+  new_items jsonb
+)
+returns public.collection_wishlist
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  saved public.collection_wishlist;
+begin
+  if auth.uid() is distinct from 'e585fe35-5450-4588-b33a-0098fbf93415'::uuid then
+    raise exception 'Only the collection owner can save the wishlist.' using errcode = '42501';
+  end if;
+  if expected_version is null or expected_version < 0
+    or new_items is null or pg_catalog.jsonb_typeof(new_items) <> 'array' then
+    raise exception 'Invalid wishlist or version.' using errcode = '22023';
+  end if;
+  update public.collection_wishlist
+  set items = new_items, version = version + 1
+  where id = true and version = expected_version
+  returning * into saved;
+  if not found then
+    raise exception 'Wishlist changed on another device. Reload before saving.' using errcode = '40001';
+  end if;
+  return saved;
+end;
+$$;
+
+revoke all on function public.save_collection_wishlist(bigint, jsonb) from public, anon;
+grant execute on function public.save_collection_wishlist(bigint, jsonb) to authenticated;
 
 create or replace function public.save_collection_prices(
   expected_version bigint,
@@ -133,6 +182,9 @@ begin
   if pg_catalog.strpos(pg_catalog.lower(pg_catalog.split_part(new_payload->>'CSV', E'\n', 1)), 'collection buy value') > 0 then
     raise exception 'Purchase prices must not be saved in the public collection. Reload the updated app.'
       using errcode = '22023';
+  end if;
+  if (new_payload->'META') ? 'privateWishlist' then
+    raise exception 'The wishlist must not be saved in the public collection.' using errcode = '22023';
   end if;
 
   update public.collection_state

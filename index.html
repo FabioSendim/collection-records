@@ -1236,7 +1236,7 @@ dl.facts .p:hover,.a-timeline .p:hover{text-decoration-color:currentColor}
   </section>
   <section class="artists-view" id="wishlist-view" aria-labelledby="wishlist-view-title" hidden="">
     <div class="artists-view-intro">
-      <div><h2 id="wishlist-view-title" tabindex="-1">Wishlist</h2><p>Saved in this browser, separate from your collection.</p></div>
+      <div><h2 id="wishlist-view-title" tabindex="-1">Wishlist</h2><p>Private and separate from your public collection.</p></div>
       <span class="artists-view-total" id="wishlist-view-total" aria-live="polite"></span>
     </div>
     <div><button type="button" class="btn ghost" id="wishlist-discover">Discover albums</button></div>
@@ -1314,7 +1314,7 @@ dl.facts .p:hover,.a-timeline .p:hover{text-decoration-color:currentColor}
   <div class="form-body">
     <details class="discovery-wishlist" id="discovery-wishlist">
       <summary id="discovery-wishlist-summary">Wishlist (0)</summary>
-      <p class="status">Saved in this browser, separate from your collection.</p>
+      <p class="status">Private and separate from your public collection.</p>
       <ol class="discovery-list" id="discovery-wishlist-list" aria-label="Discovery wishlist"></ol>
     </details>
     <details class="fold" id="discovery-about">
@@ -1323,7 +1323,7 @@ dl.facts .p:hover,.a-timeline .p:hover{text-decoration-color:currentColor}
       <p class="status">Requires the hosted site and its configured AI service. Only your clues are sent to Gemini, not your collection. AI suggestions may be inaccurate; use the Discogs search links to check them.</p>
       <p class="status">Discovery runs in the background and can take up to three minutes. You can close this dialog and browse while it runs; reopen it to see the results. Keep this page open while waiting. Clues and results expire after ten minutes and are removed from temporary server storage by hourly cleanup.</p>
       <p class="status">YouTube and Qobuz links search for the artist and album; they are not verified album pages. Qobuz may require sign-in and its mobile app.</p>
-      <p class="status">Your wishlist is not synced or included in collection backups. Clearing browser storage removes it. Saved links work without generating new suggestions.</p>
+      <p class="status">Sign in to sync your private wishlist across devices. Owner HTML backups include it; CSV exports do not. Local HTML backups keep edits in this browser until saved again.</p>
     </details>
   </div>
 </dialog>
@@ -1423,7 +1423,7 @@ dl.facts .p:hover,.a-timeline .p:hover{text-decoration-color:currentColor}
     <div class="form-hero">
       <button type="button" class="x" id="export-close" aria-label="Close">✕</button>
       <h2>Export as CSV</h2>
-      <p>The CSV follows the Discogs collection export columns and carries your edits and an <code>App Last Modified</code> column. Owner exports also contain private purchase prices: keep backups private. Restore prices separately under Private prices below. HTML backups also include fetched style metadata.</p>
+      <p>The CSV follows the Discogs collection export columns and carries your edits and an <code>App Last Modified</code> column. Owner exports also contain private purchase prices: keep backups private. Restore prices separately under Private prices below. CSV exports do not include the wishlist; owner HTML backups do.</p>
     </div>
     <div class="form-body">
       <p class="status" id="export-status" aria-live="polite"></p>
@@ -1906,6 +1906,7 @@ async function idbDelete(key){
     importedHTML = hostedShell ? null : await htmlBackupStore('get');
     if(importedHTML){
       if(localStorage.getItem(HTML_RESTORE_KEY) !== importedHTML.restoredAt){
+        if(Object.prototype.hasOwnProperty.call(importedHTML.META,'privateWishlist')) validateWishlist(importedHTML.META.privateWishlist);
         ['rcEdits_v1','rcImportedCSV','rcImportedAt','fs-user-records-v4','rcRemoved_v1','rcCache_v1',
          'fs-play-counts','rcScoreOverrides','rcNotesOverrides','rcCreditsOverrides'].forEach(function(key){ localStorage.removeItem(key); });
         var legacyKeys = [];
@@ -1914,6 +1915,9 @@ async function idbDelete(key){
           if(/^rcDiscogsData_(?:v2_)?\d+$/.test(storageKey) || /^rc(?:AI|Wiki)Summary_/.test(storageKey)) legacyKeys.push(storageKey);
         }
         legacyKeys.forEach(function(key){ localStorage.removeItem(key); });
+        if(Object.prototype.hasOwnProperty.call(importedHTML.META,'privateWishlist')){
+          localStorage.setItem(LS_WISHLIST,JSON.stringify(importedHTML.META.privateWishlist));
+        }
         localStorage.setItem(HTML_RESTORE_KEY,importedHTML.restoredAt);
       }
       ['CSV','META','EXTRA','COVERS','PORTRAITS'].forEach(function(key){ DATA[key] = importedHTML[key]; });
@@ -2259,6 +2263,8 @@ async function idbDelete(key){
   async function cloudEncode(data){
     var payload = Object.assign({},data), uploads = new Map();
     payload.CSV = withoutPublicPrices(payload.CSV);
+    payload.META = Object.assign({},data.META);
+    delete payload.META.privateWishlist;
     for(var kind of ['COVERS','PORTRAITS']){
       payload[kind] = {};
       for(var id of Object.keys(data[kind])){
@@ -5211,6 +5217,7 @@ async function idbDelete(key){
   }
   function discoveryAlbum(artist, title){ return discoveryName(artist) + '\n' + discoveryName(title); }
   var discoveryPicks = [], discoveryKeys = [], discoveryWishlist = [], wishlistReady = false;
+  var wishlistVersion = 0, wishlistBusy = false, wishlistMessage = 'Sign in as owner to view your private wishlist.';
   function validWishlistItem(r){
     return r && ['artist','title','reason'].every(function(k){
       return typeof r[k] === 'string' && !!r[k].trim() && r[k].length <= (k === 'reason' ? 600 : 200);
@@ -5218,30 +5225,123 @@ async function idbDelete(key){
       r.keys.every(function(k){ return typeof k === 'string' && !!k.trim() && k.length <= 200; }) &&
       typeof r.savedAt === 'string' && /^\d{4}-\d{2}-\d{2}T/.test(r.savedAt) && Number.isFinite(Date.parse(r.savedAt));
   }
+  function validateWishlist(items){
+    if(!Array.isArray(items) || items.some(function(r){ return !validWishlistItem(r); }))
+      throw new Error('Saved wishlist data is invalid.');
+    var seen = new Set();
+    if(items.some(function(r){
+      var key = discoveryAlbum(r.artist,r.title);
+      if(seen.has(key)) return true;
+      seen.add(key); return false;
+    })) throw new Error('Saved wishlist contains duplicate albums.');
+    return items;
+  }
   function loadDiscoveryWishlist(){
+    if(cloud.enabled) return wishlistReady;
     try {
-      var raw = localStorage.getItem(LS_WISHLIST), items = raw === null ? [] : JSON.parse(raw);
-      if(!Array.isArray(items) || items.some(function(r){ return !validWishlistItem(r); }))
-        throw new Error('Saved wishlist data is invalid.');
-      var seen = new Set();
-      if(items.some(function(r){
-        var key = discoveryAlbum(r.artist,r.title);
-        if(seen.has(key)) return true;
-        seen.add(key); return false;
-      })) throw new Error('Saved wishlist contains duplicate albums.');
+      var raw = localStorage.getItem(LS_WISHLIST), items;
+      if(raw === null && Object.prototype.hasOwnProperty.call(DATA.META,'privateWishlist')){
+        items = validateWishlist(DATA.META.privateWishlist);
+        localStorage.setItem(LS_WISHLIST,JSON.stringify(items));
+      } else items = validateWishlist(raw === null ? [] : JSON.parse(raw));
       discoveryWishlist = items; wishlistReady = true; return true;
     } catch(err){
       wishlistReady = false;
+      wishlistMessage = 'Could not load your wishlist. Existing saved data is kept.';
       notify('Could not load your Discovery wishlist: ' + err.message + ' Existing saved data has not been changed.', null, true);
       return false;
     }
   }
-  function setDiscoveryWishlist(next){
-    if(!lsSet(LS_WISHLIST,next)){
-      notify('Could not save your Discovery wishlist. Browser storage may be full or unavailable. Your wishlist has not changed.', null, true);
-      return false;
+  async function savePrivateWishlist(next){
+    if(!wishlistReady || !cloud.session || !cloud.ready) throw new Error('Private wishlist is not available. Reload and sign in.');
+    if(wishlistBusy) throw new Error('Wait for the current wishlist save to finish.');
+    validateWishlist(next);
+    wishlistBusy = true;
+    try {
+      var saved;
+      try {
+        saved = await cloudRequest('/rest/v1/rpc/save_collection_wishlist',{
+          method:'POST',body:JSON.stringify({expected_version:wishlistVersion,new_items:next})
+        },true);
+      } catch(err){
+        if(err.code === '40001'){
+          wishlistReady = false;
+          wishlistMessage = 'Wishlist changed on another device. Reload to see the latest version.';
+          throw err;
+        }
+        if(Number.isInteger(err.status) && err.status < 500) throw err;
+        var current;
+        try { current = await cloudRequest('/rest/v1/collection_wishlist?id=eq.true&select=version,items',{},true); }
+        catch(checkError){
+          wishlistReady = false;
+          wishlistMessage = 'Could not confirm the wishlist save. Reload before trying again.';
+          throw new Error(wishlistMessage + ' ' + checkError.message);
+        }
+        if(Array.isArray(current) && current.length === 1 && current[0].version === wishlistVersion + 1 &&
+           stableCloudJSON(current[0].items) === stableCloudJSON(next)) saved = current[0];
+        else if(Array.isArray(current) && current.length === 1 && current[0].version === wishlistVersion) throw err;
+        else {
+          wishlistReady = false;
+          wishlistMessage = 'Wishlist changed on another device or the save could not be confirmed. Reload before trying again.';
+          throw new Error(wishlistMessage);
+        }
+      }
+      if(Array.isArray(saved)) saved = saved[0];
+      if(!saved || saved.version !== wishlistVersion + 1){
+        wishlistReady = false;
+        wishlistMessage = 'Could not confirm the wishlist save. Reload before trying again.';
+        throw new Error(wishlistMessage);
+      }
+      wishlistVersion = saved.version;
+      discoveryWishlist = next;
+    } finally { wishlistBusy = false; }
+  }
+  async function initializeWishlist(){
+    if(!cloud.enabled){ loadDiscoveryWishlist(); return; }
+    if(!cloud.session) return;
+    if(!cloud.ready){
+      wishlistMessage = 'Cloud collection is unavailable. Reload to access your wishlist.';
+      return;
     }
-    discoveryWishlist = next; wishlistReady = true; renderDiscoveryLists(); return true;
+    try {
+      var raw = localStorage.getItem(LS_WISHLIST);
+      var local = raw === null ? [] : validateWishlist(JSON.parse(raw));
+      var rows = await cloudRequest('/rest/v1/collection_wishlist?id=eq.true&select=version,items',{},true);
+      if(!Array.isArray(rows) || rows.length !== 1 || !Number.isInteger(rows[0].version) || rows[0].version < 0)
+        throw new Error('Private wishlist storage is not configured. Run the updated Supabase setup SQL.');
+      discoveryWishlist = validateWishlist(rows[0].items);
+      wishlistVersion = rows[0].version;
+      wishlistReady = true;
+      if(raw !== null){
+        var keys = new Set(discoveryWishlist.map(function(r){ return discoveryAlbum(r.artist,r.title); }));
+        var merged = discoveryWishlist.slice();
+        local.forEach(function(r){
+          var key = discoveryAlbum(r.artist,r.title);
+          if(!keys.has(key)){ keys.add(key); merged.push(r); }
+        });
+        if(local.length) await savePrivateWishlist(merged);
+        if(localStorage.getItem(LS_WISHLIST) !== raw) throw new Error('The local wishlist changed during migration. Reload to retry.');
+        localStorage.removeItem(LS_WISHLIST);
+        if(local.length) notify('Your existing browser wishlist was merged into your private cloud wishlist.');
+      }
+    } catch(err){
+      wishlistReady = false;
+      wishlistMessage = 'Could not load or migrate your private wishlist. Reload to retry; existing local data is kept.';
+      notify(wishlistMessage + ' ' + err.message,null,true);
+    }
+  }
+  async function setDiscoveryWishlist(next){
+    try {
+      if(cloud.enabled) await savePrivateWishlist(next);
+      else {
+        if(!lsSet(LS_WISHLIST,next)) throw new Error('Browser storage may be full or unavailable.');
+        discoveryWishlist = next; wishlistReady = true;
+      }
+      return true;
+    } catch(err){
+      notify('Could not save your wishlist: ' + err.message,null,true);
+      return false;
+    } finally { renderDiscoveryLists(); }
   }
   function discoveryCard(r, saved){
     var li = el('li'), actions = el('div','discovery-actions');
@@ -5260,9 +5360,11 @@ async function idbDelete(key){
     });
     var key = discoveryAlbum(r.artist,r.title);
     var alreadySaved = wishlistReady && discoveryWishlist.some(function(item){ return discoveryAlbum(item.artist,item.title) === key; });
-    var button = el('button','btn ghost',saved ? 'Remove from wishlist' : alreadySaved ? 'Saved to wishlist' : 'Save to wishlist');
+    var button = el('button','btn ghost',saved ? 'Remove from wishlist' :
+      !wishlistReady ? (cloud.enabled && !cloud.session ? 'Sign in to save' : 'Wishlist unavailable') :
+      alreadySaved ? 'Saved to wishlist' : 'Save to wishlist');
     button.type = 'button'; button.dataset.wishlistAction = saved ? 'remove' : 'save'; button.dataset.albumKey = key;
-    button.disabled = !saved && alreadySaved;
+    button.disabled = !wishlistReady || wishlistBusy || (!saved && alreadySaved);
     button.setAttribute('aria-label',button.textContent+': '+r.title);
     actions.append(button); li.append(actions); return li;
   }
@@ -5276,7 +5378,7 @@ async function idbDelete(key){
     $('discovery-wishlist-summary').textContent = wishlistReady ? 'Wishlist ('+discoveryWishlist.length+')' : 'Wishlist (unavailable)';
     $('wishlist-view-total').textContent = wishlistReady ? plural(discoveryWishlist.length,'album') : 'Unavailable';
     [list,viewList].forEach(function(target){
-      if(!wishlistReady) target.append(el('li','','Could not load your wishlist. Reopen it to retry. Existing saved data is kept.'));
+      if(!wishlistReady) target.append(el('li','',wishlistMessage));
       else if(!discoveryWishlist.length) target.append(el('li','','Your wishlist is empty. Save an album from Discovery to return to it later.'));
       else discoveryWishlist.forEach(function(r){ target.append(discoveryCard(r,true)); });
     });
@@ -5289,8 +5391,9 @@ async function idbDelete(key){
       (replacement || (viewFocused ? $('wishlist-view-title') : $('discovery-wishlist-summary'))).focus({preventScroll:true});
     }
   }
-  function handleWishlistAction(e){
+  async function handleWishlistAction(e){
     var button = e.target.closest('button[data-wishlist-action]'); if(!button) return;
+    if(wishlistBusy){ notify('Wait for the current wishlist save to finish.'); return; }
     if(!loadDiscoveryWishlist()){ renderDiscoveryLists(); return; }
     var key = button.dataset.albumKey;
     if(button.dataset.wishlistAction === 'save'){
@@ -5300,11 +5403,11 @@ async function idbDelete(key){
         renderDiscoveryLists(); notify('This album is already in your wishlist.'); return;
       }
       var entry = {artist:item.artist,title:item.title,reason:item.reason,keys:discoveryKeys.slice(),savedAt:nowISO()};
-      if(setDiscoveryWishlist([entry].concat(discoveryWishlist))) notify('Saved "'+item.title+'" to your wishlist on this device.');
+      if(await setDiscoveryWishlist([entry].concat(discoveryWishlist))) notify('Saved "'+item.title+'" to your wishlist.');
     } else {
       var removed = discoveryWishlist.find(function(r){ return discoveryAlbum(r.artist,r.title) === key; });
       if(!removed){ renderDiscoveryLists(); notify('This album is no longer in your wishlist.'); return; }
-      if(setDiscoveryWishlist(discoveryWishlist.filter(function(r){ return discoveryAlbum(r.artist,r.title) !== key; })))
+      if(await setDiscoveryWishlist(discoveryWishlist.filter(function(r){ return discoveryAlbum(r.artist,r.title) !== key; })))
         notify('Removed "'+removed.title+'" from your wishlist.');
     }
   }
@@ -6894,6 +6997,7 @@ async function idbDelete(key){
     ['META','EXTRA','COVERS','PORTRAITS'].forEach(function(key){
       if(!backup[key] || typeof backup[key] !== 'object' || Array.isArray(backup[key])) throw new Error('Invalid ' + key + ' backup data.');
     });
+    if(Object.prototype.hasOwnProperty.call(backup.META,'privateWishlist')) validateWishlist(backup.META.privateWishlist);
     CACHE_KINDS.forEach(function(key){
       var value = backup.EXTRA[key];
       if(value != null && (typeof value !== 'object' || Array.isArray(value))) throw new Error('Invalid ' + key + ' metadata.');
@@ -6960,14 +7064,22 @@ async function idbDelete(key){
   importHTMLFile.addEventListener('change',async function(){
     if(!cloudCanEdit()) return;
     var file = importHTMLFile.files && importHTMLFile.files[0]; if(!file) return;
+    var restoredWishlist = false;
     try {
       var parsed = parseHTMLBackup(await file.text());
+      var hasWishlist = Object.prototype.hasOwnProperty.call(parsed.data.META,'privateWishlist');
       if(!confirm('Restore ' + parsed.count + ' releases from "' + file.name + '"?\n\nThis replaces this browser\'s collection and local edits, including added records and CDs. The backup file and hosted page are not changed.' +
+        (hasWishlist ? '\n\nThis also replaces your ' + (cloud.enabled ? 'private cloud' : 'local') + ' wishlist with the one in the backup.' : '\n\nThis older backup does not contain a wishlist; your wishlist will not be changed.') +
         (cloud.enabled ? '\n\nPrivate prices in this HTML backup are not restored automatically. Select this file separately under Export CSV → Private prices → Import purchase prices.' : '') +
         '\n\nSave an HTML backup first if you want to keep your current collection.')) return;
       if(cloud.enabled){
         if(!confirm('This will also REPLACE the public cloud collection for every device. Continue?')) return;
         if(cloud.saving) throw new Error('Wait for the current cloud save before importing.');
+        if(hasWishlist){
+          await savePrivateWishlist(parsed.data.META.privateWishlist);
+          restoredWishlist = true;
+          delete parsed.data.META.privateWishlist;
+        }
         await cloudSave(parsed.data);
         location.reload();
         return;
@@ -6976,7 +7088,8 @@ async function idbDelete(key){
       await htmlBackupStore('put',parsed.data);
       location.reload();
     } catch(err){
-      notify('Could not import the HTML backup: ' + err.message,null,true);
+      notify('Could not import the HTML backup: ' + err.message +
+        (restoredWishlist ? ' The wishlist was restored, but the collection restore was not confirmed. Retry or reload.' : ''),null,true);
     }
   });
   function mergedExtra(){
@@ -6996,6 +7109,11 @@ async function idbDelete(key){
       return;
     }
     if(!priceBackupAvailable()) return;
+    if((!cloud.enabled || cloud.session) && (!wishlistReady || wishlistBusy)){
+      notify('Private wishlist is unavailable or still saving. Reload or wait before exporting a complete HTML backup.',null,true);
+      return;
+    }
+    var backupWishlist = discoveryWishlist.slice();
     try {
       var filename = 'Records Collection ' + todayStamp() + '.html', fileHandle = null;
       if(typeof window.showSaveFilePicker === 'function'){
@@ -7086,7 +7204,9 @@ async function idbDelete(key){
       root.querySelector('#save-html-to-btn').disabled = false;
       root.querySelectorAll('script[src], iframe, netlify-badge, #netlify-ds-badge').forEach(function(n){ n.remove(); });
       var html = '<!doctype html>\n' + root.outerHTML;
-      html = replaceBlock(html, 'META', 'var DATA_META=' + jsJSON({ bakedAt: stamp }) + ';');
+      var backupMeta = {bakedAt:stamp};
+      if(!cloud.enabled || cloud.session) backupMeta.privateWishlist = backupWishlist;
+      html = replaceBlock(html, 'META', 'var DATA_META=' + jsJSON(backupMeta) + ';');
       html = replaceBlock(html, 'CSV', 'var CSV=' + jsJSON(snapshot.CSV) + ';');
       html = replaceBlock(html, 'EXTRA', 'var EXTRA=' + jsJSON(snapshot.EXTRA) + ';');
       html = replaceBlock(html, 'COVERS', 'var EMBEDDED_COVERS=' + jsJSON(covers) + ';');
@@ -7142,7 +7262,7 @@ async function idbDelete(key){
   });
   $('cloud-reload-btn').addEventListener('click',async function(){
     flushNotes();
-    if(cloud.saving || privatePrices.busy){ notify('Wait for the cloud save to finish before reloading.',null,true); return; }
+    if(cloud.saving || privatePrices.busy || wishlistBusy){ notify('Wait for the cloud save to finish before reloading.',null,true); return; }
     if(cloud.dirty && !confirm('Discard unsaved local changes and load the latest cloud collection? Export an HTML backup first to keep them.')) return;
     try {
       await htmlBackupStore('delete',null,cloud.pendingKey);
@@ -7154,7 +7274,7 @@ async function idbDelete(key){
   });
   $('cloud-logout-btn').addEventListener('click',async function(){
     flushNotes();
-    if(cloud.dirty || cloud.saving || privatePrices.busy){ notify('Save your pending cloud changes or load the latest collection before signing out.',null,true); return; }
+    if(cloud.dirty || cloud.saving || privatePrices.busy || wishlistBusy){ notify('Save your pending cloud changes or load the latest collection before signing out.',null,true); return; }
     try {
       await cloudRequest('/auth/v1/logout',{method:'POST'},true);
       cloudClearSession();
@@ -7175,7 +7295,7 @@ async function idbDelete(key){
   });
   window.addEventListener('beforeunload',function(event){
     flushNotes();
-    if(cloud.enabled && (cloud.dirty || cloud.saving || privatePrices.busy)){
+    if(cloud.enabled && (cloud.dirty || cloud.saving || privatePrices.busy || wishlistBusy)){
       event.preventDefault(); event.returnValue = '';
     }
   });
@@ -7336,7 +7456,7 @@ async function idbDelete(key){
   $('discovery-dlg').addEventListener('click', handleWishlistAction);
   $('wishlist-view').addEventListener('click', handleWishlistAction);
   window.addEventListener('storage', function(e){
-    if((e.key === LS_WISHLIST || e.key === null) && ($('discovery-dlg').open || state.view === 'wishlist')){ loadDiscoveryWishlist(); renderDiscoveryLists(); }
+    if(!cloud.enabled && (e.key === LS_WISHLIST || e.key === null) && ($('discovery-dlg').open || state.view === 'wishlist')){ loadDiscoveryWishlist(); renderDiscoveryLists(); }
   });
   $('discovery-btn').addEventListener('click', function(){
     loadDiscoveryWishlist(); renderDiscoveryLists();
@@ -7733,6 +7853,7 @@ async function idbDelete(key){
   }
 
   /* ---------- boot ---------- */
+  await initializeWishlist();
   initBanner();
   applyTheme();
   rebuildIndexes();

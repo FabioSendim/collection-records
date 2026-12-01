@@ -116,6 +116,29 @@ Offline HTML backups contain their prices locally and must also be kept
 private. If private storage is unavailable, owner backup export is blocked
 rather than silently omitting prices.
 
+## Private wishlist
+
+Run the updated [setup.sql](./setup.sql) and deploy the app. Sign in as owner
+to view and edit the wishlist on the hosted site. It is stored separately in
+`collection_wishlist`, with owner-only access and version-checked saves; it is
+never part of the public collection snapshot. Reload another device to see
+changes. If a save conflicts, reload before trying again.
+
+On the first owner sign-in on each browser, its existing local wishlist is
+merged into the cloud wishlist by artist and album. The old browser data is
+removed only after the merge succeeds. If migration fails, it remains in that
+browser; reload after resolving the error. A browser not yet migrated may
+reintroduce an older item that was deleted elsewhere, so migrate each device
+before cleaning up the combined list.
+
+Owner HTML backups include the wishlist and must be kept private. Restoring one
+replaces the private wishlist after confirmation, separately from the public
+collection restore. If either save fails, the app reports what was restored;
+retry with the same backup. Older HTML backups without a wishlist leave it
+unchanged. CSV exports do not include the wishlist. Signed-out HTML exports
+contain no private wishlist. Standalone HTML backups store wishlist edits in
+the browser, so save a new HTML backup to transfer later edits.
+
 ## Saving and recovery
 
 - Owner changes save automatically after a short delay. Wait for **Saved to

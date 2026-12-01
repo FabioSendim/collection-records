@@ -46,6 +46,11 @@ test('hosted build rejects missing, duplicate and reversed data markers', () => 
   }
 });
 
+test('hosted build strips a private wishlist embedded in backup metadata', () => {
+  const backup = source.replace(block(source, 'META'), 'var DATA_META={"privateWishlist":[{"title":"private wishlist marker"}]};');
+  assert.ok(!buildHostedHTML(backup).includes('private wishlist marker'));
+});
+
 test('build includes the brand logo in the Netlify publish directory', () => {
   const root = join(__dirname, '..');
   execFileSync(process.execPath, [join(root, 'scripts', 'build.js')]);
