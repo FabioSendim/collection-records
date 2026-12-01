@@ -146,6 +146,67 @@ async function openReleaseInformation(page) {
   await page.locator('#details-btn').click();
 }
 
+test('Wishlist view shares saved albums with Discovery and other tabs', async ({ page }) => {
+  const recommendations = [1, 2, 3].map(n => ({ artist: 'Wishlist Artist ' + n, title: 'Wishlist Album ' + n, reason: 'Matches the clue' }));
+  await mockCloud(page);
+  await page.route('**/.netlify/functions/discovery**', async route => {
+    const body = route.request().method() === 'POST'
+      ? { jobId: '1999999999999-' + 'c'.repeat(48) }
+      : { status: 'complete', recommendations };
+    await route.fulfill({ contentType: 'application/json', body: JSON.stringify(body) });
+  });
+  await page.goto('/hosted.html');
+  await page.locator('#q').fill('Cloud');
+  await expect(page).toHaveURL(/q=Cloud/);
+  await page.locator('#vwishlist').click();
+  await expect(page.locator('#wishlist-view')).toBeVisible();
+  await expect(page.locator('#q')).toBeHidden();
+  await expect(page.locator('#wishlist-view-list')).toContainText('Your wishlist is empty');
+  await expect(page).toHaveURL(/view=wishlist/);
+  await page.locator('#wishlist-discover').click();
+  await page.locator('#discovery-key-1').fill('jazz');
+  await page.locator('#discovery-submit').click();
+  await page.locator('#discovery-results li').first().getByRole('button', { name: /Save to wishlist/ }).click();
+  await page.locator('#discovery-wishlist summary').click();
+  await expect(page.locator('#discovery-wishlist-list')).toContainText('Wishlist Album 1');
+  await page.locator('#discovery-close').click();
+  await expect(page.locator('#wishlist-view-list')).toContainText('Wishlist Album 1');
+  await expect(page.locator('#wishlist-view-total')).toHaveText('1 album');
+  await page.reload();
+  await expect(page.locator('#wishlist-view-list')).toContainText('Wishlist Album 1');
+  await page.locator('#wishlist-view-list button').click();
+  await expect(page.locator('#wishlist-view-list')).toContainText('Your wishlist is empty');
+  await expect(page.locator('#wishlist-view-title')).toBeFocused();
+  await page.locator('#wishlist-discover').click();
+  await page.locator('#discovery-wishlist summary').click();
+  await expect(page.locator('#discovery-wishlist-list')).toContainText('Your wishlist is empty');
+  await page.locator('#discovery-close').click();
+
+  const other = await page.context().newPage();
+  try {
+    await mockCloud(other);
+    await other.goto('/hosted.html');
+    await other.evaluate(() => localStorage.setItem('rcDiscoveryWishlist_v1', JSON.stringify([{
+      artist: 'Other Artist', title: 'Other Album', reason: 'New discovery', keys: ['jazz'], savedAt: '2026-01-01T00:00:00.000Z'
+    }])));
+    await expect(page.locator('#wishlist-view-list')).toContainText('Other Album');
+    await other.evaluate(() => localStorage.setItem('rcDiscoveryWishlist_v1', 'invalid'));
+    await expect(page.locator('#wishlist-view-list')).toContainText('Could not load your wishlist');
+    await expect(page.locator('#notice')).toContainText('Existing saved data has not been changed');
+    expect(await page.evaluate(() => localStorage.getItem('rcDiscoveryWishlist_v1'))).toBe('invalid');
+  } finally { await other.close(); }
+  await page.setViewportSize({ width: 700, height: 844 });
+  await expect(page.locator('.seg button:visible')).toHaveText(['Records', 'CDs', 'Artists', 'Labels', 'Jazz styles', 'Wishlist', 'Table']);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(700);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.locator('#mobile-more > summary').click();
+  await expect(page.locator('#mobile-more #vwishlist')).toBeVisible();
+  await expect(page.locator('#mobile-more')).toHaveAttribute('data-view', 'wishlist');
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+  await page.locator('#vgrid').click();
+  await expect(page.locator('#q')).toHaveValue('Cloud');
+});
+
 test('Discovery reveals optional clues one at a time and submits them', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   let releaseFirst, requests = [];
@@ -2708,6 +2769,7 @@ test('HTML exported from the hosted shell contains current data and opens offlin
   await page.setViewportSize({ width: 1152, height: 900 });
   await expect(page.locator('.bar > #chips')).toBeVisible();
   await expect(page.locator('.seg #vjazz')).toBeVisible();
+  await expect(page.locator('.seg #vwishlist')).toBeVisible();
   await expect(page.locator('.listening-row #random')).toBeVisible();
   await expect(page.locator('#mobile-more')).toBeHidden();
 });

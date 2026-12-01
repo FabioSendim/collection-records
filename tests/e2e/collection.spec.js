@@ -327,7 +327,7 @@ test('mobile browsing uses two rows, More actions and removable genre filters', 
   expect(search.width).toBeGreaterThan(filters.width);
 
   await page.locator('#mobile-more > summary').click();
-  for (const id of ['random', 'discovery-btn', 'vjazz', 'collection-tools']) {
+  for (const id of ['random', 'discovery-btn', 'vjazz', 'vwishlist', 'collection-tools']) {
     await expect(page.locator('#mobile-more #' + id)).toBeVisible();
   }
   await page.locator('#random').click();
@@ -442,7 +442,7 @@ test('responsive header stays compact with visible artwork and restores desktop 
       expect(layout.themeBorder).toBe(1);
       await expect(page.locator('.bar > #chips')).toBeVisible();
       await expect(page.locator('.seg #vjazz')).toBeVisible();
-      await expect(page.locator('.seg button:visible')).toHaveText(['Records', 'CDs', 'Artists', 'Labels', 'Jazz styles', 'Table']);
+      await expect(page.locator('.seg button:visible')).toHaveText(['Records', 'CDs', 'Artists', 'Labels', 'Jazz styles', 'Wishlist', 'Table']);
       await expect(page.locator('.listening-row #queue-btn')).toBeVisible();
     }
   }

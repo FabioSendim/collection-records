@@ -931,7 +931,7 @@ dl.facts .p:hover,.a-timeline .p:hover{text-decoration-color:currentColor}
   .bar .seg button{flex:1;font-size:12px}
   .bar .mobile-more{grid-area:more;min-width:0}
   .mobile-more>summary{min-height:44px;font-size:12px;padding:0 12px}
-  .mobile-more[data-view="jazz"]>summary{border-color:var(--accent);color:var(--accent)}
+  .mobile-more:is([data-view="jazz"],[data-view="wishlist"])>summary{border-color:var(--accent);color:var(--accent)}
   .bar #filters-btn{grid-area:filters;justify-content:center}
   .bar .search kbd{display:none}
   .bar .search input{padding-right:12px}
@@ -963,12 +963,12 @@ dl.facts .p:hover,.a-timeline .p:hover{text-decoration-color:currentColor}
   .wrap{gap:15px}
   .bar{padding:12px}
 }
-.bar:is([data-view="artists"],[data-view="labels"],[data-view="jazz"]){grid-template-areas:"views tools"}
-.bar:is([data-view="artists"],[data-view="labels"],[data-view="jazz"]) .search,.bar:is([data-view="artists"],[data-view="labels"],[data-view="jazz"]) .listening-row,
-.bar:is([data-view="artists"],[data-view="labels"],[data-view="jazz"]) #chips,.bar:is([data-view="artists"],[data-view="labels"],[data-view="jazz"]) #filter-home,
-.bar:is([data-view="artists"],[data-view="labels"],[data-view="jazz"]) #filters-btn{display:none}
+.bar:is([data-view="artists"],[data-view="labels"],[data-view="jazz"],[data-view="wishlist"]){grid-template-areas:"views tools"}
+.bar:is([data-view="artists"],[data-view="labels"],[data-view="jazz"],[data-view="wishlist"]) .search,.bar:is([data-view="artists"],[data-view="labels"],[data-view="jazz"],[data-view="wishlist"]) .listening-row,
+.bar:is([data-view="artists"],[data-view="labels"],[data-view="jazz"],[data-view="wishlist"]) #chips,.bar:is([data-view="artists"],[data-view="labels"],[data-view="jazz"],[data-view="wishlist"]) #filter-home,
+.bar:is([data-view="artists"],[data-view="labels"],[data-view="jazz"],[data-view="wishlist"]) #filters-btn{display:none}
 @media(max-width:600px){
-  .bar:is([data-view="artists"],[data-view="labels"],[data-view="jazz"]){grid-template-areas:"views more"}
+  .bar:is([data-view="artists"],[data-view="labels"],[data-view="jazz"],[data-view="wishlist"]){grid-template-areas:"views more"}
   .bar .seg button{padding-left:4px;padding-right:4px;font-size:11px}
 }
 </style>
@@ -1108,6 +1108,7 @@ dl.facts .p:hover,.a-timeline .p:hover{text-decoration-color:currentColor}
         <button type="button" id="vartists" aria-pressed="false">Artists</button>
         <button type="button" id="vlabels" aria-pressed="false">Labels</button>
         <button type="button" id="vjazz" aria-pressed="false">Jazz styles</button>
+        <button type="button" id="vwishlist" aria-pressed="false">Wishlist</button>
         <button type="button" id="vtable" aria-pressed="false">Table</button>
       </div>
       <button type="button" class="btn mobile-only" id="filters-btn" aria-haspopup="dialog" aria-controls="filters-dlg">Filters · 1</button>
@@ -1226,6 +1227,14 @@ dl.facts .p:hover,.a-timeline .p:hover{text-decoration-color:currentColor}
     <label class="search artists-view-search"><span class="sr">Search labels</span><input id="labels-view-search" type="search" placeholder="Search labels" autocomplete="off"></label>
     <nav class="labels-view-nav" id="labels-view-nav" aria-label="Filter labels by first letter"></nav>
     <ul class="labels-view-list" id="labels-view-list"></ul>
+  </section>
+  <section class="artists-view" id="wishlist-view" aria-labelledby="wishlist-view-title" hidden="">
+    <div class="artists-view-intro">
+      <div><h2 id="wishlist-view-title" tabindex="-1">Wishlist</h2><p>Saved in this browser, separate from your collection.</p></div>
+      <span class="artists-view-total" id="wishlist-view-total" aria-live="polite"></span>
+    </div>
+    <div><button type="button" class="btn ghost" id="wishlist-discover">Discover albums</button></div>
+    <ol class="discovery-list" id="wishlist-view-list" aria-label="Discovery wishlist"></ol>
   </section>
   <div id="out"></div>
 </div>
@@ -1547,7 +1556,7 @@ dl.facts .p:hover,.a-timeline .p:hover{text-decoration-color:currentColor}
       </div>
       <p>Notes save automatically on this device. Use Collection tools to export a backup. Play next is a listening list, not an audio player.</p>
       <p>Collection status appears during saves and when something needs attention. Successful save messages disappear after a few seconds.</p>
-      <p>On phones, More contains Random, Discovery, Jazz styles and Collection tools. Filters contains a genre dropdown with collection counts and sorting; active filters can be removed beside the results. Play next appears beside the results when the queue has records.</p>
+      <p>On phones, More contains Random, Discovery, Jazz styles, Wishlist and Collection tools. Filters contains a genre dropdown with collection counts and sorting; active filters can be removed beside the results. Play next appears beside the results when the queue has records.</p>
       <p>Records and CDs count releases, not individual discs. Every release containing CDs is included in the CD count. Releases containing vinyl and CDs appear in both views but are saved only once.</p>
       <p>Jazz styles groups albums by subgenre, with sections ordered by approximate origins. It shows all jazz records independently of collection filters, which remain in place when you return to your records. Styles overlap: an album can appear in more than one section, regardless of recording year. Fetch missing style metadata from the Jazz styles view, or open Jazz styles in record details to review or correct a classification. Unclassified albums remain visible. Recording years can be edited in record or CD details and appear in the artist timeline. CSV and HTML backups include manual classifications and recording-date edits.</p>
       <h3>Collection</h3>
@@ -3234,7 +3243,7 @@ async function idbDelete(key){
     var view = new URLSearchParams(raw).get('view');
     if(view === 'timeline') view = 'jazz';
     if(view === 'cdmockup') view = 'cd';
-    if(['grid','table','jazz','cd','artists','labels'].indexOf(view) >= 0) setView(view);
+    if(['grid','table','jazz','cd','artists','labels','wishlist'].indexOf(view) >= 0) setView(view);
     raw.split('&').forEach(function(kv){
       var eq = kv.indexOf('='); if(eq<0) return;
       var k = decodeURIComponent(kv.slice(0,eq)), v = decodeURIComponent(kv.slice(eq+1));
@@ -3318,7 +3327,7 @@ async function idbDelete(key){
   }
   function showOnly(kind, key){
     closeAll();
-    if(state.view === 'artists' || state.view === 'labels' || state.view === 'jazz') setView('grid');
+    if(state.view === 'artists' || state.view === 'labels' || state.view === 'jazz' || state.view === 'wishlist') setView('grid');
     resetFilters();
     if(kind === 'artist') state.who = key; else state.lab = key;
     render();
@@ -3331,7 +3340,7 @@ async function idbDelete(key){
   var chipsEl = $('chips'), genreSelect = $('genre-select');
   var qEl = $('q'), sortEl = $('sort'), dirEl = $('dir'), tierElSel = $('tier'),
       fmtEl = $('fmt'), missingEl = $('missing'), monoEl = $('mono'), lessEl = $('less');
-  var vGrid = $('vgrid'), vTable = $('vtable'), vCd = $('vcd'), vJazz = $('vjazz'), vArtists = $('vartists'), vLabels = $('vlabels');
+  var vGrid = $('vgrid'), vTable = $('vtable'), vCd = $('vcd'), vJazz = $('vjazz'), vWishlist = $('vwishlist'), vArtists = $('vartists'), vLabels = $('vlabels');
   var artistsDlg = $('artists-dlg'), labelsDlg = $('labels-dlg');
 
   function computeVisible(){
@@ -3744,6 +3753,7 @@ async function idbDelete(key){
     vTable.setAttribute('aria-pressed', String(state.view==='table'));
     vCd.setAttribute('aria-pressed', String(state.view==='cd'));
     vJazz.setAttribute('aria-pressed', String(state.view==='jazz'));
+    vWishlist.setAttribute('aria-pressed', String(state.view==='wishlist'));
     vArtists.setAttribute('aria-pressed', String(state.view==='artists'));
     vLabels.setAttribute('aria-pressed', String(state.view==='labels'));
   }
@@ -3752,11 +3762,17 @@ async function idbDelete(key){
     out.textContent = '';
   }
   function render(){
-    var artists = state.view === 'artists', labels = state.view === 'labels', jazz = state.view === 'jazz';
+    var artists = state.view === 'artists', labels = state.view === 'labels', jazz = state.view === 'jazz', wishlist = state.view === 'wishlist';
     document.querySelector('.bar').dataset.view = state.view;
-    $('artists-view').hidden = !artists; $('labels-view').hidden = !labels;
-    out.hidden = artists || labels; resultsRow.hidden = artists || labels || jazz;
+    $('artists-view').hidden = !artists; $('labels-view').hidden = !labels; $('wishlist-view').hidden = !wishlist;
+    out.hidden = artists || labels || wishlist; resultsRow.hidden = artists || labels || jazz || wishlist;
     syncViewButtons();
+    if(wishlist){
+      document.querySelector('.bar').setAttribute('aria-label','Browse wishlist');
+      loadDiscoveryWishlist(); renderDiscoveryLists();
+      syncMobileControls(); saveState(); writeHash();
+      return;
+    }
     if(artists || labels){
       document.querySelector('.bar').setAttribute('aria-label',artists ? 'Find artists' : 'Find labels');
       if(artists) renderArtistsView(); else renderLabelsView();
@@ -5122,19 +5138,24 @@ async function idbDelete(key){
   function renderDiscoveryLists(){
     var focused = document.activeElement;
     var focusKey = focused && focused.dataset.albumKey, focusAction = focused && focused.dataset.wishlistAction;
-    var results = $('discovery-results'), list = $('discovery-wishlist-list');
-    results.textContent = ''; list.textContent = '';
+    var viewFocused = focused && $('wishlist-view').contains(focused);
+    var results = $('discovery-results'), list = $('discovery-wishlist-list'), viewList = $('wishlist-view-list');
+    results.textContent = ''; list.textContent = ''; viewList.textContent = '';
     discoveryPicks.forEach(function(r){ results.append(discoveryCard(r,false)); });
     $('discovery-wishlist-summary').textContent = wishlistReady ? 'Wishlist ('+discoveryWishlist.length+')' : 'Wishlist (unavailable)';
-    if(!wishlistReady) list.append(el('li','','Could not load your wishlist. Close and reopen Discovery to retry. Existing saved data is kept.'));
-    else if(!discoveryWishlist.length) list.append(el('li','','Your wishlist is empty. Save an album from Discovery to return to it later.'));
-    else discoveryWishlist.forEach(function(r){ list.append(discoveryCard(r,true)); });
+    $('wishlist-view-total').textContent = wishlistReady ? plural(discoveryWishlist.length,'album') : 'Unavailable';
+    [list,viewList].forEach(function(target){
+      if(!wishlistReady) target.append(el('li','','Could not load your wishlist. Reopen it to retry. Existing saved data is kept.'));
+      else if(!discoveryWishlist.length) target.append(el('li','','Your wishlist is empty. Save an album from Discovery to return to it later.'));
+      else discoveryWishlist.forEach(function(r){ target.append(discoveryCard(r,true)); });
+    });
     if(focusKey){
-      var replacement = Array.from($('discovery-dlg').querySelectorAll('button[data-album-key]')).find(function(b){
+      var container = viewFocused ? $('wishlist-view') : $('discovery-dlg');
+      var replacement = Array.from(container.querySelectorAll('button[data-album-key]')).find(function(b){
         return b.dataset.albumKey === focusKey && b.dataset.wishlistAction === focusAction && !b.disabled;
       });
-      if(!replacement && focusAction === 'remove') replacement = list.querySelector('button');
-      (replacement || $('discovery-wishlist-summary')).focus({preventScroll:true});
+      if(!replacement && focusAction === 'remove') replacement = (viewFocused ? viewList : list).querySelector('button');
+      (replacement || (viewFocused ? $('wishlist-view-title') : $('discovery-wishlist-summary'))).focus({preventScroll:true});
     }
   }
   function handleWishlistAction(e){
@@ -6713,6 +6734,7 @@ async function idbDelete(key){
       root.querySelector('.bar').removeAttribute('data-view');
       root.querySelector('#artists-view').hidden = true;
       root.querySelector('#labels-view').hidden = true;
+      root.querySelector('#wishlist-view').hidden = true;
       root.querySelector('#out').hidden = false;
       root.querySelector('.results-row').hidden = false;
       root.querySelector('#artists-view-search').value = '';
@@ -6727,7 +6749,7 @@ async function idbDelete(key){
       root.querySelector('#collection-tools').removeAttribute('open');
       var scannerScript = root.querySelector('#barcode-scanner-library'); if(scannerScript) scannerScript.remove();
       root.removeAttribute('data-theme');
-      ['out','artists-view-grid','artists-view-total','labels-view-nav','labels-view-list','labels-view-total','stats','chips','genre-select','count','dlg','artist-dlg','artists-list','labels-list','artists-meta','labels-meta','add-preview',
+      ['out','artists-view-grid','artists-view-total','labels-view-nav','labels-view-list','labels-view-total','wishlist-view-list','wishlist-view-total','stats','chips','genre-select','count','dlg','artist-dlg','artists-list','labels-list','artists-meta','labels-meta','add-preview',
        'add-barcode-results','add-camera-status','folder-suggest','folder-list-inline','covers-log','photos-log','cover-choices','cover-picker-status','add-status','export-status','queue-list','notice-message','random-status','discovery-results','discovery-status','discovery-wishlist-list','jazz-fetch-log','jazz-fetch-status'].forEach(function(id){
         var n = root.querySelector('#' + id); if(n) n.textContent = '';
       });
@@ -6888,7 +6910,7 @@ async function idbDelete(key){
       root.querySelector('.search'),root.querySelector('.seg'),
       root.querySelector('#filters-btn'),root.querySelector('#collection-tools')
     );
-    bar.querySelector('.seg').append(root.querySelector('#vartists'),root.querySelector('#vlabels'),root.querySelector('#vjazz'),root.querySelector('#vtable'));
+    bar.querySelector('.seg').append(root.querySelector('#vartists'),root.querySelector('#vlabels'),root.querySelector('#vjazz'),root.querySelector('#vwishlist'),root.querySelector('#vtable'));
     bar.querySelector('.listening-row').append(
       root.querySelector('#random'),root.querySelector('#discovery-btn'),root.querySelector('#queue-btn')
     );
@@ -6925,7 +6947,7 @@ async function idbDelete(key){
     genreFilters.hidden = !mobileLayout.matches;
     if(mobileLayout.matches){
       document.querySelector('.row1').prepend(segment,moreEl);
-      moreActions.append($('random'),$('discovery-btn'),vJazz);
+      moreActions.append($('random'),$('discovery-btn'),vJazz,vWishlist);
       morePanel.append($('collection-tools'));
       genreFilters.append(chipsEl);
       chipsEl.hidden = true;
@@ -6941,7 +6963,7 @@ async function idbDelete(key){
     syncMobileControls();
     document.querySelector('.bar').setAttribute('data-controls-ready','');
     if(moreEl.contains(focused)){
-      var focusTarget = mobileLayout.matches ? moreSummary : state.view === 'cd' ? vCd : state.view === 'jazz' ? vJazz : state.view === 'artists' ? vArtists : state.view === 'labels' ? vLabels : vGrid;
+      var focusTarget = mobileLayout.matches ? moreSummary : state.view === 'cd' ? vCd : state.view === 'jazz' ? vJazz : state.view === 'wishlist' ? vWishlist : state.view === 'artists' ? vArtists : state.view === 'labels' ? vLabels : vGrid;
       focusTarget.focus({preventScroll:true});
     } else if(focused && focused !== document.body && focused.getClientRects().length){
       focused.focus({preventScroll:true});
@@ -7022,8 +7044,9 @@ async function idbDelete(key){
     $('discovery-key-'+n).focus();
   });
   $('discovery-dlg').addEventListener('click', handleWishlistAction);
+  $('wishlist-view').addEventListener('click', handleWishlistAction);
   window.addEventListener('storage', function(e){
-    if((e.key === LS_WISHLIST || e.key === null) && $('discovery-dlg').open){ loadDiscoveryWishlist(); renderDiscoveryLists(); }
+    if((e.key === LS_WISHLIST || e.key === null) && ($('discovery-dlg').open || state.view === 'wishlist')){ loadDiscoveryWishlist(); renderDiscoveryLists(); }
   });
   $('discovery-btn').addEventListener('click', function(){
     loadDiscoveryWishlist(); renderDiscoveryLists();
@@ -7035,6 +7058,7 @@ async function idbDelete(key){
     }
     $('discovery-dlg').showModal(); moveNotice();
   });
+  $('wishlist-discover').addEventListener('click',function(){ $('discovery-btn').click(); });
   $('random-pick').addEventListener('click', function(){ randomPick($('random-mode').value); });
   var jazzFetchRunning = false, jazzFetchStop = false, jazzFetchQueue = [];
   function missingJazzMetadata(list){
@@ -7111,6 +7135,7 @@ async function idbDelete(key){
   vTable.addEventListener('click', function(){ setView('table'); render(); });
   vCd.addEventListener('click', function(){ setView('cd'); render(); });
   vJazz.addEventListener('click', function(){ setView('jazz'); render(); });
+  vWishlist.addEventListener('click', function(){ setView('wishlist'); render(); });
   vArtists.addEventListener('click', function(){ setView('artists'); render(); });
   vLabels.addEventListener('click', function(){ setView('labels'); render(); });
   $('artists-view-search').addEventListener('input',function(){ artistsViewLimit = 60; renderArtistsView(); });
@@ -7143,7 +7168,7 @@ async function idbDelete(key){
   });
   function showFolder(f){
     closeAll();
-    if(state.view === 'artists' || state.view === 'labels' || state.view === 'jazz') setView('grid');
+    if(state.view === 'artists' || state.view === 'labels' || state.view === 'jazz' || state.view === 'wishlist') setView('grid');
     state.folder = f; state.who = ''; state.lab = '';
     syncChips(); render();
     window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -7359,7 +7384,7 @@ async function idbDelete(key){
       return;
     }
     if(e.key==='/' && !typing){
-      if(state.view === 'jazz') return;
+      if(state.view === 'jazz' || state.view === 'wishlist') return;
       e.preventDefault();
       var search = state.view === 'artists' ? $('artists-view-search') : state.view === 'labels' ? $('labels-view-search') : qEl;
       search.focus(); search.select(); return;
