@@ -28,9 +28,10 @@ function collectionPayload() {
   };
 }
 
-async function mockCloud(page, { status = 200, published = true, payload = collectionPayload(), assetGate, onAssets, owner = false, onSave, allowAssetRehash = false, prices = {}, onPriceSave, priceLoadFailure = false, priceSaveFailure, priceSaveGate, wishlistState = { version: 0, items: [] }, wishlistLoadFailure = false, wishlistSaveFailure = false } = {}) {
+async function mockCloud(page, { status = 200, published = true, payload = collectionPayload(), assetGate, onAssets, owner = false, onSave, onCollectionRequest, allowAssetRehash = false, prices = {}, onPriceSave, priceLoadFailure = false, priceSaveFailure, priceSaveGate, wishlistState = { version: 0, items: [] }, wishlistLoadFailure = false, wishlistSaveFailure = false } = {}) {
   const assets = new Map();
   let version = published ? 1 : 0;
+  let serverPayload = payload;
   let priceVersion = 0;
   await page.route(CLOUD_ORIGIN + '/**', async route => {
     const url = new URL(route.request().url());
@@ -49,7 +50,7 @@ async function mockCloud(page, { status = 200, published = true, payload = colle
     if (url.pathname === '/rest/v1/collection_state') {
       body = status !== 200 ? { message: 'Test cloud outage' } : [{
         version,
-        payload: published ? payload : null
+        payload: published ? serverPayload : null
       }];
     } else if (url.pathname === '/rest/v1/collection_assets') {
       if (route.request().method() === 'POST') {
@@ -107,14 +108,28 @@ async function mockCloud(page, { status = 200, published = true, payload = colle
       body = wishlistState;
     } else if (owner && url.pathname === '/auth/v1/user') {
       body = { id: 'e585fe35-5450-4588-b33a-0098fbf93415' };
-    } else if (owner && url.pathname === '/rest/v1/rpc/save_collection') {
+    } else if (owner && ['/rest/v1/rpc/save_collection', '/rest/v1/rpc/save_collection_delta'].includes(url.pathname)) {
       const request = route.request().postDataJSON();
       expect(request.expected_version).toBe(version);
-      const saved = request.new_payload;
+      if (onCollectionRequest) onCollectionRequest(url.pathname, route.request().postData());
+      let saved = request.new_payload;
+      if (url.pathname.endsWith('_delta')) {
+        const extra = structuredClone(serverPayload.EXTRA);
+        for (const [kind, change] of Object.entries(request.extra_changes)) {
+          if (change === null) delete extra[kind];
+          else {
+            extra[kind] ||= {};
+            for (const key of change.remove) delete extra[kind][key];
+            Object.assign(extra[kind], change.set);
+          }
+        }
+        saved = { ...request.new_fields, EXTRA: extra };
+      }
       if (!allowAssetRehash) {
         expect(saved.COVERS).toEqual(expect.objectContaining(payload.COVERS));
         expect(saved.PORTRAITS).toEqual(expect.objectContaining(payload.PORTRAITS));
       }
+      serverPayload = saved;
       if (onSave) onSave(saved);
       body = { version: ++version };
     } else {
@@ -554,6 +569,7 @@ test('owner HTML backup restores wishlist without publishing it', async ({ page,
   await expect.poll(() => wishlistState.items.length).toBe(0);
   page.on('dialog', dialog => dialog.accept());
   await Promise.all([page.waitForEvent('load'), page.locator('#import-html-file').setInputFiles(backupPath)]);
+  await page.locator('#vwishlist').click();
   await expect(page.locator('#wishlist-view-list')).toContainText('Backup Album');
   expect(wishlistState.items).toEqual([saved]);
   expect(publicSave.META.privateWishlist).toBeUndefined();
@@ -872,7 +888,7 @@ test('collection status appears for saves and errors, then hides after success',
   let attempts = 0;
   await seedOwner(page);
   await mockCloud(page, { owner: true });
-  await page.route(CLOUD_ORIGIN + '/rest/v1/rpc/save_collection', async route => {
+  await page.route(CLOUD_ORIGIN + '/rest/v1/rpc/save_collection{,_delta}', async route => {
     attempts++;
     if (attempts === 1) {
       await gate;
@@ -941,13 +957,14 @@ test('a database timeout is retried without losing an edit', async ({ page }) =>
   let attempts = 0, saved;
   await seedOwner(page);
   await mockCloud(page, { owner: true });
-  await page.route(CLOUD_ORIGIN + '/rest/v1/rpc/save_collection', async route => {
+  await page.route(CLOUD_ORIGIN + '/rest/v1/rpc/save_collection{,_delta}', async route => {
     attempts++;
     if (attempts === 1) {
       await route.fulfill({ status: 500, headers: { 'access-control-allow-origin': '*', 'content-type': 'application/json' },
         body: JSON.stringify({ code: '57014', message: 'canceling statement due to statement timeout' }) });
     } else {
-      saved = route.request().postDataJSON().new_payload;
+      const request = route.request().postDataJSON();
+      saved = request.new_payload || request.new_fields;
       await route.fulfill({ status: 200, headers: { 'access-control-allow-origin': '*', 'content-type': 'application/json' }, body: JSON.stringify({ version: 2 }) });
     }
   });
@@ -961,6 +978,32 @@ test('a database timeout is retried without losing an edit', async ({ page }) =>
   await expect(page.locator('#cloud-status')).toContainText('Saved to cloud');
   expect(attempts).toBe(2);
   expect(saved.CSV).toContain('1999');
+});
+
+test('ordinary edits send small deltas and retain large unchanged metadata across saves', async ({ page }) => {
+  const payload = collectionPayload();
+  payload.EXTRA = structuredClone(EXTRA);
+  payload.EXTRA.summaries['999998'] = { text: 'x'.repeat(4_000_000), src: 'test' };
+  const requests = [], saved = [];
+  await seedOwner(page);
+  await mockCloud(page, { owner: true, payload, onSave: value => saved.push(value),
+    onCollectionRequest: (path, body) => requests.push({ path, bytes: Buffer.byteLength(body) }) });
+  await page.goto('/hosted.html');
+  await expect(page.locator('#cloud-status')).toContainText('Owner signed in');
+  await page.locator('#out .tile').click();
+  await page.locator('#dlg .recording-fold summary').click();
+  for (const year of ['1999', '2000']) {
+    await page.locator('#recording-year').fill(year);
+    await page.getByRole('button', { name: 'Save recording year' }).click();
+    await expect.poll(() => saved.length).toBe(year === '1999' ? 1 : 2);
+    await expect(page.locator('#cloud-status')).toContainText('Saved to cloud');
+  }
+  expect(requests.map(request => request.path)).toEqual([
+    '/rest/v1/rpc/save_collection_delta', '/rest/v1/rpc/save_collection_delta'
+  ]);
+  expect(requests.every(request => request.bytes < 20_000)).toBe(true);
+  expect(saved[1].EXTRA.summaries['999998'].text.length).toBe(4_000_000);
+  expect(saved[1].CSV).toContain('2000');
 });
 
 test('chooses a Discogs image for a shared release and saves it to the cloud', async ({ page }) => {
@@ -1356,7 +1399,7 @@ test('release information stops after the current release and surfaces a cloud s
   await seedOwner(page);
   await mockCloud(page, { owner: true, payload });
   let saveAttempts = 0;
-  await page.route(CLOUD_ORIGIN + '/rest/v1/rpc/save_collection', route => {
+  await page.route(CLOUD_ORIGIN + '/rest/v1/rpc/save_collection{,_delta}', route => {
     saveAttempts++;
     return route.fulfill(saveAttempts === 1
       ? { status: 503, headers: { 'access-control-allow-origin': '*', 'content-type': 'application/json' }, body: JSON.stringify({ message: 'Test save failure' }) }

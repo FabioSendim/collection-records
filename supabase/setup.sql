@@ -206,4 +206,70 @@ $$;
 revoke all on function public.save_collection(bigint, jsonb) from public, anon;
 grant execute on function public.save_collection(bigint, jsonb) to authenticated;
 
+-- Apply metadata changes against the version the browser loaded. The existing
+-- full-snapshot save remains available for initial publication and old clients.
+create or replace function public.save_collection_delta(
+  expected_version bigint,
+  new_fields jsonb,
+  extra_changes jsonb
+)
+returns jsonb
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  current_payload jsonb;
+  extra jsonb;
+  change record;
+  removed text[];
+  saved public.collection_state;
+begin
+  if auth.uid() is distinct from 'e585fe35-5450-4588-b33a-0098fbf93415'::uuid then
+    raise exception 'Only the collection owner can save changes.' using errcode = '42501';
+  end if;
+  if expected_version is null or expected_version < 1
+    or new_fields is null or pg_catalog.jsonb_typeof(new_fields) <> 'object'
+    or new_fields ? 'EXTRA'
+    or extra_changes is null or pg_catalog.jsonb_typeof(extra_changes) <> 'object' then
+    raise exception 'Invalid collection delta or version.' using errcode = '22023';
+  end if;
+
+  select payload into current_payload from public.collection_state
+  where id = true and version = expected_version for update;
+  if not found then
+    raise exception 'The collection changed on another device. Reload before saving.' using errcode = '40001';
+  end if;
+  extra := current_payload->'EXTRA';
+  if extra is null or pg_catalog.jsonb_typeof(extra) <> 'object' then
+    raise exception 'Invalid existing collection metadata.' using errcode = '22023';
+  end if;
+
+  for change in select key, value from pg_catalog.jsonb_each(extra_changes) loop
+    if change.value = 'null'::jsonb then
+      extra := extra - change.key;
+    else
+      if pg_catalog.jsonb_typeof(change.value) <> 'object'
+        or pg_catalog.jsonb_typeof(change.value->'set') is distinct from 'object'
+        or pg_catalog.jsonb_typeof(change.value->'remove') is distinct from 'array'
+        or (extra ? change.key and pg_catalog.jsonb_typeof(extra->change.key) <> 'object')
+        or exists (select 1 from pg_catalog.jsonb_array_elements(change.value->'remove') as item(value)
+                   where pg_catalog.jsonb_typeof(item.value) <> 'string') then
+        raise exception 'Invalid collection metadata delta.' using errcode = '22023';
+      end if;
+      select coalesce(pg_catalog.array_agg(item.value #>> '{}'), array[]::text[])
+        into removed from pg_catalog.jsonb_array_elements(change.value->'remove') as item(value);
+      extra := pg_catalog.jsonb_set(extra, array[change.key],
+        (coalesce(extra->change.key, '{}'::jsonb) - removed) || (change.value->'set'), true);
+    end if;
+  end loop;
+
+  saved := public.save_collection(expected_version, new_fields || pg_catalog.jsonb_build_object('EXTRA', extra));
+  return pg_catalog.jsonb_build_object('version', saved.version);
+end;
+$$;
+
+revoke all on function public.save_collection_delta(bigint, jsonb, jsonb) from public, anon;
+grant execute on function public.save_collection_delta(bigint, jsonb, jsonb) to authenticated;
+
 commit;

@@ -1935,7 +1935,7 @@ async function idbDelete(key){
     owner:'e585fe35-5450-4588-b33a-0098fbf93415',
     session:null, rememberSession:false, ready:false, published:false, version:0, dirty:false, saving:false,
     conflict:false, generation:0, timer:null, pendingKey:'collection-cloud-pending-v1', pendingSaved:false,
-    onlineRetryPending:false, statusTimer:null,
+    onlineRetryPending:false, statusTimer:null, baseline:null,
     knownAssets:new Set(), hashes:new Map(), persistence:Promise.resolve(),
     artwork:{assets:new Map(),pending:new Map(),failures:new Map(),queue:[],active:0,timer:null,observer:null,total:0,cacheError:false,exporting:false}
   };
@@ -2202,6 +2202,7 @@ async function idbDelete(key){
       var rows = await cloudRequest('/rest/v1/collection_state?id=eq.true&select=version,payload,updated_at');
       if(!Array.isArray(rows) || rows.length !== 1) throw new Error('Run the Supabase setup SQL before using cloud storage.');
       cloud.version = rows[0].version; cloud.published = !!rows[0].payload;
+      cloud.baseline = cloud.published ? JSON.parse(JSON.stringify(rows[0].payload)) : null;
       var data = cloud.published ? await cloudDecode(rows[0].payload) : null;
       if(cloud.session){
         var pending = await htmlBackupStore('get',null,cloud.pendingKey);
@@ -2301,14 +2302,36 @@ async function idbDelete(key){
     }
     return JSON.stringify(value);
   }
-  async function cloudCommit(payload, expectedVersion){
-    var options = {
-      method:'POST',body:JSON.stringify({expected_version:expectedVersion,new_payload:payload})
-    };
+  function cloudMetadataDelta(previous, current){
+    function isMap(value){ return value && typeof value === 'object' && !Array.isArray(value); }
+    if(!isMap(previous) || !isMap(current)) return null;
+    var changes = Object.create(null);
+    for(var kind of new Set(Object.keys(previous).concat(Object.keys(current)))){
+      if(!Object.prototype.hasOwnProperty.call(current,kind)){ changes[kind] = null; continue; }
+      var before = previous[kind], after = current[kind];
+      if(!isMap(after) || (before !== undefined && !isMap(before))) return null;
+      var set = Object.create(null), remove = [];
+      before = before || {};
+      Object.keys(after).forEach(function(key){
+        if(!Object.prototype.hasOwnProperty.call(before,key) || stableCloudJSON(before[key]) !== stableCloudJSON(after[key])) set[key] = after[key];
+      });
+      Object.keys(before).forEach(function(key){ if(!Object.prototype.hasOwnProperty.call(after,key)) remove.push(key); });
+      if(Object.keys(set).length || remove.length || !Object.prototype.hasOwnProperty.call(previous,kind)) changes[kind] = {set:set,remove:remove};
+    }
+    return changes;
+  }
+  async function cloudCommit(payload, expectedVersion, baseline){
+    var delta = baseline && cloudMetadataDelta(baseline.EXTRA,payload.EXTRA);
+    var fields = Object.assign({},payload);
+    delete fields.EXTRA;
+    var fullBody = JSON.stringify({expected_version:expectedVersion,new_payload:payload});
+    var deltaBody = delta && JSON.stringify({expected_version:expectedVersion,new_fields:fields,extra_changes:delta});
+    var useDelta = deltaBody && deltaBody.length < fullBody.length;
+    var options = {method:'POST',body:useDelta ? deltaBody : fullBody};
     try {
-      return await cloudRequest('/rest/v1/rpc/save_collection',options,true);
+      return await cloudRequest(useDelta ? '/rest/v1/rpc/save_collection_delta' : '/rest/v1/rpc/save_collection',options,true);
     } catch(err){
-      if(err.code === '40001' || (Number.isInteger(err.status) && err.status < 500)) throw err;
+      if(err.code === '40001' || err.code === '57014' || (Number.isInteger(err.status) && err.status < 500)) throw err;
       var rows;
       try {
         rows = await cloudRequest('/rest/v1/collection_state?id=eq.true&select=version,payload');
@@ -2329,13 +2352,14 @@ async function idbDelete(key){
     }
   }
   async function cloudWrite(data, expectedVersion){
-    var delays = [2000,5000], phase;
+    var delays = [2000,5000], phase, payload;
     for(var attempt=0;;attempt++){
       try {
         phase = 'Uploading artwork';
-        var payload = await cloudEncode(data);
+        if(!payload) payload = JSON.parse(JSON.stringify(await cloudEncode(data)));
         phase = 'Saving collection';
-        return await cloudCommit(payload,expectedVersion);
+        var row = await cloudCommit(payload,expectedVersion,cloud.baseline);
+        return {row:row,payload:payload};
       } catch(err){
         err.cloudPhase = phase;
         if(err.code !== '57014' || attempt >= delays.length) throw err;
@@ -2357,10 +2381,10 @@ async function idbDelete(key){
     cloudStatus('Saving collection to cloud. Keep this page open...');
     try {
       await cloudPersist(data);
-      var row = await cloudWrite(data,cloud.version);
+      var written = await cloudWrite(data,cloud.version), row = written.row;
       if(Array.isArray(row)) row = row[0];
       if(!row || row.version !== cloud.version + 1) throw new Error('Cloud save returned an invalid version.');
-      cloud.version = row.version; cloud.published = true;
+      cloud.version = row.version; cloud.published = true; cloud.baseline = written.payload;
       if(generation === cloud.generation){
         await htmlBackupStore('delete',null,cloud.pendingKey);
         cloud.pendingSaved = false;

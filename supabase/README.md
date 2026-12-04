@@ -144,6 +144,12 @@ the browser, so save a new HTML backup to transfer later edits.
 - Owner changes save automatically after a short delay. Wait for **Saved to
   cloud** before closing the page. Display preferences and the listening queue
   remain local.
+- Ordinary saves send only changed entries from the large metadata sections.
+  The database still stores and updates the complete snapshot atomically.
+  Initial publication and snapshots with unsupported metadata use a full save.
+  For an existing deployment, run the updated [setup.sql](./setup.sql) before
+  deploying the app; otherwise delta saves will fail until the SQL is applied.
+  Older open tabs can still save full snapshots, but should be reloaded.
 - A database statement timeout is retried up to twice, with short delays, while
   the page stays open. If it still fails, the status identifies whether artwork
   upload or the collection save failed. Check Supabase database logs and query
