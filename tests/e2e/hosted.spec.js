@@ -902,6 +902,67 @@ test('collection status appears for saves and errors, then hides after success',
   await expect(status).toBeHidden({ timeout: 6000 });
 });
 
+test('recovered changes retry automatically only when the cloud version matches', async ({ page }) => {
+  const saved = [];
+  await seedOwner(page);
+  await mockCloud(page, { owner: true, onSave: value => saved.push(value) });
+  await page.goto('/hosted.html');
+  await expect(page.locator('#cloud-status')).toContainText('Owner signed in');
+  const pending = collectionPayload();
+  pending.CSV = pending.CSV.replace('Cloud listening note', 'Recovered note');
+  pending.COVERS['999123'] = 'cloud-asset:' + HASH;
+  pending.PORTRAITS['cloud test artist'] = 'cloud-asset:' + PORTRAIT_HASH;
+  async function storePending(version) {
+    await page.evaluate(({ version, data }) => new Promise((resolve, reject) => {
+      const request = indexedDB.open('records-collection', 1);
+      request.onerror = () => reject(request.error);
+      request.onsuccess = () => {
+        const tx = request.result.transaction('images', 'readwrite');
+        tx.objectStore('images').put({ version, data }, 'collection-cloud-pending-v1');
+        tx.oncomplete = () => { request.result.close(); resolve(); };
+        tx.onerror = () => reject(tx.error);
+      };
+    }), { version, data: pending });
+  }
+  await storePending(1);
+  await page.reload();
+  await expect(page.locator('#cloud-status')).toContainText('Saved to cloud');
+  expect(saved).toHaveLength(1);
+  expect(saved[0].CSV).toContain('Recovered note');
+
+  await storePending(1);
+  await page.reload();
+  await expect(page.locator('#cloud-status')).toContainText('conflict with the cloud');
+  await page.waitForTimeout(1200);
+  expect(saved).toHaveLength(1);
+});
+
+test('a database timeout is retried without losing an edit', async ({ page }) => {
+  let attempts = 0, saved;
+  await seedOwner(page);
+  await mockCloud(page, { owner: true });
+  await page.route(CLOUD_ORIGIN + '/rest/v1/rpc/save_collection', async route => {
+    attempts++;
+    if (attempts === 1) {
+      await route.fulfill({ status: 500, headers: { 'access-control-allow-origin': '*', 'content-type': 'application/json' },
+        body: JSON.stringify({ code: '57014', message: 'canceling statement due to statement timeout' }) });
+    } else {
+      saved = route.request().postDataJSON().new_payload;
+      await route.fulfill({ status: 200, headers: { 'access-control-allow-origin': '*', 'content-type': 'application/json' }, body: JSON.stringify({ version: 2 }) });
+    }
+  });
+  await page.goto('/hosted.html');
+  await expect(page.locator('#cloud-status')).toContainText('Owner signed in');
+  await page.locator('#out .tile').click();
+  await page.locator('#dlg .recording-fold summary').click();
+  await page.locator('#recording-year').fill('1999');
+  await page.getByRole('button', { name: 'Save recording year' }).click();
+  await expect(page.locator('#cloud-status')).toContainText('Retrying automatically');
+  await expect(page.locator('#cloud-status')).toContainText('Saved to cloud');
+  expect(attempts).toBe(2);
+  expect(saved.CSV).toContain('1999');
+});
+
 test('chooses a Discogs image for a shared release and saves it to the cloud', async ({ page }) => {
   const payload = collectionPayload();
   payload.CSV = 'Artist,Title,release_id,Format,CollectionFolder\nCloud Test Artist,Cloud Test Album,999123,LP + CD,Jazz\n';

@@ -144,11 +144,17 @@ the browser, so save a new HTML backup to transfer later edits.
 - Owner changes save automatically after a short delay. Wait for **Saved to
   cloud** before closing the page. Display preferences and the listening queue
   remain local.
+- A database statement timeout is retried up to twice, with short delays, while
+  the page stays open. If it still fails, the status identifies whether artwork
+  upload or the collection save failed. Check Supabase database logs and query
+  performance if timeouts persist; retrying does not fix an overloaded database.
 - **Save / retry cloud changes** retries failed saves. Pending snapshots are
   stored in this browser's IndexedDB and recovered after reload for the signed-in
-  owner. When connectivity returns, the page retries pending cloud changes; keep
-  the page open until it confirms **Saved to cloud**. Browser storage can still
-  be cleared or unavailable; keep HTML/CSV backups.
+  owner. Recovered changes retry automatically when their cloud version still
+  matches; unpublished collections still require explicit publication.
+  When connectivity returns, the page retries pending cloud changes; keep the
+  page open until it confirms **Saved to cloud**. Browser storage can still be
+  cleared or unavailable; keep HTML/CSV backups.
 - Successfully generated album summaries are saved with the shared collection
   and reused on later visits. Choosing **Refresh album summary** intentionally
   requests a new AI summary.

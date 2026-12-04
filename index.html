@@ -2257,8 +2257,9 @@ async function idbDelete(key){
     if(err.code === '40001') cloud.conflict = true;
     cloudStatus((cloud.conflict ? 'Conflict: another device saved changes. Export your edits, then load the latest collection. ' :
       cloud.pendingSaved ? 'Not saved to cloud. A local recovery copy is saved; keep an HTML backup and retry. ' :
-        'Not saved to cloud. The changes are still open in this page, but local recovery could not be confirmed. Keep the page open and export an HTML backup. ') + err.message);
-    notify('Cloud save failed: ' + err.message,null,true);
+        'Not saved to cloud. The changes are still open in this page, but local recovery could not be confirmed. Keep the page open and export an HTML backup. ') +
+      (err.cloudPhase ? err.cloudPhase + ': ' : '') + err.message);
+    notify('Cloud save failed: ' + (err.cloudPhase ? err.cloudPhase + ': ' : '') + err.message,null,true);
   }
   async function cloudEncode(data){
     var payload = Object.assign({},data), uploads = new Map();
@@ -2327,6 +2328,23 @@ async function idbDelete(key){
       throw conflict;
     }
   }
+  async function cloudWrite(data, expectedVersion){
+    var delays = [2000,5000], phase;
+    for(var attempt=0;;attempt++){
+      try {
+        phase = 'Uploading artwork';
+        var payload = await cloudEncode(data);
+        phase = 'Saving collection';
+        return await cloudCommit(payload,expectedVersion);
+      } catch(err){
+        err.cloudPhase = phase;
+        if(err.code !== '57014' || attempt >= delays.length) throw err;
+        console.warn('Cloud '+phase.toLowerCase()+' timed out; retrying.',err);
+        cloudStatus(phase + ' timed out. Retrying automatically; keep this page open...');
+        await new Promise(function(resolve){ setTimeout(resolve,delays[attempt]); });
+      }
+    }
+  }
   async function cloudSave(replacement){
     if(!cloudCanEdit()) throw new Error('Cloud save is not available.');
     if(cloud.saving) throw new Error('A cloud save is already running. Wait for it to finish.');
@@ -2339,8 +2357,7 @@ async function idbDelete(key){
     cloudStatus('Saving collection to cloud. Keep this page open...');
     try {
       await cloudPersist(data);
-      var payload = await cloudEncode(data);
-      var row = await cloudCommit(payload,cloud.version);
+      var row = await cloudWrite(data,cloud.version);
       if(Array.isArray(row)) row = row[0];
       if(!row || row.version !== cloud.version + 1) throw new Error('Cloud save returned an invalid version.');
       cloud.version = row.version; cloud.published = true;
@@ -7857,6 +7874,11 @@ async function idbDelete(key){
   buildQueue();
   render();
   cloudArtworkStatus();
+  if(cloud.dirty && cloud.published && cloud.session && !cloud.conflict && !privatePrices.legacyDetected){
+    cloud.timer = setTimeout(function(){
+      if(cloud.dirty && !cloud.saving && !cloud.conflict) cloudSave().catch(function(err){ console.error('Recovered cloud save failed:',err); });
+    },600);
+  }
   $('artwork-retry').addEventListener('click',function(){
     Array.from(cloud.artwork.failures.keys()).forEach(function(hash){
       cloudLoadAsset(hash).then(function(){
