@@ -243,6 +243,10 @@ dialog::backdrop{background:rgb(8 12 14/.55);backdrop-filter:blur(2px)}
 dl.facts{margin:0;display:grid;grid-template-columns:max-content 1fr;gap:7px 20px}
 dl.facts dt{font:500 11px/1.7 var(--font-mono);letter-spacing:.08em;text-transform:uppercase;color:var(--ink-2)}
 dl.facts dd{margin:0;min-width:0;overflow-wrap:anywhere}
+@media (max-width:600px){
+  dl.facts{grid-template-columns:minmax(0,38%) minmax(0,1fr);column-gap:12px}
+  dl.facts dt{min-width:0;overflow-wrap:anywhere}
+}
 
 .credits{border:1px solid var(--line);border-radius:var(--radius-s);padding:14px 16px;background:color-mix(in srgb,var(--accent) 5%,transparent);display:grid;gap:12px}
 .credits h3{margin:0;font:500 11px var(--font-mono);letter-spacing:.1em;text-transform:uppercase;color:var(--accent)}
