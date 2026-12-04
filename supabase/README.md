@@ -163,7 +163,11 @@ the browser, so save a new HTML backup to transfer later edits.
   cleared or unavailable; keep HTML/CSV backups.
 - Successfully generated album summaries are saved with the shared collection
   and reused on later visits. Choosing **Refresh album summary** intentionally
-  requests a new AI summary.
+  requests a new AI summary. New summaries use two paragraphs: recording and
+  personnel context, followed by tracks and listening details. Available
+  collection credits and track titles and Discogs metadata inform the request,
+  but AI output may still contain mistakes. Existing summaries are not
+  automatically regenerated.
 - If another browser saved first, the server rejects the stale write. Export
   your pending edits, then use **Load latest cloud collection**. It explicitly
   asks before discarding pending changes. There is no automatic conflict merge.

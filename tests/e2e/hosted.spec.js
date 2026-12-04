@@ -2372,7 +2372,7 @@ test('closing the CD dialog during a camera permission request stops a late stre
 test('album summary receives saved recording dates and collection credits', async ({ page }) => {
   await seedOwner(page);
   const payload = collectionPayload();
-  let saved, summaryCalls = 0;
+  let saved, summaryCalls = 0, failSummary = false;
   payload.CSV = 'Artist,Title,release_id,CollectionFolder,Recording Year Start,Recording Year End,Recording Source URL,Recording Date Status\n' +
     'Cloud Test Artist,Cloud Test Album,999123,Jazz,1958,1959,https://example.org/source,verified\n';
   await mockCloud(page, { owner: true, payload, onSave: value => { saved = value; Object.assign(payload, value); } });
@@ -2382,7 +2382,8 @@ test('album summary receives saved recording dates and collection credits', asyn
   await page.route('**/.netlify/functions/summary', route => {
     summaryCalls++;
     summaryRequest = route.request().postDataJSON();
-    return route.fulfill({ json: { text: 'A new summary.', styles: [] } });
+    if (failSummary) return route.fulfill({ status: 502, json: { error: 'Invalid album summary' } });
+    return route.fulfill({ json: { text: 'Album context.\n\nListening details.', styles: [] } });
   });
   await page.goto('/hosted.html');
   await page.locator('#out .tile').click();
@@ -2392,9 +2393,9 @@ test('album summary receives saved recording dates and collection credits', asyn
   await about.locator('summary').click();
   await expect(about.locator('[data-summary]')).toBeVisible();
   await page.locator('#dlg [data-summary]').click();
-  await expect(page.locator('#dlg .about')).toContainText('A new summary.');
+  await expect(page.locator('#dlg .about p')).toHaveText(['Album context.', 'Listening details.']);
   await expect(page.locator('#cloud-status')).toContainText('Saved to cloud.');
-  expect(JSON.stringify(saved.EXTRA.summaries)).toContain('A new summary.');
+  expect(JSON.stringify(saved.EXTRA.summaries)).toContain('Listening details.');
   await expect(page.locator('#dlg .about')).toHaveAttribute('open');
   await expect(page.locator('#dlg .about p').first()).toBeVisible();
   await page.locator('#dlg .about summary').click();
@@ -2403,10 +2404,19 @@ test('album summary receives saved recording dates and collection credits', asyn
   await page.reload();
   await page.locator('#out .tile').click();
   await expect(page.locator('#dlg .about')).not.toHaveAttribute('open');
-  await expect(page.locator('#dlg .about')).toContainText('A new summary.');
+  await expect(page.locator('#dlg .about')).toContainText('Listening details.');
   expect(summaryCalls).toBe(1);
   expect(summaryRequest.recordingYears).toEqual({ start: 1958, end: 1959, status: 'verified', source: 'https://example.org/source' });
   expect(summaryRequest.personnel).toContainEqual({ name: 'Cloud Test Artist', role: 'piano' });
+  expect(summaryRequest.collectionGenre).toBe('Jazz');
+  expect(summaryRequest.composer).toBe('Cloud composer');
+  expect(summaryRequest.tracks).toContain('Cloud track');
+  expect(summaryRequest.styles).toContain('Modal');
+  failSummary = true;
+  await page.locator('#dlg .about summary').click();
+  await page.locator('#dlg [data-summary]').click();
+  await expect(page.locator('#dlg .about')).toContainText('Your previous summary has been kept.');
+  await expect(page.locator('#dlg .about p').first()).toHaveText('Album context.');
 });
 
 test('CD recording years persist and update the artist timeline', async ({ page }) => {

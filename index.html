@@ -4817,9 +4817,10 @@ async function idbDelete(key){
       var recorded = recordingDate(r);
       var res = await fetch(FN + 'summary', { method:'POST', headers:{ 'Content-Type':'application/json' },
         body: JSON.stringify({
-          id:r.id, artist:r.a, title:r.t, year:r.y || '',
+          id:r.id, artist:r.a, title:r.t, year:r.y || '', collectionGenre:r.g || '', composer:r.comp || '',
           recordingYears:recorded ? {start:recorded.start,end:recorded.end,status:recorded.status,source:recorded.source || ''} : null,
-          personnel:(r.pers || []).map(function(p){ return {name:p.n,role:p.r}; })
+          personnel:(r.pers || []).map(function(p){ return {name:p.n,role:p.r}; }),
+          tracks:r.trk || [], styles:r.styles || []
         }) });
       if(res.status === 501){ serverInfo.ai = false; throw new Error('AI summaries are not configured on the server (GEMINI_API_KEY).'); }
       var j = await res.json().catch(function(){ return {}; });
