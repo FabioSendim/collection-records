@@ -941,7 +941,7 @@ dl.facts .p:hover,.a-timeline .p:hover{text-decoration-color:currentColor}
   .media-totals>div{gap:9px}
   .media-totals dt{font-size:11px;white-space:nowrap}
   .media-totals dd{font-size:30px}
-  .bar{grid-template-columns:minmax(0,1fr) auto;grid-template-areas:"views more" "search filters"}
+  .bar{grid-template-columns:minmax(0,1fr) auto auto;grid-template-areas:"views views more" "search favourite filters";column-gap:8px}
   .bar .row1 .seg{justify-self:stretch}
   .bar .seg button{flex:1;font-size:12px}
   .bar .mobile-more{grid-area:more;min-width:0}
@@ -968,8 +968,9 @@ dl.facts .p:hover,.a-timeline .p:hover{text-decoration-color:currentColor}
     content:"";position:absolute;inset:12px;
     background:linear-gradient(var(--line-2),var(--line-2)) left top / 62% 40px no-repeat,
       linear-gradient(var(--line-2),var(--line-2)) right top / 20% 40px no-repeat,
-      linear-gradient(var(--line-2),var(--line-2)) left bottom / 74% 40px no-repeat,
-      linear-gradient(var(--line-2),var(--line-2)) right bottom / 20% 40px no-repeat;
+      linear-gradient(var(--line-2),var(--line-2)) left bottom / 50% 40px no-repeat,
+      linear-gradient(var(--line-2),var(--line-2)) right 29% bottom / 17% 40px no-repeat,
+      linear-gradient(var(--line-2),var(--line-2)) right bottom / 26% 40px no-repeat;
     border-radius:4px;
   }
 }
@@ -982,9 +983,19 @@ dl.facts .p:hover,.a-timeline .p:hover{text-decoration-color:currentColor}
 .bar:is([data-view="artists"],[data-view="labels"],[data-view="jazz"],[data-view="wishlist"],[data-view="favourites"]) .search,.bar:is([data-view="artists"],[data-view="labels"],[data-view="jazz"],[data-view="wishlist"],[data-view="favourites"]) .listening-row,
 .bar:is([data-view="artists"],[data-view="labels"],[data-view="jazz"],[data-view="wishlist"],[data-view="favourites"]) #chips,.bar:is([data-view="artists"],[data-view="labels"],[data-view="jazz"],[data-view="wishlist"],[data-view="favourites"]) #filter-home,
 .bar:is([data-view="artists"],[data-view="labels"],[data-view="jazz"],[data-view="wishlist"],[data-view="favourites"]) #filters-btn{display:none}
+#vfavourites .favourites-heart{display:none}
 @media(max-width:600px){
-  .bar:is([data-view="artists"],[data-view="labels"],[data-view="jazz"],[data-view="wishlist"],[data-view="favourites"]){grid-template-areas:"views more"}
-  .bar .seg button{padding-left:4px;padding-right:4px;font-size:11px}
+  .bar:is([data-view="artists"],[data-view="labels"],[data-view="jazz"],[data-view="wishlist"],[data-view="favourites"]){grid-template-areas:"views favourite more"}
+  .bar .seg button{flex:1 1 auto;padding-left:4px;padding-right:4px;font-size:11px}
+  .bar #vfavourites{grid-area:favourite;width:44px;height:44px;padding:0;display:grid;place-items:center;border:1px solid var(--line);border-radius:var(--radius-s);background:var(--surface);color:var(--ink-2);font-size:18px}
+  .bar #vfavourites[aria-pressed="true"]{background:var(--accent);border-color:var(--accent);color:var(--on-accent)}
+  #vfavourites .favourites-label{display:none}
+  #vfavourites .favourites-heart{display:inline}
+}
+@media(max-width:380px){
+  .bar:is([data-view="artists"],[data-view="labels"],[data-view="jazz"],[data-view="wishlist"],[data-view="favourites"]) .seg{gap:0}
+  .bar:is([data-view="artists"],[data-view="labels"],[data-view="jazz"],[data-view="wishlist"],[data-view="favourites"]) .mobile-more>summary{min-width:44px;padding:0 8px}
+  .bar:is([data-view="artists"],[data-view="labels"],[data-view="jazz"],[data-view="wishlist"],[data-view="favourites"]) .mobile-more-label{display:none}
 }
 .record-card{position:relative;min-width:0}
 .record-card>.tile{width:100%}
@@ -1142,7 +1153,7 @@ dl.facts .p:hover,.a-timeline .p:hover{text-decoration-color:currentColor}
       <div class="seg" role="group" aria-label="View">
         <button type="button" id="vgrid" aria-pressed="true">Records</button>
         <button type="button" id="vcd" aria-pressed="false">CDs</button>
-        <button type="button" id="vfavourites" aria-pressed="false">Favourites</button>
+        <button type="button" id="vfavourites" aria-label="Favourites" aria-pressed="false"><span class="favourites-label">Favourites</span><span class="favourites-heart" aria-hidden="true">♥</span></button>
         <button type="button" id="vartists" aria-pressed="false">Artists</button>
         <button type="button" id="vlabels" aria-pressed="false">Labels</button>
         <button type="button" id="vjazz" aria-pressed="false">Jazz styles</button>
@@ -1179,7 +1190,7 @@ dl.facts .p:hover,.a-timeline .p:hover{text-decoration-color:currentColor}
     </div>
 
     <details class="mobile-more" id="mobile-more" hidden="">
-      <summary class="btn">More &#8943;</summary>
+      <summary class="btn" aria-label="More"><span class="mobile-more-label">More </span><span aria-hidden="true">&#8943;</span></summary>
       <div class="mobile-more-panel"><div class="mobile-more-actions"></div></div>
     </details>
 
@@ -7823,7 +7834,8 @@ async function idbDelete(key){
     genreFilters.hidden = !mobileLayout.matches;
     if(mobileLayout.matches){
       document.querySelector('.row1').prepend(segment,moreEl);
-      moreActions.append($('random'),$('discovery-btn'),vFavourites,vJazz,vWishlist);
+      qEl.closest('.search').after(vFavourites);
+      moreActions.append($('random'),$('discovery-btn'),vJazz,vWishlist);
       morePanel.append($('collection-tools'));
       genreFilters.append(chipsEl);
       chipsEl.hidden = true;

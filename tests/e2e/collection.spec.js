@@ -316,14 +316,19 @@ test('mobile browsing uses two rows, More actions and removable genre filters', 
   await openCollection(page);
   const total = await page.locator('#out .tile').count();
   await expect(page.locator('#vtable')).toBeHidden();
-  await expect(page.locator('.seg button:visible')).toHaveText(['Records', 'CDs', 'Artists', 'Labels']);
+  await expect(page.locator('.seg button:visible')).toHaveCount(4);
+  await expect(page.getByRole('button', { name: 'Favourites', exact: true })).toBeVisible();
   await expect(page.locator('.search kbd')).toBeHidden();
   await expect(page.locator('#q')).toHaveAttribute('placeholder', 'Search collection');
   await expect(page.locator('#queue-btn')).toBeHidden();
   await expect(page.locator('#chips')).toBeHidden();
   const search = await page.locator('.bar .search').boundingBox();
   const filters = await page.locator('#filters-btn').boundingBox();
+  const favourites = await page.locator('#vfavourites').boundingBox();
   expect(Math.abs(search.y - filters.y)).toBeLessThan(1);
+  expect(Math.abs(favourites.y - filters.y)).toBeLessThan(1);
+  expect(favourites.x).toBeGreaterThanOrEqual(search.x + search.width);
+  expect(favourites.x + favourites.width).toBeLessThanOrEqual(filters.x);
   expect(search.width).toBeGreaterThan(filters.width);
 
   await page.locator('#mobile-more > summary').click();
@@ -344,6 +349,7 @@ test('mobile browsing uses two rows, More actions and removable genre filters', 
   await expect(page.locator('#mobile-more')).not.toHaveAttribute('open', '');
   await expect(page.locator('#q')).toBeHidden();
   await expect(page.locator('#filters-btn')).toBeHidden();
+  await expect(page.locator('#vfavourites')).toBeVisible();
   await expect(page.locator('.results-row')).toBeHidden();
   await page.locator('#vgrid').click();
 

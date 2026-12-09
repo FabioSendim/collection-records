@@ -307,8 +307,29 @@ test('private favourites include records and CDs and survive reloads', async ({ 
   await page.setViewportSize({ width: 320, height: 800 });
   await expect(page.locator('#out .tile')).toHaveCount(1);
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
-  await page.locator('#mobile-more > summary').click();
-  await expect(page.locator('#mobile-more #vfavourites')).toBeVisible();
+  const favouritesButton = page.getByRole('button', { name: 'Favourites', exact: true });
+  await expect(favouritesButton).toBeVisible();
+  await expect(favouritesButton).toHaveAttribute('aria-pressed', 'true');
+  const bounds = await favouritesButton.boundingBox();
+  const moreBounds = await page.locator('#mobile-more > summary').boundingBox();
+  expect(bounds.x + bounds.width).toBeLessThanOrEqual(moreBounds.x);
+  expect(await page.locator('.seg button:visible').evaluateAll(buttons =>
+    buttons.every(button => button.scrollWidth <= button.clientWidth)
+  )).toBe(true);
+  await page.locator('#vgrid').click();
+  await expect(favouritesButton).toHaveAttribute('aria-pressed', 'false');
+  const searchBounds = await page.locator('.bar .search').boundingBox();
+  const filterBounds = await page.locator('#filters-btn').boundingBox();
+  const gridBounds = await favouritesButton.boundingBox();
+  expect(Math.abs(gridBounds.y - filterBounds.y)).toBeLessThan(1);
+  expect(gridBounds.x).toBeGreaterThanOrEqual(searchBounds.x + searchBounds.width);
+  expect(gridBounds.x + gridBounds.width).toBeLessThanOrEqual(filterBounds.x);
+  await favouritesButton.click();
+  await expect(page.locator('#out .tile')).toHaveCount(1);
+  await expect(favouritesButton).toHaveAttribute('aria-pressed', 'true');
+  await page.setViewportSize({ width: 1152, height: 800 });
+  await expect(favouritesButton.locator('.favourites-label')).toBeVisible();
+  await expect(favouritesButton.locator('.favourites-heart')).toBeHidden();
 });
 
 test('a stale favourites save does not replace newer private favourites', async ({ page }) => {
