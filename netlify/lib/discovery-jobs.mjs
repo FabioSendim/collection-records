@@ -15,13 +15,16 @@ function validJobId(id) {
   return typeof id === 'string' && /^\d{13}-[0-9a-f]{48}$/.test(id);
 }
 
-async function start(keys) {
+async function start(keys, favourites) {
   if (!process.env.GEMINI_API_KEY) throw new Error('GEMINI_API_KEY is not set on the server');
   if (!process.env.URL) throw new Error('Background Discovery requires the Netlify runtime URL.');
   const endpoint = new URL('/.netlify/functions/discovery-background', process.env.URL);
   const store = getJobs(), now = Date.now();
   const jobId = (now + RETENTION_MS) + '-' + randomBytes(24).toString('hex');
-  await store.setJSON(jobId, { status: 'queued', keys: keys.map((x) => x.trim()), createdAt: now });
+  const source = favourites === undefined
+    ? { keys: keys.map((x) => x.trim()) }
+    : { favourites: favourites.map(({ artist, title }) => ({ artist: artist.trim(), title: title.trim() })) };
+  await store.setJSON(jobId, { status: 'queued', ...source, createdAt: now });
   try {
     const response = await fetch(endpoint, {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
@@ -62,7 +65,7 @@ async function run(jobId) {
   let result;
   try {
     if (!process.env.GEMINI_API_KEY) throw new Error('GEMINI_API_KEY is not set on the server');
-    const response = await discover(process.env.GEMINI_API_KEY, job.keys);
+    const response = await discover(process.env.GEMINI_API_KEY, job.keys, job.favourites);
     const data = JSON.parse(response.body);
     result = response.statusCode === 200
       ? { status: 'complete', recommendations: data.recommendations }

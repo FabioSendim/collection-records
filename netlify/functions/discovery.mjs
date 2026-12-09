@@ -29,9 +29,12 @@ async function handleRequest(request) {
 
   let body;
   try { body = await request.json(); } catch { return json(400, { error: 'Bad JSON' }); }
-  if (!summary.validDiscoveryKeys(body && body.keys)) return json(400, { error: 'Provide one to three non-empty music clues, each up to 200 characters' });
+  const usingFavourites = body && Object.prototype.hasOwnProperty.call(body, 'favourites');
+  if (usingFavourites ? body.keys !== undefined || !summary.validDiscoveryFavourites(body.favourites) : !summary.validDiscoveryKeys(body && body.keys)) {
+    return json(400, { error: usingFavourites ? 'Provide 1 to 5,000 valid favourite albums, with artist and title up to 1,000 characters each and 500,000 characters total.' : 'Provide one to three non-empty music clues, each up to 200 characters' });
+  }
   try {
-    return json(202, await jobs.start(body.keys));
+    return json(202, await jobs.start(body.keys, body.favourites));
   } catch (err) {
     console.error('Could not queue Discovery:', err);
     return json(503, { error: 'Could not start background Discovery. Check the Netlify function logs and Blobs configuration.' });

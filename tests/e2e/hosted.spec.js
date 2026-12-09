@@ -980,6 +980,75 @@ test('owner HTML backup restores wishlist without publishing it', async ({ page,
   } finally { await offline.close(); }
 });
 
+test('Discovery uses all favourite records and CDs without sending the rest of the collection', async ({ page }) => {
+  const rows = Array.from({ length: 5 }, (_, i) =>
+    `Favourite Artist ${i},Favourite Album ${i},${991600 + i},${i === 4 ? 'CD' : 'LP'}`);
+  const payload = {
+    CSV: 'Artist,Title,release_id,Format\n' + rows.join('\n') + '\nOther Artist,Other Album,991700,LP\n',
+    META: {}, EXTRA: {}, COVERS: {}, PORTRAITS: {}
+  };
+  const favouritesState = { version: 0, items: rows.map((_, i) => 'id:' + (991600 + i)) };
+  const recommendations = [1, 2, 3].map(n => ({ artist: 'New Artist ' + n, title: 'New Album ' + n, reason: 'Matches your favourites' }));
+  let submitted;
+  await seedOwner(page);
+  await mockCloud(page, { owner: true, payload, favouritesState });
+  await page.route('**/.netlify/functions/discovery**', async route => {
+    if (route.request().method() === 'POST') {
+      submitted = route.request().postDataJSON();
+      await route.fulfill({ contentType: 'application/json', body: JSON.stringify({ jobId: '1999999999999-' + 'b'.repeat(48) }) });
+    } else {
+      await route.fulfill({ contentType: 'application/json', body: JSON.stringify({ status: 'complete', recommendations }) });
+    }
+  });
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto('/hosted.html');
+  await page.locator('#mobile-more > summary').click();
+  await page.locator('#discovery-btn').click();
+  await page.locator('#discovery-source').selectOption('favourites');
+  await expect(page.locator('#discovery-clues')).toBeHidden();
+  await expect(page.locator('#discovery-favourites-info')).toContainText('sent to the configured AI service');
+  await page.locator('#discovery-submit').click();
+  await expect(page.locator('#discovery-results li')).toHaveCount(3);
+  expect(submitted).toEqual({ favourites: rows.map((_, i) => ({ artist: 'Favourite Artist ' + i, title: 'Favourite Album ' + i })) });
+  await page.locator('#discovery-results li').first().getByRole('button', { name: /Save to wishlist/ }).click();
+  await page.locator('#discovery-wishlist summary').click();
+  await expect(page.locator('#discovery-wishlist-list')).toContainText('Clues: Favourites (5 albums)');
+  await page.locator('#discovery-source').selectOption('clues');
+  await expect(page.locator('#discovery-key-1')).toBeVisible();
+  await expect(page.locator('#discovery-key-1')).toHaveAttribute('required', '');
+});
+
+test('Discovery reports empty or unavailable favourites without submitting', async ({ page, browser }) => {
+  let submissions = 0;
+  await seedOwner(page);
+  await mockCloud(page, { owner: true });
+  await page.route('**/.netlify/functions/discovery**', async route => { submissions++; await route.abort(); });
+  await page.goto('/hosted.html');
+  await page.locator('#discovery-btn').click();
+  await page.locator('#discovery-source').selectOption('favourites');
+  await page.locator('#discovery-submit').click();
+  await expect(page.locator('#discovery-status')).toContainText('Add albums to your favourites first');
+  expect(submissions).toBe(0);
+  await mockCloud(page, { owner: true, favouritesState: { version: 0, items: ['id:999999'] } });
+  await page.reload();
+  await page.locator('#discovery-btn').click();
+  await page.locator('#discovery-source').selectOption('favourites');
+  await page.locator('#discovery-submit').click();
+  await expect(page.locator('#discovery-status')).toContainText('Some favourites are missing');
+  expect(submissions).toBe(0);
+  const guest = await browser.newPage();
+  try {
+    await mockCloud(guest);
+    await guest.route('**/.netlify/functions/discovery**', async route => { submissions++; await route.abort(); });
+    await guest.goto('/hosted.html');
+    await guest.locator('#discovery-btn').click();
+    await guest.locator('#discovery-source').selectOption('favourites');
+    await guest.locator('#discovery-submit').click();
+    await expect(guest.locator('#discovery-status')).toContainText('Sign in as owner');
+    expect(submissions).toBe(0);
+  } finally { await guest.close(); }
+});
+
 test('Discovery reveals optional clues one at a time and submits them', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   let releaseFirst, requests = [];
@@ -1451,6 +1520,7 @@ test('offline uploaded cover survives reload and restoring an older HTML backup'
   await page.locator('#discovery-btn').click();
   await page.locator('#discovery-add-clue').click();
   await page.locator('#discovery-add-clue').click();
+  await page.locator('#discovery-source').selectOption('favourites');
   await page.locator('#discovery-close').click();
   const first = page.locator('#out .tile').first();
   const label = await first.getAttribute('aria-label');
@@ -1494,6 +1564,9 @@ test('offline uploaded cover survives reload and restoring an older HTML backup'
   await expect(page.locator('#out .tile').first()).toHaveAttribute('aria-label', label);
   await expect(page.locator('#out .tile').first().locator('img.cover')).toHaveAttribute('src', chosen);
 
+  await page.locator('#discovery-btn').click();
+  await page.locator('#discovery-source').selectOption('favourites');
+  await page.locator('#discovery-close').click();
   await page.locator('#collection-tools > summary').click();
   const updatedDownload = page.waitForEvent('download');
   await page.locator('#save-html-to-btn').click();
@@ -1505,6 +1578,9 @@ test('offline uploaded cover survives reload and restoring an older HTML backup'
     await freshPage.goto(pathToFileURL(updatedBackup).href);
     await expect(freshPage.locator('#out .tile').first().locator('img.cover')).toHaveAttribute('src', chosen);
     await freshPage.locator('#discovery-btn').click();
+    await expect(freshPage.locator('#discovery-source')).toHaveValue('clues');
+    await expect(freshPage.locator('#discovery-key-1')).toBeVisible();
+    await expect(freshPage.locator('#discovery-key-1')).toHaveAttribute('required', '');
     await expect(freshPage.locator('#discovery-key-2')).toBeHidden();
     await expect(freshPage.locator('#discovery-add-clue')).toBeVisible();
   } finally { await freshContext.close(); }

@@ -87,6 +87,22 @@ test('submission queues work without generating and status exposes no clues', as
   assert.equal(f.entries.get(job.jobId).data.keys, undefined);
 });
 
+test('favourites reach generation and are removed from completed jobs', async () => {
+  const f = fixture();
+  const favourites = Array.from({ length: 4 }, (_, i) => ({ artist: ' Artist ' + i + ' ', title: ' Album ' + i + ' ' }));
+  const { jobId } = await f.jobs.start(undefined, favourites);
+  assert.equal((await f.jobs.status(jobId)).favourites, undefined);
+  f.context.generate = async (key, keys, albums) => {
+    assert.equal(keys, undefined);
+    assert.equal(albums.length, 4);
+    assert.equal(albums[3].artist, 'Artist 3');
+    return generated({ recommendations: [] });
+  };
+  await f.jobs.run(jobId);
+  assert.equal(f.entries.get(jobId).data.favourites, undefined);
+  assert.equal((await f.jobs.status(jobId)).status, 'complete');
+});
+
 test('submission uses the runtime site URL without requiring build-only deploy variables', async () => {
   const f = fixture();
   f.context.process.env.URL = 'https://records.example.test';
@@ -165,10 +181,14 @@ test('public endpoint validates input, protects origin, and reports storage fail
     method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), ...options
   });
   assert.equal((await handler(request({ keys: ['jazz'] }))).status, 202);
-  for (const body of [null, [], { keys: [] }, { keys: [' '] }, { keys: [1] }, { keys: ['x'.repeat(201)] }]) {
+  assert.equal((await handler(request({ favourites: [{ artist: 'Artist', title: 'Album' }] }))).status, 202);
+  for (const body of [null, [], { keys: [] }, { keys: [' '] }, { keys: [1] }, { keys: ['x'.repeat(201)] },
+    { favourites: [] }, { favourites: [{ artist: 'Artist', title: '' }] },
+    { favourites: [{ artist: 'Artist', title: 'Album' }], keys: ['jazz'] },
+    { favourites: Array.from({ length: 5001 }, () => ({ artist: 'A', title: 'B' })) }]) {
     assert.equal((await handler(request(body))).status, 400);
   }
-  assert.equal(submissions, 1);
+  assert.equal(submissions, 2);
   assert.equal((await handler(request({ keys: ['jazz'] }, { headers: { origin: 'https://other.test' } }))).status, 403);
   assert.equal((await handler(new Request('https://crate.test/.netlify/functions/discovery?job=bad'))).status, 400);
   assert.equal((await handler(new Request('https://crate.test/.netlify/functions/discovery?job=' + jobId))).status, 404);

@@ -69,7 +69,7 @@ test('Discovery keeps caveats in a collapsed disclosure after the results', () =
   assert.ok(dialog.indexOf('id="discovery-results"') < dialog.indexOf('id="discovery-about"'));
   assert.ok(about.includes('<summary>About Discovery</summary>'));
   assert.ok(!about.split('>')[0].includes('open'));
-  for (const text of ['Only your clues are sent', 'not verified album pages', 'Owner HTML backups', 'filters do not apply']) {
+  for (const text of ['not the rest of your collection', 'not verified album pages', 'Owner HTML backups', 'filters do not apply']) {
     assert.ok(about.includes(text));
     assert.ok(!dialog.slice(0, dialog.indexOf('id="discovery-results"')).includes(text));
   }
@@ -148,6 +148,19 @@ test('discovery accepts one to three clues and requests a structured candidate p
     assert.deepEqual(JSON.parse(result.body).recommendations, albums);
     assert.equal(result.headers['Cache-Control'], 'no-store');
   }
+}));
+
+test('discovery uses the full list of favourite albums in its prompt', async () => withAI(async () => {
+  const favourites = Array.from({ length: 5 }, (_, i) => ({ artist: 'Artist ' + i, title: 'Album ' + i }));
+  global.fetch = async (url, options) => {
+    const prompt = JSON.parse(options.body).contents[0].parts[0].text;
+    assert.ok(prompt.includes(JSON.stringify(favourites)));
+    assert.match(prompt, /full list/);
+    return response(answer());
+  };
+  const result = await discover(process.env.GEMINI_API_KEY, undefined, favourites);
+  assert.equal(result.statusCode, 200);
+  assert.deepEqual(JSON.parse(result.body).recommendations, albums);
 }));
 
 test('rejects invalid request shapes and clues without calling AI', async () => withAI(async () => {

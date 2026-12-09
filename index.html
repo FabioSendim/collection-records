@@ -463,6 +463,8 @@ dialog.form-dlg{width:min(560px,calc(100% - 24px));max-height:min(92vh,760px)}
 .session-list button{white-space:normal;text-align:left;height:auto;min-height:40px}
 #discovery-add-clue{justify-self:start}
 #discovery-add-clue:disabled{opacity:.5;cursor:not-allowed}
+#discovery-clues{display:grid;gap:12px}
+#discovery-clues[hidden]{display:none}
 #discovery-dlg .notice{position:sticky;bottom:0;left:auto;transform:none;margin:12px auto}
 .spinner{display:inline-block;width:10px;height:10px;border-radius:50%;border:2px solid currentColor;border-right-color:transparent;animation:spin .7s linear infinite;vertical-align:-1px;margin-right:6px}
 .collection-status{display:grid;gap:4px;padding:10px 14px;background:var(--surface);border:1px solid var(--line);border-left:3px solid var(--accent);border-radius:var(--radius-s)}
@@ -1397,10 +1399,14 @@ dl.facts .p:hover,.a-timeline .p:hover{text-decoration-color:currentColor}
     <p>Three new albums to explore. Start with an artist, album, genre or mood.</p>
   </div>
   <form id="discovery-form" class="form-body">
+    <div class="fld"><label for="discovery-source">Based on</label><select id="discovery-source"><option value="clues">Music clues</option><option value="favourites">My favourites</option></select></div>
+    <div id="discovery-clues">
     <div class="fld"><label for="discovery-key-1">Music clue 1</label><input id="discovery-key-1" type="text" maxlength="200" required="" placeholder="e.g. Kind of Blue"></div>
     <div class="fld" id="discovery-clue-2" hidden=""><label for="discovery-key-2">Music clue 2 (optional)</label><input id="discovery-key-2" type="text" maxlength="200" placeholder="e.g. Bill Evans"></div>
     <div class="fld" id="discovery-clue-3" hidden=""><label for="discovery-key-3">Music clue 3 (optional)</label><input id="discovery-key-3" type="text" maxlength="200" placeholder="e.g. modal jazz"></div>
     <button type="button" class="btn ghost" id="discovery-add-clue" aria-controls="discovery-clue-2 discovery-clue-3">Add another clue</button>
+    </div>
+    <p class="status" id="discovery-favourites-info" hidden="">All favourite album titles and artists will be sent to the configured AI service for this search.</p>
     <div class="form-actions"><button type="submit" class="btn primary" id="discovery-submit">Discover 3 albums</button></div>
     <p class="status" id="discovery-status" role="status" aria-live="polite"></p>
     <ol class="discovery-list" id="discovery-results" aria-label="Discovered albums"></ol>
@@ -1413,9 +1419,9 @@ dl.facts .p:hover,.a-timeline .p:hover{text-decoration-color:currentColor}
     </details>
     <details class="fold" id="discovery-about">
       <summary>About Discovery</summary>
-      <p class="status">Use up to three clues: an album, artist, genre, mood or instrument. Suggestions exclude albums already in your collection; your current search and filters do not apply.</p>
-      <p class="status">Requires the hosted site and its configured AI service. Only your clues are sent to Gemini, not your collection. AI suggestions may be inaccurate; verify album details independently.</p>
-      <p class="status">Discovery runs in the background and can take up to three minutes. You can close this dialog and browse while it runs; reopen it to see the results. Keep this page open while waiting. Clues and results expire after ten minutes and are removed from temporary server storage by hourly cleanup.</p>
+      <p class="status">Use up to three clues or your favourite albums. Suggestions exclude albums already in your collection; your current search and filters do not apply.</p>
+      <p class="status">Requires the hosted site and its configured AI service. Only your clues, or the artist and title of each favourite when that option is selected, are sent to Gemini, not the rest of your collection. AI suggestions may be inaccurate; verify album details independently.</p>
+      <p class="status">Discovery runs in the background and can take up to three minutes. You can close this dialog and browse while it runs; reopen it to see the results. Keep this page open while waiting. Clues, favourite album details and results expire after ten minutes and are removed from temporary server storage by hourly cleanup.</p>
       <p class="status">YouTube links search for the artist and album; they are not verified album pages.</p>
       <p class="status">Sign in to sync your private wishlist across devices. Owner HTML backups include it; CSV exports do not. Local HTML backups keep edits in this browser until saved again.</p>
     </details>
@@ -5844,23 +5850,37 @@ async function idbDelete(key){
     e.preventDefault();
     if(discoveryController) return;
     var inputs = [1,2,3].map(function(n){ return $('discovery-key-'+n); });
+    var source = $('discovery-source'), usingFavourites = source.value === 'favourites';
     var keys = inputs.map(function(n){ return n.value.trim(); }).filter(Boolean);
     var status = $('discovery-status'), results = $('discovery-results'), btn = $('discovery-submit');
     status.className = 'status';
-    if(!keys.length){ status.className = 'status err'; status.textContent = 'Enter at least one music clue.'; inputs[0].focus(); return; }
+    var requestBody;
+    if(usingFavourites){
+      if(!favouritesReady || favouritesBusy){ status.className = 'status err'; status.textContent = favouritesBusy ? 'Wait for the current favourites save to finish.' : favouritesMessage; return; }
+      if(!favourites.length){ status.className = 'status err'; status.textContent = 'Add albums to your favourites first.'; return; }
+      var albums = favourites.map(function(key){ return byKey[key]; });
+      if(albums.some(function(r){ return !r || typeof r.a !== 'string' || !r.a.trim() || typeof r.t !== 'string' || !r.t.trim(); })){
+        status.className = 'status err'; status.textContent = 'Some favourites are missing an album or artist in your collection. Update your favourites before discovering.'; return;
+      }
+      requestBody = {favourites:albums.map(function(r){ return {artist:r.a,title:r.t}; })};
+      keys = ['Favourites ('+albums.length+' '+(albums.length === 1 ? 'album' : 'albums')+')'];
+    } else {
+      if(!keys.length){ status.className = 'status err'; status.textContent = 'Enter at least one music clue.'; inputs[0].focus(); return; }
+      requestBody = {keys:keys};
+    }
     if(onFileProtocol){ status.className = 'status err'; status.textContent = 'Discovery requires the hosted site; it is not available from file://.'; return; }
     var controller = new AbortController(), timedOut = false;
     discoveryController = controller;
     var timer = setTimeout(function(){ timedOut = true; controller.abort(); },180000);
     var startedAt = Date.now();
-    btn.disabled = true; $('discovery-add-clue').disabled = true; inputs.forEach(function(n){ n.readOnly = true; });
+    btn.disabled = true; source.disabled = true; $('discovery-add-clue').disabled = true; inputs.forEach(function(n){ n.readOnly = true; });
     $('discovery-btn').textContent = 'Discovery · Searching';
     results.setAttribute('aria-busy','true');
     status.textContent = 'Submitting background Discovery...';
     try {
       var job = await discoveryRequest('discovery',{
         method:'POST', headers:{'Content-Type':'application/json'},
-        body:JSON.stringify({keys:keys})
+        body:JSON.stringify(requestBody)
       },controller.signal);
       if(!job || typeof job.jobId !== 'string' || !/^\d{13}-[0-9a-f]{48}$/.test(job.jobId)) throw new Error('Discovery returned an invalid job ID.');
       var data;
@@ -5906,7 +5926,7 @@ async function idbDelete(key){
       $('discovery-btn').textContent = $('discovery-dlg').open ? 'Discovery' : 'Discovery · Check';
     } finally {
       clearTimeout(timer); discoveryController = null;
-      btn.disabled = onFileProtocol; $('discovery-add-clue').disabled = false; inputs.forEach(function(n){ n.readOnly = false; });
+      btn.disabled = onFileProtocol; source.disabled = false; $('discovery-add-clue').disabled = false; inputs.forEach(function(n){ n.readOnly = false; });
       results.removeAttribute('aria-busy');
     }
   }
@@ -7647,6 +7667,11 @@ async function idbDelete(key){
       root.querySelector('#details-artists').removeAttribute('checked');
       root.querySelector('#discovery-btn').textContent = 'Discovery';
       root.querySelector('#discovery-submit').disabled = false;
+      root.querySelector('#discovery-source').value = 'clues';
+      root.querySelector('#discovery-source').disabled = false;
+      root.querySelector('#discovery-clues').hidden = false;
+      root.querySelector('#discovery-favourites-info').hidden = true;
+      root.querySelector('#discovery-key-1').required = true;
       root.querySelector('#discovery-add-clue').hidden = false;
       root.querySelector('#discovery-add-clue').disabled = false;
       root.querySelector('#discovery-clue-2').hidden = true;
@@ -7946,6 +7971,13 @@ async function idbDelete(key){
   wireDialogClose($('random-dlg'), ['random-close']);
   wireDialogClose($('discovery-dlg'), ['discovery-close']);
   $('discovery-form').addEventListener('submit', requestDiscovery);
+  $('discovery-source').addEventListener('change',function(){
+    var usingFavourites = this.value === 'favourites';
+    $('discovery-clues').hidden = usingFavourites;
+    $('discovery-favourites-info').hidden = !usingFavourites;
+    $('discovery-key-1').required = !usingFavourites;
+    $('discovery-status').textContent = '';
+  });
   $('discovery-add-clue').addEventListener('click',function(){
     var n = $('discovery-clue-2').hidden ? 2 : 3;
     $('discovery-clue-'+n).hidden = false;
