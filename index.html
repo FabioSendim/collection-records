@@ -7,6 +7,8 @@
 <script>
   (function(){
     var theme = 'auto';
+    try { document.documentElement.dataset.appearance = localStorage.getItem('rcAppearance_v1') === 'classic' ? 'classic' : 'modern'; }
+    catch(err){ console.warn('Could not read the saved appearance:',err); document.documentElement.dataset.appearance = 'modern'; }
     try {
       var saved = JSON.parse(localStorage.getItem('fs-state-v4') || '{}');
       if(saved && ['auto','light','dark'].indexOf(saved.theme) !== -1) theme = saved.theme;
@@ -978,18 +980,74 @@ dl.facts .p:hover,.a-timeline .p:hover{text-decoration-color:currentColor}
   .wrap{gap:15px}
   .bar{padding:12px}
 }
-.bar:is([data-view="artists"],[data-view="labels"],[data-view="jazz"],[data-view="wishlist"]){grid-template-areas:"views tools"}
-.bar:is([data-view="artists"],[data-view="labels"],[data-view="jazz"],[data-view="wishlist"]) .search,.bar:is([data-view="artists"],[data-view="labels"],[data-view="jazz"],[data-view="wishlist"]) .listening-row,
-.bar:is([data-view="artists"],[data-view="labels"],[data-view="jazz"],[data-view="wishlist"]) #chips,.bar:is([data-view="artists"],[data-view="labels"],[data-view="jazz"],[data-view="wishlist"]) #filter-home,
-.bar:is([data-view="artists"],[data-view="labels"],[data-view="jazz"],[data-view="wishlist"]) #filters-btn{display:none}
+.bar:is([data-view="artists"],[data-view="labels"],[data-view="jazz"],[data-view="wishlist"],[data-view="favourites"]){grid-template-areas:"views tools"}
+.bar:is([data-view="artists"],[data-view="labels"],[data-view="jazz"],[data-view="wishlist"],[data-view="favourites"]) .search,.bar:is([data-view="artists"],[data-view="labels"],[data-view="jazz"],[data-view="wishlist"],[data-view="favourites"]) .listening-row,
+.bar:is([data-view="artists"],[data-view="labels"],[data-view="jazz"],[data-view="wishlist"],[data-view="favourites"]) #chips,.bar:is([data-view="artists"],[data-view="labels"],[data-view="jazz"],[data-view="wishlist"],[data-view="favourites"]) #filter-home,
+.bar:is([data-view="artists"],[data-view="labels"],[data-view="jazz"],[data-view="wishlist"],[data-view="favourites"]) #filters-btn{display:none}
 @media(max-width:600px){
-  .bar:is([data-view="artists"],[data-view="labels"],[data-view="jazz"],[data-view="wishlist"]){grid-template-areas:"views more"}
+  .bar:is([data-view="artists"],[data-view="labels"],[data-view="jazz"],[data-view="wishlist"],[data-view="favourites"]){grid-template-areas:"views more"}
   .bar .seg button{padding-left:4px;padding-right:4px;font-size:11px}
 }
+.record-card{position:relative;min-width:0}
+.record-card>.tile{width:100%}
+.record-card .tile.is-user::before{right:auto;left:8px}
+.favourite-toggle{position:absolute;z-index:5;right:8px;top:8px;width:36px;height:36px;border:1px solid rgb(0 0 0/.15);border-radius:50%;background:#fff;color:#6b756a;display:grid;place-items:center}
+.favourite-toggle[aria-pressed="true"]{color:#b34e46}
+.favourite-toggle svg{width:19px;height:19px;fill:none;stroke:currentColor;stroke-width:1.8}
+.favourite-toggle[aria-pressed="true"] svg{fill:currentColor}
+.favourite-toggle:disabled{opacity:.6;cursor:not-allowed}
+.modern-sidebar,.modern-hero{display:none}
+.appearance-switch{height:40px;padding:0 12px;border:1px solid var(--line);border-radius:8px;background:var(--surface);font-size:12px;font-weight:600;cursor:pointer}
+.mast-actions{display:flex;gap:8px;align-items:center}
+html[data-appearance="modern"]{--bg:#f4f3ef;--surface:#fff;--surface-2:#f8faf6;--ink:#20241f;--ink-2:#626c60;--ink-3:#7e877b;--line:#dce1d8;--line-2:#e8ebe4;--accent:#415c49;--accent-2:#304939;--on-accent:#fff;--radius:14px;--radius-s:9px}
+html[data-appearance="modern"][data-theme="dark"]{--bg:#181e1a;--surface:#252d27;--surface-2:#2c372e;--ink:#eef3eb;--ink-2:#bac9b8;--ink-3:#a2b3a0;--line:#516054;--line-2:#39483c;--accent:#bdd8bf;--accent-2:#d5e7d3;--on-accent:#1f3024}
+@media(prefers-color-scheme:dark){html[data-appearance="modern"]:not([data-theme="light"]){--bg:#181e1a;--surface:#252d27;--surface-2:#2c372e;--ink:#eef3eb;--ink-2:#bac9b8;--ink-3:#a2b3a0;--line:#516054;--line-2:#39483c;--accent:#bdd8bf;--accent-2:#d5e7d3;--on-accent:#1f3024}}
+html[data-appearance="modern"] body{padding-left:250px;font-family:system-ui,-apple-system,"Segoe UI",sans-serif}
+html[data-appearance="modern"] .wrap{max-width:1450px;gap:22px}
+html[data-appearance="modern"] .modern-sidebar{display:flex;position:fixed;inset:0 auto 0 0;width:220px;z-index:10;background:var(--surface);border-right:1px solid var(--line-2);padding:30px 18px;flex-direction:column;gap:18px}
+.modern-brand{font:400 27px/1 Georgia,serif;letter-spacing:-.05em;padding:0 12px;color:var(--ink)}
+.modern-nav{display:grid;gap:5px}
+.modern-nav button{background:transparent;color:var(--ink-2);border:0;border-radius:9px;padding:10px 12px;text-align:left;font-weight:600;cursor:pointer}
+.modern-nav button:hover,.modern-nav button[aria-pressed="true"]{background:var(--surface-2);color:var(--accent)}
+.modern-sidebar small{margin-top:auto;color:var(--ink-3)}
+html[data-appearance="modern"] .record-shop{background:none;border:0;padding:0}
+html[data-appearance="modern"] .record-shop .mast-top{border:0;padding:0}
+html[data-appearance="modern"] .record-shop-hero{display:block;min-height:0;padding:0}
+html[data-appearance="modern"] .record-shop-shelf{display:none}
+html[data-appearance="modern"] .record-shop-brand h1{font:400 clamp(36px,4vw,48px)/1.1 Georgia,serif;letter-spacing:-.04em;text-transform:none}
+html[data-appearance="modern"] .record-shop-tagline{text-transform:none;letter-spacing:0;color:var(--ink-2)}
+html[data-appearance="modern"] .record-shop-main{display:flex;justify-content:space-between;align-items:end;gap:20px}
+html[data-appearance="modern"] .media-totals{border:0}
+html[data-appearance="modern"] .modern-hero{display:flex;align-items:center;min-height:190px;padding:25px 32px;border-radius:15px;background:#dce7d7;color:#283d2d;position:relative;overflow:hidden}
+html[data-appearance="modern"] .modern-hero h2{font:400 clamp(28px,3vw,40px)/1.1 Georgia,serif;letter-spacing:-.04em;margin:0 0 8px}
+html[data-appearance="modern"] .modern-hero p{margin:0 0 14px;max-width:300px;color:#526b55}
+html[data-appearance="modern"] .modern-hero-copy{position:relative;z-index:1;max-width:65%}
+html[data-appearance="modern"] .modern-disc{position:absolute;right:12%;width:150px;aspect-ratio:1;border-radius:50%;background:repeating-radial-gradient(circle,#252b29 0 2px,#323a34 3px 4px,#242a27 5px 8px);box-shadow:0 14px 28px #50685442}
+html[data-appearance="modern"] .modern-disc:after{content:"";position:absolute;inset:33%;border-radius:50%;background:#e1c4a6;border:1px solid #bba78d}
+html[data-appearance="modern"] .bar{border-radius:14px;background:var(--surface);border:1px solid var(--line-2);padding:15px}
+html[data-appearance="modern"] .grid{gap:16px}
+html[data-appearance="modern"] .tile{border-radius:9px}
+html[data-appearance="modern"] .collection-intro h2{font:400 30px/1.1 Georgia,serif;text-transform:none}
+@media(max-width:800px){html[data-appearance="modern"] body{padding-left:16px}html[data-appearance="modern"] .modern-sidebar{display:none}}
+@media(max-width:600px){html[data-appearance="modern"] .record-shop-main{align-items:start;flex-wrap:wrap}html[data-appearance="modern"] .modern-hero{padding:22px;min-height:175px}html[data-appearance="modern"] .modern-disc{width:110px;right:-20px}html[data-appearance="modern"] .modern-hero-copy{max-width:66%}html[data-appearance="modern"] .modern-hero h2{font-size:27px}}
 </style>
 </head>
 <body>
 
+<aside class="modern-sidebar" aria-label="Collection navigation">
+  <div class="modern-brand">the crate.</div>
+  <nav class="modern-nav">
+    <button type="button" data-modern-view="grid">Collection</button>
+    <button type="button" data-modern-view="cd">CDs</button>
+    <button type="button" data-modern-view="favourites">Favourites</button>
+    <button type="button" data-modern-view="artists">Artists</button>
+    <button type="button" data-modern-view="labels">Labels</button>
+    <button type="button" data-modern-view="wishlist">Wishlist</button>
+    <button type="button" id="modern-discovery">Discovery</button>
+    <button type="button" id="modern-insights">Insights</button>
+  </nav>
+  <small>Your music, collected.</small>
+</aside>
 <div class="wrap">
   <div class="banner" id="file-banner" role="alert">
     <b>This file is open from a local path (file://).</b>
@@ -1001,13 +1059,14 @@ dl.facts .p:hover,.a-timeline .p:hover{text-decoration-color:currentColor}
   <header class="mast record-shop">
     <div class="mast-top">
       <p class="eyebrow" id="subtitle">Fabio's collection / On the shelf</p>
+      <div class="mast-actions"><button type="button" class="appearance-switch" id="appearance-switch">Use classic look</button>
       <button type="button" class="themebtn" id="theme" aria-label="Switch theme">
         <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.3" aria-hidden="true" focusable="false">
           <circle cx="12" cy="12" r="4"></circle>
           <path d="M12 1v3m0 16v3M1 12h3m16 0h3M4.2 4.2l2.1 2.1m11.4 11.4 2.1 2.1M4.2 19.8l2.1-2.1M17.7 6.3l2.1-2.1"></path>
         </svg>
         <span class="sr" id="theme-label">Auto</span>
-      </button>
+      </button></div>
     </div>
     <div class="record-shop-hero">
       <div class="record-shop-main">
@@ -1110,6 +1169,11 @@ dl.facts .p:hover,.a-timeline .p:hover{text-decoration-color:currentColor}
     <ul class="stats" id="stats"></ul>
   </header>
 
+  <section class="modern-hero" aria-label="Listening inspiration">
+    <div class="modern-hero-copy"><h2>A good day for a good record.</h2><p>Rediscover an old favourite, or find something new to fall in love with.</p><button type="button" class="btn" id="modern-session">Find your next listen</button></div>
+    <span class="modern-disc" aria-hidden="true"></span>
+  </section>
+
   <section class="bar" aria-label="Find records">
     <div class="row1">
       <label class="search">
@@ -1120,6 +1184,7 @@ dl.facts .p:hover,.a-timeline .p:hover{text-decoration-color:currentColor}
       <div class="seg" role="group" aria-label="View">
         <button type="button" id="vgrid" aria-pressed="true">Records</button>
         <button type="button" id="vcd" aria-pressed="false">CDs</button>
+        <button type="button" id="vfavourites" aria-pressed="false">Favourites</button>
         <button type="button" id="vartists" aria-pressed="false">Artists</button>
         <button type="button" id="vlabels" aria-pressed="false">Labels</button>
         <button type="button" id="vjazz" aria-pressed="false">Jazz styles</button>
@@ -1930,6 +1995,8 @@ async function idbDelete(key){
   var LS_REMOVED = 'rcRemoved_v1';
   var LS_QUEUE = 'rcQueue_v1';
   var LS_WISHLIST = 'rcDiscoveryWishlist_v1';
+  var LS_FAVOURITES = 'rcFavourites_v1';
+  var LS_APPEARANCE = 'rcAppearance_v1';
   var DOTS_MAX = 5;
   var FN = '/.netlify/functions/';
 
@@ -1967,6 +2034,7 @@ async function idbDelete(key){
     if(importedHTML){
       if(localStorage.getItem(HTML_RESTORE_KEY) !== importedHTML.restoredAt){
         if(Object.prototype.hasOwnProperty.call(importedHTML.META,'privateWishlist')) validateWishlist(importedHTML.META.privateWishlist);
+        if(Object.prototype.hasOwnProperty.call(importedHTML.META,'privateFavourites')) validateFavourites(importedHTML.META.privateFavourites);
         ['rcEdits_v1','rcImportedCSV','rcImportedAt','fs-user-records-v4','rcRemoved_v1','rcCache_v1',
          'fs-play-counts','rcScoreOverrides','rcNotesOverrides','rcCreditsOverrides'].forEach(function(key){ localStorage.removeItem(key); });
         var legacyKeys = [];
@@ -1977,6 +2045,9 @@ async function idbDelete(key){
         legacyKeys.forEach(function(key){ localStorage.removeItem(key); });
         if(Object.prototype.hasOwnProperty.call(importedHTML.META,'privateWishlist')){
           localStorage.setItem(LS_WISHLIST,JSON.stringify(importedHTML.META.privateWishlist));
+        }
+        if(Object.prototype.hasOwnProperty.call(importedHTML.META,'privateFavourites')){
+          localStorage.setItem(LS_FAVOURITES,JSON.stringify(importedHTML.META.privateFavourites));
         }
         localStorage.setItem(HTML_RESTORE_KEY,importedHTML.restoredAt);
       }
@@ -2327,6 +2398,7 @@ async function idbDelete(key){
     payload.CSV = withoutPublicPrices(payload.CSV);
     payload.META = Object.assign({},data.META);
     delete payload.META.privateWishlist;
+    delete payload.META.privateFavourites;
     for(var kind of ['COVERS','PORTRAITS']){
       payload[kind] = {};
       for(var id of Object.keys(data[kind])){
@@ -3468,7 +3540,7 @@ async function idbDelete(key){
     var view = new URLSearchParams(raw).get('view');
     if(view === 'timeline') view = 'jazz';
     if(view === 'cdmockup') view = 'cd';
-    if(['grid','table','jazz','cd','artists','labels','wishlist'].indexOf(view) >= 0) setView(view);
+    if(['grid','table','jazz','cd','artists','labels','wishlist','favourites'].indexOf(view) >= 0) setView(view);
     raw.split('&').forEach(function(kv){
       var eq = kv.indexOf('='); if(eq<0) return;
       var k = decodeURIComponent(kv.slice(0,eq)), v = decodeURIComponent(kv.slice(eq+1));
@@ -3545,6 +3617,11 @@ async function idbDelete(key){
     $('theme-label').textContent = t==='auto'?'Auto':(t==='light'?'Light':'Dark');
     $('theme').setAttribute('aria-label','Switch theme (currently '+$('theme-label').textContent+')');
   }
+  function applyAppearance(){
+    var modern = document.documentElement.dataset.appearance !== 'classic';
+    $('appearance-switch').textContent = modern ? 'Use classic look' : 'Try modern look';
+    $('appearance-switch').setAttribute('aria-label',modern ? 'Switch to classic appearance' : 'Switch to modern appearance');
+  }
   function resetFilters(){
     clearTimeout(searchTimer);
     ['q','folder','tier','fmt','missing','mono','least','sort','dir','who','lab'].forEach(function(k){ state[k] = DEFAULTS[k]; });
@@ -3552,7 +3629,7 @@ async function idbDelete(key){
   }
   function showOnly(kind, key){
     closeAll();
-    if(state.view === 'artists' || state.view === 'labels' || state.view === 'jazz' || state.view === 'wishlist') setView('grid');
+    if(state.view === 'artists' || state.view === 'labels' || state.view === 'jazz' || state.view === 'wishlist' || state.view === 'favourites') setView('grid');
     resetFilters();
     if(kind === 'artist') state.who = key; else state.lab = key;
     render();
@@ -3565,7 +3642,7 @@ async function idbDelete(key){
   var chipsEl = $('chips'), genreSelect = $('genre-select');
   var qEl = $('q'), sortEl = $('sort'), dirEl = $('dir'), tierElSel = $('tier'),
       fmtEl = $('fmt'), missingEl = $('missing'), monoEl = $('mono'), lessEl = $('less');
-  var vGrid = $('vgrid'), vTable = $('vtable'), vCd = $('vcd'), vJazz = $('vjazz'), vWishlist = $('vwishlist'), vArtists = $('vartists'), vLabels = $('vlabels');
+  var vGrid = $('vgrid'), vTable = $('vtable'), vCd = $('vcd'), vJazz = $('vjazz'), vWishlist = $('vwishlist'), vFavourites = $('vfavourites'), vArtists = $('vartists'), vLabels = $('vlabels');
   var artistsDlg = $('artists-dlg'), labelsDlg = $('labels-dlg');
 
   function computeVisible(){
@@ -3650,8 +3727,25 @@ async function idbDelete(key){
   }
   function buildGrid(list){
     var g = el('div','grid'); var f = frag();
-    for(var i=0;i<list.length;i++) f.append(buildTile(list[i]));
+    for(var i=0;i<list.length;i++) f.append(buildTileCard(list[i],state.view === 'favourites' && isCdFormat(list[i].f)));
     g.append(f); return g;
+  }
+  function buildTileCard(r,isCd){
+    var card = el('div','record-card'); card.append(buildTile(r,isCd));
+    if(favouritesReady){
+      var selected = favourites.indexOf(r.key) >= 0;
+      var button = el('button','favourite-toggle'); button.type = 'button'; button.dataset.favourite = r.key;
+      button.setAttribute('aria-pressed',String(selected));
+      button.setAttribute('aria-label',(selected ? 'Remove from favourites: ' : 'Add to favourites: ') + r.a + ' — ' + r.t);
+      button.title = selected ? 'Remove from favourites' : 'Add to favourites';
+      button.disabled = favouritesBusy;
+      var svg = document.createElementNS('http://www.w3.org/2000/svg','svg');
+      svg.setAttribute('viewBox','0 0 24 24'); svg.setAttribute('aria-hidden','true');
+      var path = document.createElementNS('http://www.w3.org/2000/svg','path');
+      path.setAttribute('d','M20.5 9c0 4-8.5 10-8.5 10S3.5 13 3.5 9a4.5 4.5 0 0 1 8.5-2 4.5 4.5 0 0 1 8.5 2Z');
+      svg.append(path); button.append(svg); card.append(button);
+    }
+    return card;
   }
   function collectionIntro(title,id,buttonText,action){
     var intro = el('div','collection-intro');
@@ -3676,7 +3770,7 @@ async function idbDelete(key){
       section.append(empty);
     }
     var shelf = el('div','grid cd-shelf');
-    list.forEach(function(r){ shelf.append(buildTile(r,true)); });
+    list.forEach(function(r){ shelf.append(buildTileCard(r,true)); });
     section.append(shelf); return section;
   }
   var COLS = [
@@ -3979,19 +4073,34 @@ async function idbDelete(key){
     vCd.setAttribute('aria-pressed', String(state.view==='cd'));
     vJazz.setAttribute('aria-pressed', String(state.view==='jazz'));
     vWishlist.setAttribute('aria-pressed', String(state.view==='wishlist'));
+    vFavourites.setAttribute('aria-pressed', String(state.view==='favourites'));
     vArtists.setAttribute('aria-pressed', String(state.view==='artists'));
     vLabels.setAttribute('aria-pressed', String(state.view==='labels'));
+    document.querySelectorAll('[data-modern-view]').forEach(function(button){
+      button.setAttribute('aria-pressed',String(button.dataset.modernView === state.view));
+    });
   }
   function clearOutput(){
     if(cloud.artwork.observer) out.querySelectorAll('img[data-cloud-asset]').forEach(function(img){ cloud.artwork.observer.unobserve(img); });
     out.textContent = '';
   }
   function render(){
-    var artists = state.view === 'artists', labels = state.view === 'labels', jazz = state.view === 'jazz', wishlist = state.view === 'wishlist';
+    var artists = state.view === 'artists', labels = state.view === 'labels', jazz = state.view === 'jazz', wishlist = state.view === 'wishlist', favouriteView = state.view === 'favourites';
     document.querySelector('.bar').dataset.view = state.view;
     $('artists-view').hidden = !artists; $('labels-view').hidden = !labels; $('wishlist-view').hidden = !wishlist;
-    out.hidden = artists || labels || wishlist; resultsRow.hidden = artists || labels || jazz || wishlist;
+    out.hidden = artists || labels || wishlist; resultsRow.hidden = artists || labels || jazz || wishlist || favouriteView;
     syncViewButtons();
+    if(favouriteView){
+      document.querySelector('.bar').setAttribute('aria-label','Browse private favourites');
+      current = favouritesReady ? recs.filter(function(r){ return favourites.indexOf(r.key) >= 0; }) : [];
+      clearOutput();
+      var section = el('section','collection-section'), heading = el('h2','','Favourites');
+      section.append(heading);
+      if(!favouritesReady) section.append(el('p','',favouritesMessage));
+      else if(!current.length) section.append(el('p','','No favourites yet. Use the heart on a record or CD to save it here.'));
+      else section.append(buildGrid(current));
+      out.append(section); syncMobileControls(); saveState(); writeHash(); return;
+    }
     if(wishlist){
       document.querySelector('.bar').setAttribute('aria-label','Browse wishlist');
       loadDiscoveryWishlist(); renderDiscoveryLists();
@@ -4609,6 +4718,12 @@ async function idbDelete(key){
     if(r.comp){ var cp = el('p','comp'); cp.append(creditNodes(r.comp, 'hlink',r)); head.append(cp); }
 
     var body = el('div','d-body');
+    if(favouritesReady){
+      var favouriteButton = el('button','btn',favourites.indexOf(r.key) >= 0 ? '♥ In favourites' : '♡ Add to favourites');
+      favouriteButton.type = 'button'; favouriteButton.dataset.detailFavourite = '1';
+      favouriteButton.setAttribute('aria-pressed',String(favourites.indexOf(r.key) >= 0));
+      favouriteButton.disabled = favouritesBusy; body.append(favouriteButton);
+    }
     if(!cd){
       var actions = el('div','record-actions');
       var scoreLabel = el('label','record-score','Score');
@@ -5386,6 +5501,101 @@ async function idbDelete(key){
       .replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
   }
   function discoveryAlbum(artist, title){ return discoveryName(artist) + '\n' + discoveryName(title); }
+  var favourites = [], favouritesReady = false, favouritesBusy = false, favouritesVersion = 0;
+  var favouritesMessage = 'Sign in as owner to view your private favourites.';
+  function validateFavourites(items){
+    if(!Array.isArray(items) || items.some(function(key){ return typeof key !== 'string' || !key || key.length > 1000; }) ||
+       new Set(items).size !== items.length) throw new Error('Saved favourites are invalid.');
+    return items;
+  }
+  async function initializeFavourites(){
+    if(!cloud.enabled){
+      try {
+        var raw = localStorage.getItem(LS_FAVOURITES);
+        favourites = validateFavourites(raw === null
+          ? (Object.prototype.hasOwnProperty.call(DATA.META,'privateFavourites') ? DATA.META.privateFavourites : [])
+          : JSON.parse(raw));
+        favouritesReady = true;
+      } catch(err){
+        favouritesReady = false;
+        favouritesMessage = 'Could not load favourites. Existing saved data is kept.';
+        notify(favouritesMessage + ' ' + err.message,null,true);
+      }
+      return;
+    }
+    if(!cloud.session) return;
+    if(!cloud.ready){ favouritesMessage = 'Cloud collection is unavailable. Reload to access favourites.'; return; }
+    try {
+      var rows = await cloudRequest('/rest/v1/collection_favourites?id=eq.true&select=version,items',{},true);
+      if(!Array.isArray(rows) || rows.length !== 1 || !Number.isInteger(rows[0].version) || rows[0].version < 0)
+        throw new Error('Private favourites storage is not configured. Run the updated Supabase setup SQL.');
+      favourites = validateFavourites(rows[0].items); favouritesVersion = rows[0].version; favouritesReady = true;
+    } catch(err){
+      favouritesMessage = 'Could not load private favourites. Reload after checking storage.';
+      notify(favouritesMessage + ' ' + err.message,null,true);
+    }
+  }
+  async function savePrivateFavourites(next){
+    validateFavourites(next);
+    if(!favouritesReady || favouritesBusy) throw new Error('Favourites are unavailable or another save is in progress.');
+    if(!cloud.enabled){
+      if(!lsSet(LS_FAVOURITES,next)) throw new Error('Could not save favourites on this device.');
+      favourites = next; return;
+    }
+    if(!cloud.session || !cloud.ready) throw new Error('Sign in and load the cloud collection before saving favourites.');
+    favouritesBusy = true;
+    try {
+      var saved;
+      try {
+        saved = await cloudRequest('/rest/v1/rpc/save_collection_favourites',{
+          method:'POST',body:JSON.stringify({expected_version:favouritesVersion,new_items:next})
+        },true);
+      } catch(err){
+        if(err.code === '40001'){
+          favouritesReady = false; favouritesMessage = 'Favourites changed on another device. Reload before saving.';
+          throw err;
+        }
+        if(Number.isInteger(err.status) && err.status < 500) throw err;
+        var current;
+        try { current = await cloudRequest('/rest/v1/collection_favourites?id=eq.true&select=version,items',{},true); }
+        catch(checkError){
+          favouritesReady = false; favouritesMessage = 'Could not confirm the favourites save. Reload before trying again.';
+          throw new Error(favouritesMessage + ' ' + checkError.message);
+        }
+        if(Array.isArray(current) && current.length === 1 && current[0].version === favouritesVersion + 1 &&
+           stableCloudJSON(current[0].items) === stableCloudJSON(next)) saved = current[0];
+        else if(Array.isArray(current) && current.length === 1 && current[0].version === favouritesVersion) throw err;
+        else {
+          favouritesReady = false; favouritesMessage = 'Favourites changed on another device or the save could not be confirmed. Reload before trying again.';
+          throw new Error(favouritesMessage);
+        }
+      }
+      if(Array.isArray(saved)) saved = saved[0];
+      if(!saved || saved.version !== favouritesVersion + 1){
+        favouritesReady = false; favouritesMessage = 'Could not confirm the favourites save. Reload before trying again.';
+        throw new Error(favouritesMessage);
+      }
+      favouritesVersion = saved.version; favourites = next;
+    } finally { favouritesBusy = false; }
+  }
+  async function toggleFavourite(r){
+    if(!favouritesReady || favouritesBusy){ notify(favouritesBusy ? 'Wait for the current favourites save to finish.' : favouritesMessage,null,true); return; }
+    var selected = favourites.indexOf(r.key) >= 0;
+    var next = selected ? favourites.filter(function(key){ return key !== r.key; }) : favourites.concat(r.key);
+    try {
+      await savePrivateFavourites(next);
+      notify(selected ? 'Removed from favourites.' : 'Added to favourites.');
+    } catch(err){ notify('Could not save favourites: ' + err.message,null,true); }
+    render();
+    if(dlg.open && dlg.dataset.key === r.key){
+      renderDetail(r.key,{keepScroll:true});
+      var detailButton = dlg.querySelector('[data-detail-favourite]'); if(detailButton) detailButton.focus({preventScroll:true});
+    } else {
+      var replacement = Array.from(out.querySelectorAll('[data-favourite]')).find(function(button){ return button.dataset.favourite === r.key; });
+      if(replacement) replacement.focus({preventScroll:true});
+      else if(state.view === 'favourites') vFavourites.focus({preventScroll:true});
+    }
+  }
   var discoveryPicks = [], discoveryKeys = [], discoveryWishlist = [], wishlistReady = false;
   var wishlistVersion = 0, wishlistBusy = false, wishlistMessage = 'Sign in as owner to view your private wishlist.';
   function validWishlistItem(r){
@@ -7248,6 +7458,7 @@ async function idbDelete(key){
       if(!backup[key] || typeof backup[key] !== 'object' || Array.isArray(backup[key])) throw new Error('Invalid ' + key + ' backup data.');
     });
     if(Object.prototype.hasOwnProperty.call(backup.META,'privateWishlist')) validateWishlist(backup.META.privateWishlist);
+    if(Object.prototype.hasOwnProperty.call(backup.META,'privateFavourites')) validateFavourites(backup.META.privateFavourites);
     CACHE_KINDS.forEach(function(key){
       var value = backup.EXTRA[key];
       if(value != null && (typeof value !== 'object' || Array.isArray(value))) throw new Error('Invalid ' + key + ' metadata.');
@@ -7314,12 +7525,14 @@ async function idbDelete(key){
   importHTMLFile.addEventListener('change',async function(){
     if(!cloudCanEdit()) return;
     var file = importHTMLFile.files && importHTMLFile.files[0]; if(!file) return;
-    var restoredWishlist = false;
+    var restoredPrivate = [];
     try {
       var parsed = parseHTMLBackup(await file.text());
       var hasWishlist = Object.prototype.hasOwnProperty.call(parsed.data.META,'privateWishlist');
+      var hasFavourites = Object.prototype.hasOwnProperty.call(parsed.data.META,'privateFavourites');
       if(!confirm('Restore ' + parsed.count + ' releases from "' + file.name + '"?\n\nThis replaces this browser\'s collection and local edits, including added records and CDs. The backup file and hosted page are not changed.' +
         (hasWishlist ? '\n\nThis also replaces your ' + (cloud.enabled ? 'private cloud' : 'local') + ' wishlist with the one in the backup.' : '\n\nThis older backup does not contain a wishlist; your wishlist will not be changed.') +
+        (hasFavourites ? '\n\nThis also replaces your ' + (cloud.enabled ? 'private cloud' : 'local') + ' favourites with the ones in the backup.' : '\n\nThis backup does not contain favourites; your favourites will not be changed.') +
         (cloud.enabled ? '\n\nPrivate prices in this HTML backup are not restored automatically. Select this file separately under Export CSV → Private prices → Import purchase prices.' : '') +
         '\n\nSave an HTML backup first if you want to keep your current collection.')) return;
       if(cloud.enabled){
@@ -7327,8 +7540,13 @@ async function idbDelete(key){
         if(cloud.saving) throw new Error('Wait for the current cloud save before importing.');
         if(hasWishlist){
           await savePrivateWishlist(parsed.data.META.privateWishlist);
-          restoredWishlist = true;
+          restoredPrivate.push('wishlist');
           delete parsed.data.META.privateWishlist;
+        }
+        if(hasFavourites){
+          await savePrivateFavourites(parsed.data.META.privateFavourites);
+          restoredPrivate.push('favourites');
+          delete parsed.data.META.privateFavourites;
         }
         await cloudSave(parsed.data);
         location.reload();
@@ -7339,7 +7557,7 @@ async function idbDelete(key){
       location.reload();
     } catch(err){
       notify('Could not import the HTML backup: ' + err.message +
-        (restoredWishlist ? ' The wishlist was restored, but the collection restore was not confirmed. Retry or reload.' : ''),null,true);
+        (restoredPrivate.length ? ' Restored private data: ' + restoredPrivate.join(', ') + '. Other restores may not have completed. Retry or reload.' : ''),null,true);
     }
   });
   function mergedExtra(){
@@ -7363,7 +7581,12 @@ async function idbDelete(key){
       notify('Private wishlist is unavailable or still saving. Reload or wait before exporting a complete HTML backup.',null,true);
       return;
     }
+    if((!cloud.enabled || cloud.session) && (!favouritesReady || favouritesBusy)){
+      notify('Private favourites are unavailable or still saving. Reload or wait before exporting a complete HTML backup.',null,true);
+      return;
+    }
     var backupWishlist = discoveryWishlist.slice();
+    var backupFavourites = favourites.slice();
     try {
       var filename = 'Records Collection ' + todayStamp() + '.html', fileHandle = null;
       if(typeof window.showSaveFilePicker === 'function'){
@@ -7460,6 +7683,7 @@ async function idbDelete(key){
       var html = '<!doctype html>\n' + root.outerHTML;
       var backupMeta = {bakedAt:stamp};
       if(!cloud.enabled || cloud.session) backupMeta.privateWishlist = backupWishlist;
+      if(!cloud.enabled || cloud.session) backupMeta.privateFavourites = backupFavourites;
       html = replaceBlock(html, 'META', 'var DATA_META=' + jsJSON(backupMeta) + ';');
       html = replaceBlock(html, 'CSV', 'var CSV=' + jsJSON(snapshot.CSV) + ';');
       html = replaceBlock(html, 'EXTRA', 'var EXTRA=' + jsJSON(snapshot.EXTRA) + ';');
@@ -7516,7 +7740,7 @@ async function idbDelete(key){
   });
   $('cloud-reload-btn').addEventListener('click',async function(){
     flushNotes();
-    if(cloud.saving || privatePrices.busy || wishlistBusy){ notify('Wait for the cloud save to finish before reloading.',null,true); return; }
+    if(cloud.saving || privatePrices.busy || wishlistBusy || favouritesBusy){ notify('Wait for the cloud save to finish before reloading.',null,true); return; }
     if(cloud.dirty && !confirm('Discard unsaved local changes and load the latest cloud collection? Export an HTML backup first to keep them.')) return;
     try {
       await htmlBackupStore('delete',null,cloud.pendingKey);
@@ -7528,7 +7752,7 @@ async function idbDelete(key){
   });
   $('cloud-logout-btn').addEventListener('click',async function(){
     flushNotes();
-    if(cloud.dirty || cloud.saving || privatePrices.busy || wishlistBusy){ notify('Save your pending cloud changes or load the latest collection before signing out.',null,true); return; }
+    if(cloud.dirty || cloud.saving || privatePrices.busy || wishlistBusy || favouritesBusy){ notify('Save your pending cloud changes or load the latest collection before signing out.',null,true); return; }
     try {
       await cloudRequest('/auth/v1/logout',{method:'POST'},true);
       cloudClearSession();
@@ -7549,7 +7773,7 @@ async function idbDelete(key){
   });
   window.addEventListener('beforeunload',function(event){
     flushNotes();
-    if(cloud.enabled && (cloud.dirty || cloud.saving || privatePrices.busy || wishlistBusy)){
+    if(cloud.enabled && (cloud.dirty || cloud.saving || privatePrices.busy || wishlistBusy || favouritesBusy)){
       event.preventDefault(); event.returnValue = '';
     }
   });
@@ -7574,7 +7798,7 @@ async function idbDelete(key){
       root.querySelector('.search'),root.querySelector('.seg'),
       root.querySelector('#filters-btn'),root.querySelector('#collection-tools')
     );
-    bar.querySelector('.seg').append(root.querySelector('#vartists'),root.querySelector('#vlabels'),root.querySelector('#vjazz'),root.querySelector('#vwishlist'),root.querySelector('#vtable'));
+    bar.querySelector('.seg').append(root.querySelector('#vfavourites'),root.querySelector('#vartists'),root.querySelector('#vlabels'),root.querySelector('#vjazz'),root.querySelector('#vwishlist'),root.querySelector('#vtable'));
     bar.querySelector('.listening-row').append(
       root.querySelector('#random'),root.querySelector('#discovery-btn'),root.querySelector('#queue-btn')
     );
@@ -7611,7 +7835,7 @@ async function idbDelete(key){
     genreFilters.hidden = !mobileLayout.matches;
     if(mobileLayout.matches){
       document.querySelector('.row1').prepend(segment,moreEl);
-      moreActions.append($('random'),$('discovery-btn'),vJazz,vWishlist);
+      moreActions.append($('random'),$('discovery-btn'),vFavourites,vJazz,vWishlist);
       morePanel.append($('collection-tools'));
       genreFilters.append(chipsEl);
       chipsEl.hidden = true;
@@ -7660,6 +7884,17 @@ async function idbDelete(key){
   document.addEventListener('click', function(e){ if(!$('collection-tools').contains(e.target)) $('collection-tools').open = false; });
   $('collection-tools').addEventListener('keydown', function(e){ if(e.key === 'Escape'){ $('collection-tools').open = false; $('collection-tools').querySelector('summary').focus(); } });
   $('help-btn').addEventListener('click', function(){ $('shortcuts-dlg').showModal(); moveNotice(); });
+  $('appearance-switch').addEventListener('click',function(){
+    var next = document.documentElement.dataset.appearance === 'classic' ? 'modern' : 'classic';
+    if(!lsSet(LS_APPEARANCE,next)){ notify('Could not save your appearance preference on this device.',null,true); return; }
+    document.documentElement.dataset.appearance = next; applyAppearance();
+  });
+  document.querySelectorAll('[data-modern-view]').forEach(function(button){
+    button.addEventListener('click',function(){ setView(button.dataset.modernView); render(); });
+  });
+  $('modern-discovery').addEventListener('click',function(){ $('discovery-btn').click(); });
+  $('modern-insights').addEventListener('click',function(){ $('insights-btn').click(); });
+  $('modern-session').addEventListener('click',function(){ $('sessions-btn').click(); });
   wireDialogClose($('sessions-dlg'),['sessions-close']);
   $('sessions-btn').addEventListener('click',function(){ prepareSessions(); $('sessions-dlg').showModal(); moveNotice(); });
   $('sessions-mode').addEventListener('change',function(){
@@ -7731,6 +7966,9 @@ async function idbDelete(key){
   $('wishlist-view').addEventListener('click', handleWishlistAction);
   window.addEventListener('storage', function(e){
     if(!cloud.enabled && (e.key === LS_WISHLIST || e.key === null) && ($('discovery-dlg').open || state.view === 'wishlist')){ loadDiscoveryWishlist(); renderDiscoveryLists(); }
+    if(!cloud.enabled && (e.key === LS_FAVOURITES || e.key === null)){
+      initializeFavourites().then(function(){ render(); });
+    }
   });
   $('discovery-btn').addEventListener('click', function(){
     loadDiscoveryWishlist(); renderDiscoveryLists();
@@ -7818,6 +8056,7 @@ async function idbDelete(key){
   vGrid.addEventListener('click', function(){ setView('grid'); render(); });
   vTable.addEventListener('click', function(){ setView('table'); render(); });
   vCd.addEventListener('click', function(){ setView('cd'); render(); });
+  vFavourites.addEventListener('click', function(){ setView('favourites'); render(); });
   vJazz.addEventListener('click', function(){ setView('jazz'); render(); });
   vWishlist.addEventListener('click', function(){ setView('wishlist'); render(); });
   vArtists.addEventListener('click', function(){ setView('artists'); render(); });
@@ -7852,7 +8091,7 @@ async function idbDelete(key){
   });
   function showFolder(f){
     closeAll();
-    if(state.view === 'artists' || state.view === 'labels' || state.view === 'jazz' || state.view === 'wishlist') setView('grid');
+    if(state.view === 'artists' || state.view === 'labels' || state.view === 'jazz' || state.view === 'wishlist' || state.view === 'favourites') setView('grid');
     state.folder = f; state.who = ''; state.lab = '';
     syncChips(); render();
     window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -7873,6 +8112,7 @@ async function idbDelete(key){
     var choice = e.target.closest('[data-jazz-select]');
     if(choice){ selectJazzStyle(choice.dataset.jazzSelect); return; }
     var t = e.target.closest('button'); if(!t) return;
+    if(t.dataset.favourite){ var favouriteRecord = byKey[t.dataset.favourite]; if(favouriteRecord) toggleFavourite(favouriteRecord); return; }
     if(t.dataset.addCd){ openAddDialog('cd'); return; }
     if(t.dataset.addRecord){ openAddDialog('record'); return; }
     if(t.dataset.fetchMissingJazz){
@@ -7908,6 +8148,7 @@ async function idbDelete(key){
     if(b.dataset.step){ stepDetail(+b.dataset.step); return; }
     if(handleLink(b)) return;
     if(!r) return;
+    if(b.dataset.detailFavourite){ toggleFavourite(r); return; }
     if(b.dataset.mediaView){
       flushNotes();
       setView(b.dataset.mediaView); render(); renderDetail(r.key,{keepScroll:true});
@@ -8088,7 +8329,7 @@ async function idbDelete(key){
       return;
     }
     if(e.key==='/' && !typing){
-      if(state.view === 'jazz' || state.view === 'wishlist') return;
+      if(state.view === 'jazz' || state.view === 'wishlist' || state.view === 'favourites') return;
       e.preventDefault();
       var search = state.view === 'artists' ? $('artists-view-search') : state.view === 'labels' ? $('labels-view-search') : qEl;
       search.focus(); search.select(); return;
@@ -8128,8 +8369,10 @@ async function idbDelete(key){
 
   /* ---------- boot ---------- */
   await initializeWishlist();
+  await initializeFavourites();
   initBanner();
   applyTheme();
+  applyAppearance();
   rebuildIndexes();
   buildStats();
   buildChips();

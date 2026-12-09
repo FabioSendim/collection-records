@@ -28,7 +28,7 @@ function collectionPayload() {
   };
 }
 
-async function mockCloud(page, { status = 200, published = true, payload = collectionPayload(), assetGate, onAssets, owner = false, onSave, onCollectionRequest, allowAssetRehash = false, prices = {}, onPriceSave, priceLoadFailure = false, priceSaveFailure, priceSaveGate, wishlistState = { version: 0, items: [] }, wishlistLoadFailure = false, wishlistSaveFailure = false } = {}) {
+async function mockCloud(page, { status = 200, published = true, payload = collectionPayload(), assetGate, onAssets, owner = false, onSave, onCollectionRequest, allowAssetRehash = false, prices = {}, onPriceSave, priceLoadFailure = false, priceSaveFailure, priceSaveGate, wishlistState = { version: 0, items: [] }, wishlistLoadFailure = false, wishlistSaveFailure = false, favouritesState = { version: 0, items: [] }, favouritesLoadFailure = false, favouritesSaveFailure = false } = {}) {
   const assets = new Map();
   let version = published ? 1 : 0;
   let serverPayload = payload;
@@ -80,6 +80,21 @@ async function mockCloud(page, { status = 200, published = true, payload = colle
       prices = request.new_prices;
       if (onPriceSave) onPriceSave(prices);
       body = { version: ++priceVersion, prices };
+    } else if (owner && url.pathname === '/rest/v1/collection_favourites') {
+      if (favouritesLoadFailure) {
+        await route.fulfill({ status: 500, headers: { 'access-control-allow-origin': '*', 'content-type': 'application/json' }, body: JSON.stringify({ message: 'Favourites storage unavailable' }) });
+        return;
+      }
+      body = [favouritesState];
+    } else if (owner && url.pathname === '/rest/v1/rpc/save_collection_favourites') {
+      const request = route.request().postDataJSON();
+      if (favouritesSaveFailure || request.expected_version !== favouritesState.version) {
+        await route.fulfill({ status: 409, headers: { 'access-control-allow-origin': '*', 'content-type': 'application/json' }, body: JSON.stringify({ code: '40001', message: 'Favourites changed on another device.' }) });
+        return;
+      }
+      favouritesState.items = request.new_items;
+      favouritesState.version++;
+      body = favouritesState;
     } else if (owner && url.pathname === '/rest/v1/collection_wishlist') {
       if (wishlistLoadFailure) {
         await route.fulfill({ status: 500, headers: { 'access-control-allow-origin': '*', 'content-type': 'application/json' }, body: JSON.stringify({ message: 'Wishlist storage unavailable' }) });
@@ -159,6 +174,125 @@ async function seedOwner(page) {
     }));
   });
 }
+
+test('modern appearance switches back to classic and persists across reloads', async ({ page }) => {
+  await mockCloud(page);
+  await page.goto('/hosted.html');
+  await expect(page.locator('#out .tile')).toHaveCount(1);
+  await expect(page.locator('html')).toHaveAttribute('data-appearance', 'modern');
+  await page.locator('#appearance-switch').click();
+  await expect(page.locator('html')).toHaveAttribute('data-appearance', 'classic');
+  await page.reload();
+  await expect(page.locator('html')).toHaveAttribute('data-appearance', 'classic');
+  await page.locator('#appearance-switch').click();
+  await expect(page.locator('html')).toHaveAttribute('data-appearance', 'modern');
+});
+
+test('private favourites include records and CDs and survive appearance changes and reloads', async ({ page, browser }) => {
+  const favouritesState = { version: 0, items: [] };
+  const payload = {
+    CSV: 'Artist,Title,release_id,Format\nFavourite Artist,Record,991501,LP\nFavourite Artist,Disc,991502,CD\n',
+    META: {}, EXTRA: {}, COVERS: {}, PORTRAITS: {}
+  };
+  await seedOwner(page);
+  await mockCloud(page, { owner: true, payload, favouritesState });
+  await page.goto('/hosted.html');
+  await page.getByRole('button', { name: 'Add to favourites: Favourite Artist — Record' }).click();
+  await expect.poll(() => favouritesState.items).toEqual(['id:991501']);
+  await page.locator('#vcd').click();
+  await page.getByRole('button', { name: 'Add to favourites: Favourite Artist — Disc' }).click();
+  await expect.poll(() => favouritesState.items).toEqual(['id:991501', 'id:991502']);
+  await page.locator('#vfavourites').click();
+  await expect(page.locator('#out .tile')).toHaveCount(2);
+  await page.locator('#appearance-switch').click();
+  await page.reload();
+  await expect(page.locator('html')).toHaveAttribute('data-appearance', 'classic');
+  await expect(page.locator('#out .tile')).toHaveCount(2);
+  const other = await browser.newPage();
+  try {
+    await mockCloud(other, { payload, favouritesState });
+    await other.goto('/hosted.html');
+    await other.locator('#vfavourites').click();
+    await expect(other.locator('#out')).toContainText('Sign in as owner');
+    await expect(other.locator('[data-favourite]')).toHaveCount(0);
+  } finally { await other.close(); }
+  await page.getByRole('button', { name: 'Remove from favourites: Favourite Artist — Disc' }).click();
+  await expect.poll(() => favouritesState.items).toEqual(['id:991501']);
+  await expect(page.locator('#out .tile')).toHaveCount(1);
+  await page.locator('#appearance-switch').click();
+  await page.setViewportSize({ width: 320, height: 800 });
+  await expect(page.locator('#out .tile')).toHaveCount(1);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
+  await page.locator('#mobile-more > summary').click();
+  await expect(page.locator('#mobile-more #vfavourites')).toBeVisible();
+});
+
+test('a stale favourites save does not replace newer private favourites', async ({ page }) => {
+  const favouritesState = { version: 0, items: [] };
+  await seedOwner(page);
+  await mockCloud(page, { owner: true, favouritesState });
+  await page.goto('/hosted.html');
+  await expect(page.locator('#out .tile')).toHaveCount(1);
+  favouritesState.version = 1;
+  favouritesState.items = ['id:999999'];
+  await page.getByRole('button', { name: 'Add to favourites: Cloud Test Artist — Cloud Test Album' }).click();
+  await expect(page.locator('#notice-message')).toContainText('Favourites changed');
+  expect(favouritesState.items).toEqual(['id:999999']);
+  await page.locator('#vfavourites').click();
+  await expect(page.locator('#out')).toContainText('Reload');
+});
+
+test('favourites are private in backups and restore separately from public collection', async ({ page, browser }, testInfo) => {
+  const favouritesState = { version: 0, items: ['id:999123'] };
+  let publicSave;
+  await page.addInitScript(() => { window.showSaveFilePicker = undefined; });
+  await seedOwner(page);
+  await mockCloud(page, { owner: true, favouritesState, allowAssetRehash: true, onSave: value => { publicSave = value; } });
+  await page.goto('/hosted.html');
+  await expect(page.locator('#out .tile')).toHaveCount(1);
+  await page.locator('#collection-tools summary').click();
+  const [backup] = await Promise.all([page.waitForEvent('download'), page.locator('#save-html-to-btn').click()]);
+  const backupPath = testInfo.outputPath('favourites-backup.html');
+  await backup.saveAs(backupPath);
+  expect(readFileSync(backupPath, 'utf8')).toContain('"privateFavourites":["id:999123"]');
+  await page.getByRole('button', { name: 'Remove from favourites: Cloud Test Artist — Cloud Test Album' }).click();
+  await expect.poll(() => favouritesState.items).toEqual([]);
+  page.on('dialog', dialog => dialog.accept());
+  await Promise.all([page.waitForEvent('load'), page.locator('#import-html-file').setInputFiles(backupPath)]);
+  await expect.poll(() => favouritesState.items).toEqual(['id:999123']);
+  expect(publicSave.META.privateFavourites).toBeUndefined();
+  const context = await browser.newContext();
+  try {
+    const local = await context.newPage();
+    await local.goto(pathToFileURL(backupPath).href);
+    await local.locator('#vfavourites').click();
+    await expect(local.locator('#out .tile')).toHaveCount(1);
+    await local.getByRole('button', { name: 'Remove from favourites: Cloud Test Artist — Cloud Test Album' }).click();
+    await local.reload();
+    await expect(local.locator('#out')).toContainText('No favourites yet');
+    await local.locator('#vgrid').click();
+    await local.getByRole('button', { name: 'Add to favourites: Cloud Test Artist — Cloud Test Album' }).click();
+    await local.reload();
+    await local.locator('#vfavourites').click();
+    await expect(local.locator('#out .tile')).toHaveCount(1);
+    await local.evaluate(() => {
+      localStorage.setItem('rcFavourites_v1', '{invalid');
+      window.dispatchEvent(new StorageEvent('storage', { key: 'rcFavourites_v1' }));
+    });
+    await expect(local.locator('#out')).toContainText('Could not load favourites');
+    await expect(local.locator('[data-favourite]')).toHaveCount(0);
+  } finally { await context.close(); }
+});
+
+test('owner backup is blocked when private favourites cannot load', async ({ page }) => {
+  await seedOwner(page);
+  await mockCloud(page, { owner: true, favouritesLoadFailure: true });
+  await page.goto('/hosted.html');
+  await expect(page.locator('#out .tile')).toHaveCount(1);
+  await page.locator('#collection-tools summary').click();
+  await page.locator('#save-html-to-btn').click();
+  await expect(page.locator('#notice-message')).toContainText('Private favourites are unavailable');
+});
 
 test('listening sessions and insights use collection counts without including CDs', async ({ page }) => {
   const payload = {
@@ -603,7 +737,7 @@ test('Wishlist view shares saved albums with Discovery and other devices', async
   await page.locator('#discovery-close').click();
 
   await page.setViewportSize({ width: 700, height: 844 });
-  await expect(page.locator('.seg button:visible')).toHaveText(['Records', 'CDs', 'Artists', 'Labels', 'Jazz styles', 'Wishlist', 'Table']);
+  await expect(page.locator('.seg button:visible')).toHaveText(['Records', 'CDs', 'Favourites', 'Artists', 'Labels', 'Jazz styles', 'Wishlist', 'Table']);
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(700);
   await page.setViewportSize({ width: 390, height: 844 });
   await page.locator('#mobile-more > summary').click();

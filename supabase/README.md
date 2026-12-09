@@ -139,6 +139,31 @@ unchanged. CSV exports do not include the wishlist. Signed-out HTML exports
 contain no private wishlist. Standalone HTML backups store wishlist edits in
 the browser, so save a new HTML backup to transfer later edits.
 
+## Appearance and private favourites
+
+The modern appearance is enabled by default. **Use classic look** switches
+back to the previous appearance on that device; **Try modern look** switches
+back again. This preference does not change collection data and is independent
+of the light/dark theme.
+
+Before deploying this version, run the updated [setup.sql](./setup.sql) in
+Supabase. Records and CDs can be marked with their heart button. Favourites are
+stored separately in `collection_favourites`, readable and writable only by the
+owner; the public collection and visitor views do not contain them. The
+Favourites view shows both formats, independently of scores and filters.
+Saves use a version check; if another device saved first, reload before trying
+again. Favourites are keyed by release ID where available, or by the app's
+artist/title key for releases without an ID. A removed release's favourite
+remains stored and can reappear if the same release is added again.
+
+Owner HTML backups include favourites and must be kept private. Restoring a
+backup containing favourites replaces them after confirmation; older backups
+without them leave them unchanged. CSV exports and signed-out HTML backups do
+not include favourites. Offline HTML backups keep favourites in browser
+storage; save a new HTML backup to transfer later changes. If private storage is
+unavailable, owner HTML backup export is blocked rather than silently omitting
+favourites.
+
 ## Saving and recovery
 
 - Owner changes save automatically after a short delay. Wait for **Saved to

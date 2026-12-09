@@ -31,6 +31,7 @@ function app(localStorage = storage(), sessionStorage = storage()) {
   const context = {
     cloud: { owner: 'owner', enabled: true, session: null, rememberSession: false },
     privatePrices: { busy: false },
+    wishlistBusy: false, favouritesBusy: false,
     localStorage, sessionStorage,
     DATA: {},
     location: { reload() { context.reloaded = true; } },
@@ -139,6 +140,15 @@ test('sign-out waits for an in-flight private price save', async () => {
   assert.notEqual(requests.at(-1).path, '/auth/v1/logout');
   assert.match(notices.at(-1), /pending cloud changes/);
   assert.ok(context.cloud.session);
+});
+
+test('sign-out waits for an in-flight favourites save', async () => {
+  const { context, requests, notices } = app();
+  await signIn(context);
+  context.favouritesBusy = true;
+  await context.$('cloud-logout-btn').click();
+  assert.notEqual(requests.at(-1).path, '/auth/v1/logout');
+  assert.match(notices.at(-1), /pending cloud changes/);
 });
 
 test('rejected remembered refresh clears credentials and reports the error', async () => {
