@@ -168,6 +168,21 @@ the browser, so save a new HTML backup to transfer later edits.
   collection credits and track titles and Discogs metadata inform the request,
   but AI output may still contain mistakes. Existing summaries are not
   automatically regenerated.
+- **Collection enrichment** links to the existing Discogs release-information
+  workflow and previews an optional batch of up to ten AI summaries. It skips
+  albums with existing summaries or background notes, runs one request at a
+  time, and stops on the first failure or after the current request when
+  stopped. Keep the page open and check cloud status; generated summaries save
+  through the normal collection workflow. Album details and credits are sent to
+  Gemini, whose usage may be billed separately from Netlify. Saved summaries
+  are part of the public collection.
+- **Listening sessions** suggest records with no logged plays, infrequently
+  played S/A favourites, or records in a selected genre. Suggestions use the
+  whole collection, not the current filters. Add them to the existing
+  device-local Play next queue; no audio is played. **Collection insights**
+  summarizes artists, labels, release decades, scores, and play counts. Neither
+  feature records listening dates. Wishlist cards link to exact artist or clue
+  matches in the collection; the wishlist remains private.
 - If another browser saved first, the server rejects the stale write. Export
   your pending edits, then use **Load latest cloud collection**. It explicitly
   asks before discarding pending changes. There is no automatic conflict merge.

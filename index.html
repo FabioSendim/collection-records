@@ -454,6 +454,13 @@ dialog.form-dlg{width:min(560px,calc(100% - 24px));max-height:min(92vh,760px)}
 .discovery-actions .btn{white-space:normal;height:auto;min-height:40px}
 .discovery-wishlist{border-top:1px solid var(--line);padding-top:14px}
 .discovery-wishlist summary{cursor:pointer;font-weight:600;margin-bottom:12px}
+.insight-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,180px),1fr));gap:12px}
+.insight-card{padding:14px;border:1px solid var(--line);border-radius:var(--radius-s);background:var(--surface-2);min-width:0}
+.insight-card h3{margin:0 0 8px;font-size:15px}
+.insight-card ul{margin:0;padding-left:20px}
+.insight-card li{overflow-wrap:anywhere}
+.session-list{display:grid;gap:8px;padding-left:24px}
+.session-list button{white-space:normal;text-align:left;height:auto;min-height:40px}
 #discovery-add-clue{justify-self:start}
 #discovery-add-clue:disabled{opacity:.5;cursor:not-allowed}
 #discovery-dlg .notice{position:sticky;bottom:0;left:auto;transform:none;margin:12px auto}
@@ -1125,6 +1132,9 @@ dl.facts .p:hover,.a-timeline .p:hover{text-decoration-color:currentColor}
       <div class="tools-panel">
       <button type="button" class="btn" id="covers-btn" title="Fetch missing covers from Discogs">Fetch covers</button>
       <button type="button" class="btn" id="details-btn">Save release information</button>
+      <button type="button" class="btn" id="enrichment-btn">Collection enrichment</button>
+      <button type="button" class="btn" id="sessions-btn">Listening sessions</button>
+      <button type="button" class="btn" id="insights-btn">Collection insights</button>
       <button type="button" class="btn" id="photos-btn" title="Fetch missing artist photos (Wikipedia, then Discogs)">Fetch artist photos</button>
       <button type="button" class="btn ghost" id="export-btn" title="Export collection as CSV">Export CSV</button>
       <button type="button" class="btn ghost" id="import-csv-btn">Import CSV</button>
@@ -1285,6 +1295,52 @@ dl.facts .p:hover,.a-timeline .p:hover{text-decoration-color:currentColor}
     <p>Your listening queue, saved on this device. Log a play to complete a record. This does not play audio.</p>
   </div>
   <div class="form-body"><ol class="queue-list" id="queue-list"></ol></div>
+</dialog>
+<dialog id="enrichment-dlg" class="form-dlg" aria-labelledby="enrichment-title">
+  <div class="form-hero">
+    <button type="button" class="x" id="enrichment-close" aria-label="Close collection enrichment">✕</button>
+    <h2 id="enrichment-title">Collection enrichment</h2>
+    <p>Fill gaps deliberately. Nothing is fetched until you start a task.</p>
+  </div>
+  <div class="form-body">
+    <p>Discogs checks exact release IDs for missing details and covers, preserving existing information.</p>
+    <button type="button" class="btn" id="enrichment-discogs">Review Discogs checks</button>
+    <h3>AI album summaries</h3>
+    <p class="status">Only albums without a saved summary or background notes are selected. Album details and credits are sent to Gemini; its charges are separate from Netlify credits. Summaries become public when saved to the shared collection. AI can make mistakes. Requests are spaced apart; keep this page open, check cloud save status and keep a backup.</p>
+    <div class="fld"><label for="enrichment-limit">Maximum summaries this run</label>
+      <select id="enrichment-limit"><option value="1">1</option><option value="5" selected="">5</option><option value="10">10</option></select>
+    </div>
+    <p class="status" id="enrichment-count" role="status"></p>
+    <ol class="session-list" id="enrichment-preview" aria-label="Albums selected for AI summaries"></ol>
+    <p class="status" id="enrichment-status" role="status" aria-live="polite"></p>
+    <div class="elog" id="enrichment-log"></div>
+    <div class="form-actions"><button type="button" class="btn danger" id="enrichment-stop" disabled="">Stop</button><button type="button" class="btn primary" id="enrichment-start">Generate selected summaries</button></div>
+  </div>
+</dialog>
+<dialog id="sessions-dlg" class="form-dlg" aria-labelledby="sessions-title">
+  <div class="form-hero">
+    <button type="button" class="x" id="sessions-close" aria-label="Close listening sessions">✕</button>
+    <h2 id="sessions-title">Listening sessions</h2>
+    <p>Pick up to three records from your whole collection. Sessions use play counts, not listening dates; CDs are catalogue-only.</p>
+  </div>
+  <div class="form-body">
+    <div class="fld"><label for="sessions-mode">Session</label><select id="sessions-mode">
+      <option value="unplayed">No plays logged</option><option value="favourites">S- or A-tier with at most two plays</option><option value="genre">Explore a genre</option>
+    </select></div>
+    <div class="fld" id="sessions-genre-field" hidden=""><label for="sessions-genre">Genre</label><select id="sessions-genre"></select></div>
+    <button type="button" class="btn" id="sessions-pick">Suggest records</button>
+    <p class="status" id="sessions-status" role="status" aria-live="polite"></p>
+    <ol class="session-list" id="sessions-list"></ol>
+    <button type="button" class="btn primary" id="sessions-queue" disabled="">Add session to Play next</button>
+  </div>
+</dialog>
+<dialog id="insights-dlg" class="form-dlg" aria-labelledby="insights-title">
+  <div class="form-hero">
+    <button type="button" class="x" id="insights-close" aria-label="Close collection insights">✕</button>
+    <h2 id="insights-title">Collection insights</h2>
+    <p>Based on your whole collection. Play counts and scores apply to records, not CDs; listening dates are not recorded.</p>
+  </div>
+  <div class="form-body"><div class="insight-grid" id="insights-grid"></div></div>
 </dialog>
 <dialog id="random-dlg" class="form-dlg" aria-labelledby="random-title">
   <div class="form-hero">
@@ -4812,14 +4868,16 @@ async function idbDelete(key){
 
   /* AI summary, written server-side (the Gemini key never reaches the browser). */
   var summaryInFlight = {};
-  async function requestSummary(r, btn){
-    if(summaryInFlight[r.key]) return;
+  async function requestSummary(r, btn, batch){
+    if(summaryInFlight[r.key]) return {error:'A summary is already being generated for this album.'};
     summaryInFlight[r.key] = true;
     if(btn){ btn.disabled = true; btn.textContent = 'Writing summary…'; }
-    var summaryError = '';
+    var summaryError = '', controller = batch ? new AbortController() : null;
+    var timeout = controller ? setTimeout(function(){ controller.abort(); },90000) : null;
     try {
       var recorded = recordingDate(r);
       var res = await fetch(FN + 'summary', { method:'POST', headers:{ 'Content-Type':'application/json' },
+        signal:controller ? controller.signal : undefined,
         body: JSON.stringify({
           id:r.id, artist:r.a, title:r.t, year:r.y || '', collectionGenre:r.g || '', composer:r.comp || '',
           recordingYears:recorded ? {start:recorded.start,end:recorded.end,status:recorded.status,source:recorded.source || ''} : null,
@@ -4830,18 +4888,22 @@ async function idbDelete(key){
       var j = await res.json().catch(function(){ return {}; });
       if(!res.ok) throw new Error(j.error || ('HTTP ' + res.status));
       if(!j.text) throw new Error('Empty answer');
+      if(batch && (byKey[r.key] !== r || !cloudCanEdit())) throw new Error('The release changed or editing is no longer available.');
+      if(batch && (cacheGet('summaries',editKey(r)) || r.hist)) throw new Error('A summary or background note was added while this request was running; it was kept.');
       cachePut('summaries', editKey(r), { text: String(j.text), styles: j.styles || [], src:'ai' });
-      notify('Album summary updated.');
+      if(!batch) notify('Album summary updated.');
     } catch(err){
-      summaryError = 'Could not update the summary: ' + fetchError(err) + ' Your previous summary has been kept.';
+      summaryError = 'Could not update the summary: ' + (controller && controller.signal.aborted ? 'Request timed out.' : fetchError(err)) + ' Your previous summary has been kept.';
     } finally {
+      if(timeout) clearTimeout(timeout);
       delete summaryInFlight[r.key];
       if(dlg.open && dlg.dataset.key === r.key) updateAboutBox(r);
-      if(summaryError){
+      if(summaryError && !batch){
         if(dlg.open && dlg.dataset.key === r.key) inlineError(dlg.querySelector('.about'), summaryError);
         else notify(summaryError, null, true);
       }
     }
+    return summaryError ? {error:summaryError} : {ok:true};
   }
 
 
@@ -5195,6 +5257,68 @@ async function idbDelete(key){
     openRecord(pool[Math.floor(Math.random()*pool.length)].i, true);
   }
 
+  var sessionRecords = [];
+  function prepareSessions(){
+    var select = $('sessions-genre'), previous = select.value;
+    var genres = Array.from(new Set(recs.filter(function(r){ return !isCdFormat(r.f); }).map(function(r){ return r.g; }).filter(Boolean)))
+      .sort(function(a,b){ return a.localeCompare(b); });
+    select.textContent = '';
+    genres.forEach(function(genre){ var option = el('option','',genre); option.value = genre; select.append(option); });
+    if(genres.indexOf(previous) >= 0) select.value = previous;
+    sessionRecords = [];
+    $('sessions-list').textContent = '';
+    $('sessions-status').textContent = '';
+    $('sessions-queue').disabled = true;
+    $('sessions-genre-field').hidden = $('sessions-mode').value !== 'genre';
+  }
+  function suggestSession(){
+    var mode = $('sessions-mode').value, genre = $('sessions-genre').value;
+    var pool = recs.filter(function(r){
+      if(isCdFormat(r.f)) return false;
+      if(mode === 'unplayed') return !(r.p > 0);
+      if(mode === 'favourites') return (r.s === 'S' || r.s === 'A') && (r.p || 0) <= 2;
+      return mode === 'genre' && r.g === genre;
+    });
+    for(var i=pool.length-1;i>0;i--){
+      var j = Math.floor(Math.random()*(i+1)), tmp = pool[i]; pool[i] = pool[j]; pool[j] = tmp;
+    }
+    sessionRecords = pool.slice(0,3);
+    var list = $('sessions-list'); list.textContent = '';
+    sessionRecords.forEach(function(r){
+      var item = el('li'), open = el('button','btn ghost',r.a + ' — ' + r.t);
+      open.type = 'button';
+      open.addEventListener('click',function(){ $('sessions-dlg').close(); if(byKey[r.key] === r) openRecord(r.i,true); else notify('This record is no longer available.',null,true); });
+      item.append(open); list.append(item);
+    });
+    $('sessions-status').textContent = sessionRecords.length ? plural(sessionRecords.length,'record') + ' suggested.' : 'No records match this session.';
+    $('sessions-queue').disabled = !sessionRecords.length;
+  }
+  function buildInsights(){
+    var grid = $('insights-grid'); grid.textContent = '';
+    var records = recs.filter(function(r){ return !isCdFormat(r.f); });
+    function card(title,lines){
+      var section = el('section','insight-card'), list = el('ul');
+      section.append(el('h3','',title));
+      (lines.length ? lines : ['No data yet.']).forEach(function(line){ list.append(el('li','',line)); });
+      section.append(list); grid.append(section);
+    }
+    function top(values){
+      var counts = new Map();
+      values.filter(Boolean).forEach(function(value){ counts.set(value,(counts.get(value) || 0)+1); });
+      return Array.from(counts.entries()).sort(function(a,b){ return b[1]-a[1] || String(a[0]).localeCompare(String(b[0])); })
+        .slice(0,5).map(function(pair){ return pair[0] + ': ' + pair[1]; });
+    }
+    card('Collection',[
+      plural(records.length,'record'), plural(recs.filter(function(r){ return hasCdFormat(r.f); }).length,'CD entry'),
+      plural(records.reduce(function(sum,r){ return sum + (r.p || 0); },0),'play') + ' logged',
+      plural(records.filter(function(r){ return !(r.p > 0); }).length,'record') + ' with no plays logged'
+    ]);
+    card('Artists',top(recs.map(function(r){ return r.a; })));
+    card('Labels',top(recs.map(mainLabel)));
+    card('Release decades',top(recs.map(function(r){ return r.y >= 1900 && r.y <= new Date().getFullYear() ? Math.floor(r.y/10)*10 + 's' : ''; })));
+    card('Record scores',top(records.map(function(r){ return r.s || 'Unscored'; })));
+  }
+
 
   /* ---------- server functions ----------
      All Discogs and Gemini calls go through the Netlify functions; the token and API key are environment
@@ -5393,6 +5517,27 @@ async function idbDelete(key){
     var li = el('li'), actions = el('div','discovery-actions');
     li.append(el('h3','',r.title), el('p','discovery-artist',r.artist), el('p','',r.reason));
     if(saved) li.append(el('p','status','Clues: ' + r.keys.join(' / ') + ' · Saved ' + fmtDate(r.savedAt)));
+    var clues = saved ? r.keys : discoveryKeys;
+    var matches = recs.filter(function(record){
+      return discoveryName(record.a) === discoveryName(r.artist) || clues.some(function(clue){
+        var key = discoveryName(clue);
+        return key && (key === discoveryName(record.a) || key === discoveryName(record.t,true));
+      });
+    }).slice(0,3);
+    if(matches.length){
+      var related = el('div','discovery-actions');
+      related.append(el('span','status','Exact artist or clue matches in your collection:'));
+      matches.forEach(function(record){
+        var open = el('button','btn ghost',record.a + ' — ' + record.t);
+        open.type = 'button';
+        open.addEventListener('click',function(){
+          if($('discovery-dlg').open) $('discovery-dlg').close();
+          openRecord(record.i,true);
+        });
+        related.append(open);
+      });
+      li.append(related);
+    }
     var query = encodeURIComponent(r.artist+' '+r.title);
     var link = el('a','linkbtn','Search YouTube');
     link.href = 'https://www.youtube.com/results?search_query='+query;
@@ -6093,6 +6238,70 @@ async function idbDelete(key){
     else if(serverInfo.checked && !serverInfo.discogsToken){ appendLog(log, 'No DISCOGS_TOKEN set on the server: anonymous Discogs requests are slower and some are refused.'); }
     return true;
   }
+
+  var enrichmentRunning = false, enrichmentStopping = false, enrichmentSelection = [];
+  function summaryCandidates(){
+    var limit = Number($('enrichment-limit').value);
+    if([1,5,10].indexOf(limit) < 0) throw new Error('Choose a valid summary limit.');
+    return recs.filter(function(r){ return !r.hist && !cacheGet('summaries',editKey(r)) && !summaryInFlight[r.key]; }).slice(0,limit);
+  }
+  function previewEnrichment(){
+    enrichmentSelection = summaryCandidates();
+    var missing = recs.filter(function(r){ return !r.hist && !cacheGet('summaries',editKey(r)); }).length;
+    $('enrichment-count').textContent = plural(missing,'album') + ' without a saved summary or background notes. Selected: ' + enrichmentSelection.length + '.';
+    var list = $('enrichment-preview'); list.textContent = '';
+    enrichmentSelection.forEach(function(r){ list.append(el('li','',r.a + ' — ' + r.t)); });
+    $('enrichment-start').disabled = !enrichmentSelection.length || onFileProtocol;
+  }
+  wireDialogClose($('enrichment-dlg'),['enrichment-close']);
+  $('enrichment-btn').addEventListener('click',function(){
+    if(!enrichmentRunning){
+      clearLog($('enrichment-log')); $('enrichment-status').textContent = onFileProtocol ? 'AI summaries require the hosted site.' : 'Review the selected albums before starting.';
+      previewEnrichment();
+    }
+    $('enrichment-dlg').showModal(); moveNotice();
+  });
+  $('enrichment-discogs').addEventListener('click',function(){ $('enrichment-dlg').close(); $('details-btn').click(); });
+  $('enrichment-limit').addEventListener('change',function(){ if(!enrichmentRunning) previewEnrichment(); });
+  $('enrichment-stop').addEventListener('click',function(){
+    enrichmentStopping = true; this.disabled = true;
+    $('enrichment-status').textContent = 'Stopping after the current request.';
+  });
+  $('enrichment-start').addEventListener('click',async function(){
+    if(enrichmentRunning || !cloudCanEdit()) return;
+    if(!aiAvailable()){
+      $('enrichment-status').textContent = 'AI summaries are unavailable. Check the Netlify function and Gemini configuration.';
+      return;
+    }
+    var currentSelection = summaryCandidates();
+    if(currentSelection.length !== enrichmentSelection.length || currentSelection.some(function(r,i){ return r !== enrichmentSelection[i]; })){
+      previewEnrichment(); $('enrichment-status').textContent = 'The selection changed. Review it before starting.'; return;
+    }
+    if(!currentSelection.length){ previewEnrichment(); return; }
+    enrichmentRunning = true; enrichmentStopping = false;
+    $('enrichment-start').disabled = true; $('enrichment-limit').disabled = true; $('enrichment-stop').disabled = false;
+    clearLog($('enrichment-log'));
+    var done = 0, failed = false;
+    for(var i=0;i<currentSelection.length && !enrichmentStopping;i++){
+      var r = currentSelection[i];
+      if(!cloudCanEdit() || byKey[r.key] !== r){ failed = true; appendLog($('enrichment-log'),'Editing is unavailable or the collection changed.'); break; }
+      if(r.hist || cacheGet('summaries',editKey(r)) || summaryInFlight[r.key]){
+        failed = true; appendLog($('enrichment-log'),r.a + ' — ' + r.t + ': already has a summary, note or request in progress.'); break;
+      }
+      $('enrichment-status').textContent = 'Generating ' + (i+1) + ' of ' + currentSelection.length + ': ' + r.a + ' — ' + r.t;
+      var result = await requestSummary(r,null,true);
+      if(result.error){ failed = true; appendLog($('enrichment-log'),r.a + ' — ' + r.t + ': ' + result.error); break; }
+      done++;
+      if(i+1 < currentSelection.length && !enrichmentStopping){
+        $('enrichment-status').textContent = 'Waiting before the next request. You can stop the batch.';
+        await sleep(5000);
+      }
+    }
+    enrichmentRunning = false; $('enrichment-limit').disabled = false; $('enrichment-stop').disabled = true;
+    previewEnrichment();
+    $('enrichment-status').textContent = (failed ? 'Stopped after an error. ' : enrichmentStopping ? 'Stopped. ' : 'Finished. ') +
+      plural(done,'summary') + ' generated. ' + (cloud.enabled ? 'Check cloud status for save confirmation.' : 'Save an HTML backup.');
+  });
 
   /* ---------- Covers ---------- */
   var coversDlg = $('covers-dlg'), coversBar = $('covers-bar'), coversCount = $('covers-count'),
@@ -7199,9 +7408,13 @@ async function idbDelete(key){
       var scannerScript = root.querySelector('#barcode-scanner-library'); if(scannerScript) scannerScript.remove();
       root.removeAttribute('data-theme');
       ['out','artists-view-grid','artists-view-total','labels-view-nav','labels-view-list','labels-view-total','wishlist-view-list','wishlist-view-total','stats','chips','genre-select','count','dlg','artist-dlg','artists-list','labels-list','artists-meta','labels-meta','add-preview',
-       'add-barcode-results','add-camera-status','folder-suggest','folder-list-inline','covers-log','photos-log','cover-choices','cover-picker-status','add-status','export-status','queue-list','notice-message','random-status','discovery-results','discovery-status','discovery-wishlist-list','jazz-fetch-log','jazz-fetch-status'].forEach(function(id){
+       'add-barcode-results','add-camera-status','folder-suggest','folder-list-inline','covers-log','photos-log','cover-choices','cover-picker-status','add-status','export-status','queue-list','notice-message','random-status','discovery-results','discovery-status','discovery-wishlist-list','jazz-fetch-log','jazz-fetch-status','enrichment-count','enrichment-preview','enrichment-status','enrichment-log','sessions-status','sessions-list','insights-grid'].forEach(function(id){
         var n = root.querySelector('#' + id); if(n) n.textContent = '';
       });
+      root.querySelector('#enrichment-limit').disabled = false;
+      root.querySelector('#enrichment-start').disabled = false;
+      root.querySelector('#enrichment-stop').disabled = true;
+      root.querySelector('#sessions-queue').disabled = true;
       root.querySelector('#jazz-fetch-progress').value = 0;
       root.querySelector('#jazz-fetch-start').disabled = false;
       root.querySelector('#jazz-fetch-stop').disabled = true;
@@ -7447,6 +7660,26 @@ async function idbDelete(key){
   document.addEventListener('click', function(e){ if(!$('collection-tools').contains(e.target)) $('collection-tools').open = false; });
   $('collection-tools').addEventListener('keydown', function(e){ if(e.key === 'Escape'){ $('collection-tools').open = false; $('collection-tools').querySelector('summary').focus(); } });
   $('help-btn').addEventListener('click', function(){ $('shortcuts-dlg').showModal(); moveNotice(); });
+  wireDialogClose($('sessions-dlg'),['sessions-close']);
+  $('sessions-btn').addEventListener('click',function(){ prepareSessions(); $('sessions-dlg').showModal(); moveNotice(); });
+  $('sessions-mode').addEventListener('change',function(){
+    $('sessions-genre-field').hidden = this.value !== 'genre';
+    sessionRecords = []; $('sessions-list').textContent = ''; $('sessions-status').textContent = ''; $('sessions-queue').disabled = true;
+  });
+  $('sessions-genre').addEventListener('change',function(){
+    sessionRecords = []; $('sessions-list').textContent = ''; $('sessions-status').textContent = ''; $('sessions-queue').disabled = true;
+  });
+  $('sessions-pick').addEventListener('click',suggestSession);
+  $('sessions-queue').addEventListener('click',function(){
+    var next = listeningQueue.slice(), added = 0;
+    sessionRecords.forEach(function(r){
+      if(byKey[r.key] === r && !isCdFormat(r.f) && next.indexOf(r.key) < 0){ next.push(r.key); added++; }
+    });
+    if(!added){ $('sessions-status').textContent = 'These records are already queued or no longer available.'; return; }
+    if(setQueue(next)) $('sessions-status').textContent = plural(added,'record') + ' added to Play next on this device.';
+  });
+  wireDialogClose($('insights-dlg'),['insights-close']);
+  $('insights-btn').addEventListener('click',function(){ buildInsights(); $('insights-dlg').showModal(); moveNotice(); });
   $('queue-btn').addEventListener('click', function(){ buildQueue(); $('queue-dlg').showModal(); moveNotice(); });
   wireDialogClose($('queue-dlg'), ['queue-close']);
   $('queue-list').addEventListener('click', function(e){

@@ -160,6 +160,154 @@ async function seedOwner(page) {
   });
 }
 
+test('listening sessions and insights use collection counts without including CDs', async ({ page }) => {
+  const payload = {
+    CSV: 'Artist,Title,release_id,Format,Label,Released,CollectionFolder,Collection Personal Score,Collection # of Auditions\n' +
+      'Session Artist,Unplayed,991101,LP,Example Label,1965,Jazz,S-Tier,0\n' +
+      'Session Artist,Favourite,991102,LP,Example Label,1972,Jazz,A-Tier,2\n' +
+      'Other Artist,CD only,991103,CD,Other Label,1981,Rock,S-Tier,0\n',
+    META: {}, EXTRA: {}, COVERS: {}, PORTRAITS: {}
+  };
+  await mockCloud(page, { payload });
+  await page.goto('/hosted.html');
+  await expect(page.locator('#out .tile')).toHaveCount(2);
+  await page.locator('#collection-tools > summary').click();
+  await page.locator('#insights-btn').click();
+  await expect(page.locator('#insights-grid')).toContainText('2 records');
+  await expect(page.locator('#insights-grid')).toContainText('1 CD entry');
+  await expect(page.locator('#insights-grid')).toContainText('1960s: 1');
+  await expect(page.locator('#insights-grid')).toContainText('Example Label: 2');
+  await page.locator('#insights-close').click();
+  await page.locator('#collection-tools > summary').click();
+  await page.locator('#sessions-btn').click();
+  await page.locator('#sessions-pick').click();
+  await expect(page.locator('#sessions-list li')).toHaveCount(1);
+  await expect(page.locator('#sessions-list')).toContainText('Unplayed');
+  await expect(page.locator('#sessions-list')).not.toContainText('CD only');
+  await page.locator('#sessions-queue').click();
+  await expect(page.locator('#sessions-status')).toContainText('1 record added');
+  await page.locator('#sessions-queue').click();
+  await expect(page.locator('#sessions-status')).toContainText('already queued');
+  await page.locator('#sessions-mode').selectOption('favourites');
+  await page.locator('#sessions-pick').click();
+  await expect(page.locator('#sessions-list li')).toHaveCount(2);
+  await page.locator('#sessions-mode').selectOption('genre');
+  await page.locator('#sessions-genre').selectOption('Jazz');
+  await page.locator('#sessions-pick').click();
+  await expect(page.locator('#sessions-list li')).toHaveCount(2);
+  await page.locator('#sessions-close').click();
+  await page.locator('#queue-btn').click();
+  await expect(page.locator('#queue-list')).toContainText('Unplayed');
+  await page.locator('#queue-close').click();
+  await page.setViewportSize({ width: 320, height: 800 });
+  await page.locator('#mobile-more > summary').click();
+  await page.locator('#collection-tools > summary').click();
+  await page.locator('#insights-btn').click();
+  await expect(page.locator('#insights-grid')).toContainText('2 records');
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
+});
+
+test('AI enrichment previews missing summaries, stops on errors and persists successes', async ({ page }) => {
+  let saved, requests = 0;
+  const payload = {
+    CSV: 'Artist,Title,release_id,Format\nBatch Artist,Already saved,991201,LP\nBatch Artist,First missing,991202,LP\nBatch Artist,Second missing,991203,LP\n',
+    META: {}, EXTRA: { summaries: { '991201': { text: 'Keep this summary', src: 'ai' } } }, COVERS: {}, PORTRAITS: {}
+  };
+  await seedOwner(page);
+  await mockCloud(page, { owner: true, payload, onSave: value => { saved = value; } });
+  await page.route('**/.netlify/functions/discogs?status=1', route =>
+    route.fulfill({ contentType: 'application/json', body: JSON.stringify({ ai: true, discogsToken: true }) }));
+  await page.route('**/.netlify/functions/summary', async route => {
+    requests++;
+    await route.fulfill(requests === 1
+      ? { contentType: 'application/json', body: JSON.stringify({ text: 'Generated summary', styles: [] }) }
+      : { status: 503, contentType: 'application/json', body: JSON.stringify({ error: 'Test failure' }) });
+  });
+  await page.goto('/hosted.html');
+  await expect(page.locator('#out .tile')).toHaveCount(3);
+  await page.locator('#collection-tools > summary').click();
+  await page.locator('#enrichment-btn').click();
+  await expect(page.locator('#enrichment-preview li')).toHaveCount(2);
+  await expect(page.locator('#enrichment-preview')).not.toContainText('Already saved');
+  expect(requests).toBe(0);
+  await page.locator('#enrichment-start').click();
+  await expect(page.locator('#enrichment-status')).toContainText('Stopped after an error', { timeout: 15000 });
+  await expect(page.locator('#enrichment-log')).toContainText('Test failure');
+  expect(requests).toBe(2);
+  await expect.poll(() => saved && saved.EXTRA.summaries['991202']?.text).toBe('Generated summary');
+  expect(saved.EXTRA.summaries['991201'].text).toBe('Keep this summary');
+  expect(saved.EXTRA.summaries['991203']).toBeUndefined();
+  await page.reload();
+  await page.locator('#collection-tools > summary').click();
+  await page.locator('#enrichment-btn').click();
+  await expect(page.locator('#enrichment-preview li')).toHaveCount(1);
+  await expect(page.locator('#enrichment-preview')).toContainText('Second missing');
+});
+
+test('AI enrichment stops after the in-flight request', async ({ page }) => {
+  let release, requests = 0;
+  const gate = new Promise(resolve => { release = resolve; });
+  const payload = {
+    CSV: 'Artist,Title,release_id,Format\nStop Artist,First,991301,LP\nStop Artist,Second,991302,LP\n',
+    META: {}, EXTRA: {}, COVERS: {}, PORTRAITS: {}
+  };
+  await seedOwner(page);
+  await mockCloud(page, { owner: true, payload });
+  await page.route('**/.netlify/functions/discogs?status=1', route =>
+    route.fulfill({ contentType: 'application/json', body: JSON.stringify({ ai: true, discogsToken: true }) }));
+  await page.route('**/.netlify/functions/summary', async route => {
+    requests++;
+    await gate;
+    await route.fulfill({ contentType: 'application/json', body: JSON.stringify({ text: 'Saved first', styles: [] }) });
+  });
+  await page.goto('/hosted.html');
+  await expect(page.locator('#out .tile')).toHaveCount(2);
+  await page.locator('#collection-tools > summary').click();
+  await page.locator('#enrichment-btn').click();
+  await page.locator('#enrichment-start').click();
+  await expect.poll(() => requests).toBe(1);
+  await page.locator('#enrichment-stop').click();
+  release();
+  await expect(page.locator('#enrichment-status')).toContainText('Stopped. 1 summary generated');
+  expect(requests).toBe(1);
+});
+
+test('visitors cannot start an AI enrichment batch', async ({ page }) => {
+  let requests = 0;
+  const payload = {
+    CSV: 'Artist,Title,release_id,Format\nVisitor Artist,Album,991401,LP\n',
+    META: {}, EXTRA: {}, COVERS: {}, PORTRAITS: {}
+  };
+  await mockCloud(page, { payload });
+  await page.route('**/.netlify/functions/discogs?status=1', route =>
+    route.fulfill({ contentType: 'application/json', body: JSON.stringify({ ai: true, discogsToken: true }) }));
+  await page.route('**/.netlify/functions/summary', route => { requests++; return route.abort(); });
+  await page.goto('/hosted.html');
+  await expect(page.locator('#out .tile')).toHaveCount(1);
+  await page.locator('#collection-tools > summary').click();
+  await page.locator('#enrichment-btn').click();
+  await page.locator('#enrichment-start').click();
+  await expect(page.locator('#notice-message')).toContainText('Sign in as the owner');
+  expect(requests).toBe(0);
+});
+
+test('private wishlist links exact artist or clue matches to collection records', async ({ page }) => {
+  const wishlistState = { version: 1, items: [{
+    artist: 'Cloud Test Artist', title: 'Wishlist album', reason: 'Interesting album',
+    keys: ['Cloud Test Album'], savedAt: '2026-01-01T00:00:00.000Z'
+  }] };
+  await seedOwner(page);
+  await mockCloud(page, { owner: true, wishlistState });
+  await page.goto('/hosted.html');
+  await expect(page.locator('#out .tile')).toHaveCount(1);
+  await page.locator('#vwishlist').click();
+  const related = page.locator('#wishlist-view-list button').filter({ hasText: 'Cloud Test Artist — Cloud Test Album' });
+  await expect(related).toHaveCount(1);
+  await related.click();
+  await expect(page.locator('#dlg')).toBeVisible();
+  await expect(page.locator('#dlg')).toContainText('Cloud Test Album');
+});
+
 test('purchase prices are private, editable and included in owner backups', async ({ page }) => {
   let savedPrices, savedCollection;
   await seedOwner(page);
