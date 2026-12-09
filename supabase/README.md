@@ -139,12 +139,11 @@ unchanged. CSV exports do not include the wishlist. Signed-out HTML exports
 contain no private wishlist. Standalone HTML backups store wishlist edits in
 the browser, so save a new HTML backup to transfer later edits.
 
-## Appearance and private favourites
+## Daily music fact and private favourites
 
-The modern appearance is enabled by default. **Use classic look** switches
-back to the previous appearance on that device; **Try modern look** switches
-back again. This preference does not change collection data and is independent
-of the light/dark theme.
+The listening banner shows a curated music-history fact with a source
+link. It changes at local midnight and cycles through 18 facts. Facts are
+included in the app, so showing them works offline without an AI or API call.
 
 Before deploying this version, run the updated [setup.sql](./setup.sql) in
 Supabase. Records and CDs can be marked with their heart button. Favourites are

@@ -175,20 +175,106 @@ async function seedOwner(page) {
   });
 }
 
-test('modern appearance switches back to classic and persists across reloads', async ({ page }) => {
+test('classic collection header remains usable even with a saved modern preference', async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem('rcAppearance_v1', 'modern'));
   await mockCloud(page);
   await page.goto('/hosted.html');
-  await expect(page.locator('#out .tile')).toHaveCount(1);
-  await expect(page.locator('html')).toHaveAttribute('data-appearance', 'modern');
-  await page.locator('#appearance-switch').click();
-  await expect(page.locator('html')).toHaveAttribute('data-appearance', 'classic');
+  await expect(page.locator('#record-count')).toHaveText('1');
+  await expect(page.locator('#cd-count')).toHaveText('0');
+  await expect(page.locator('.record-shop-shelf')).toBeVisible();
+  await expect(page.locator('#appearance-switch')).toHaveCount(0);
   await page.reload();
-  await expect(page.locator('html')).toHaveAttribute('data-appearance', 'classic');
-  await page.locator('#appearance-switch').click();
-  await expect(page.locator('html')).toHaveAttribute('data-appearance', 'modern');
+  await expect(page.locator('.record-shop-shelf')).toBeVisible();
+  for (const width of [1280, 700, 320]) {
+    await page.setViewportSize({ width, height: 800 });
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+    await expect(page.getByRole('heading', { name: 'The Crate' })).toBeVisible();
+    await expect(page.locator('#theme')).toBeVisible();
+    await expect(page.locator('#record-count')).toBeVisible();
+    await expect(page.locator('#cd-count')).toBeVisible();
+    if (width === 320) {
+      expect((await page.locator('.record-shop').boundingBox()).height).toBeLessThanOrEqual(190);
+    }
+  }
+  await page.locator('#theme').click();
+  await page.locator('#theme').click();
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
+  await expect(page.locator('#record-count')).toHaveText('1');
 });
 
-test('private favourites include records and CDs and survive appearance changes and reloads', async ({ page, browser }) => {
+test('mobile shelf illustration does not overlap the collection tagline', async ({ page }) => {
+  await mockCloud(page);
+  await page.goto('/hosted.html');
+  for (const width of [320, 360, 390, 420, 480, 600]) {
+    await page.setViewportSize({ width, height: 800 });
+    const shelf = await page.locator('.record-shop-shelf').boundingBox();
+    const tagline = await page.locator('.record-shop-tagline').boundingBox();
+    expect(shelf.y + shelf.height + 1, `shelf clearance at ${width}px`).toBeLessThanOrEqual(tagline.y);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+  }
+});
+
+test.describe('daily music fact', () => {
+  test.use({ timezoneId: 'Europe/Lisbon' });
+
+  test('changes at local midnight, survives reloads and keeps the listening button working', async ({ page }) => {
+    await page.clock.install({ time: new Date('2026-03-28T23:59:50Z') });
+    await mockCloud(page);
+    await page.goto('/hosted.html');
+    await expect(page.locator('#out .tile')).toHaveCount(1);
+    const fact = page.locator('#daily-fact');
+    const first = await fact.textContent();
+    await expect(page.locator('#daily-fact-source')).toHaveAttribute('href', /^https:\/\//);
+    await page.reload();
+    await expect(fact).toHaveText(first);
+    await page.clock.fastForward('00:00:15');
+    await expect(fact).not.toHaveText(first);
+    const second = await fact.textContent();
+    await page.reload();
+    await expect(fact).toHaveText(second);
+    await page.clock.fastForward('23:00:00');
+    await expect(fact).not.toHaveText(second);
+    await page.setViewportSize({ width: 320, height: 800 });
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
+    await page.locator('#fact-session').click();
+    await expect(page.locator('#sessions-dlg')).toBeVisible();
+    await page.locator('#sessions-close').click();
+  });
+
+  test('shows a fact in the standalone file while offline', async ({ page }) => {
+    await page.context().setOffline(true);
+    await page.goto(pathToFileURL(join(__dirname, '..', '..', 'index.html')).href);
+    await expect(page.locator('#daily-fact-source')).toBeVisible();
+    await expect(page.locator('#daily-fact')).not.toHaveText('Rediscover an old favourite, or find something new to fall in love with.');
+  });
+
+  test('keeps the banner compact and its actions visible on desktop and mobile', async ({ page }) => {
+    await mockCloud(page);
+    await page.goto('/hosted.html');
+    await expect(page.locator('#daily-fact-source')).toBeVisible();
+    await page.locator('#daily-fact').evaluate(el => {
+      el.textContent = 'The first Columbia LP featured Nathan Milstein playing Mendelssohn’s Violin Concerto with the New York Philharmonic.';
+    });
+    for (const [width, maxHeight, maxButtonHeight] of [[1280, 200, 36], [320, 185, 44]]) {
+      await page.setViewportSize({ width, height: 800 });
+      const banner = await page.locator('.daily-fact-panel').boundingBox();
+      expect(banner.height).toBeLessThanOrEqual(maxHeight);
+      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+      await expect(page.locator('#fact-session')).toBeVisible();
+      const button = await page.locator('#fact-session').boundingBox();
+      expect(button.height).toBeGreaterThanOrEqual(36);
+      expect(button.height).toBeLessThanOrEqual(maxButtonHeight);
+      expect(button.width).toBeLessThan(180);
+      await expect(page.locator('#daily-fact-source')).toBeVisible();
+    }
+    await page.locator('#theme').click();
+    await page.locator('#theme').click();
+    await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
+    await expect(page.locator('.daily-fact-panel')).toBeVisible();
+  });
+});
+
+test('private favourites include records and CDs and survive reloads', async ({ page, browser }) => {
   const favouritesState = { version: 0, items: [] };
   const payload = {
     CSV: 'Artist,Title,release_id,Format\nFavourite Artist,Record,991501,LP\nFavourite Artist,Disc,991502,CD\n',
@@ -204,9 +290,8 @@ test('private favourites include records and CDs and survive appearance changes 
   await expect.poll(() => favouritesState.items).toEqual(['id:991501', 'id:991502']);
   await page.locator('#vfavourites').click();
   await expect(page.locator('#out .tile')).toHaveCount(2);
-  await page.locator('#appearance-switch').click();
   await page.reload();
-  await expect(page.locator('html')).toHaveAttribute('data-appearance', 'classic');
+  await page.locator('#vfavourites').click();
   await expect(page.locator('#out .tile')).toHaveCount(2);
   const other = await browser.newPage();
   try {
@@ -219,7 +304,6 @@ test('private favourites include records and CDs and survive appearance changes 
   await page.getByRole('button', { name: 'Remove from favourites: Favourite Artist — Disc' }).click();
   await expect.poll(() => favouritesState.items).toEqual(['id:991501']);
   await expect(page.locator('#out .tile')).toHaveCount(1);
-  await page.locator('#appearance-switch').click();
   await page.setViewportSize({ width: 320, height: 800 });
   await expect(page.locator('#out .tile')).toHaveCount(1);
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
@@ -269,6 +353,7 @@ test('favourites are private in backups and restore separately from public colle
     await expect(local.locator('#out .tile')).toHaveCount(1);
     await local.getByRole('button', { name: 'Remove from favourites: Cloud Test Artist — Cloud Test Album' }).click();
     await local.reload();
+    await local.locator('#vfavourites').click();
     await expect(local.locator('#out')).toContainText('No favourites yet');
     await local.locator('#vgrid').click();
     await local.getByRole('button', { name: 'Add to favourites: Cloud Test Artist — Cloud Test Album' }).click();

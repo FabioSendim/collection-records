@@ -7,8 +7,6 @@
 <script>
   (function(){
     var theme = 'auto';
-    try { document.documentElement.dataset.appearance = localStorage.getItem('rcAppearance_v1') === 'classic' ? 'classic' : 'modern'; }
-    catch(err){ console.warn('Could not read the saved appearance:',err); document.documentElement.dataset.appearance = 'modern'; }
     try {
       var saved = JSON.parse(localStorage.getItem('fs-state-v4') || '{}');
       if(saved && ['auto','light','dark'].indexOf(saved.theme) !== -1) theme = saved.theme;
@@ -929,17 +927,17 @@ dl.facts .p:hover,.a-timeline .p:hover{text-decoration-color:currentColor}
   .record-shop .stats li::before{display:none}
 }
 @media(max-width:600px){
-  .record-shop{padding:14px 16px 0}
+  .record-shop{padding:10px 16px 0}
   .record-shop .mast-top{flex-wrap:nowrap}
   .record-shop .eyebrow{flex:1;min-width:0;font-size:9px}
   .record-shop .themebtn{flex-shrink:0;border:0}
   .record-shop .themebtn svg{width:18px;height:18px}
-  .record-shop-hero{--mobile-shelf-width:clamp(90px,29vw,140px);position:relative;grid-template-columns:1fr;gap:4px;min-height:0}
-  .record-shop-main{padding:10px 0 14px}
+  .record-shop-hero{--mobile-shelf-width:clamp(72px,23vw,115px);position:relative;grid-template-columns:1fr;gap:4px;min-height:0}
+  .record-shop-main{padding:6px 0 10px}
   .record-shop h1{max-width:calc(100% - var(--mobile-shelf-width) - 12px);font-size:clamp(30px,9vw,52px);line-height:.95}
-  .record-shop-tagline{margin-top:10px;font-size:11px;line-height:1.5}
-  .record-shop-shelf{position:absolute;display:block;right:0;top:-6px;width:var(--mobile-shelf-width);padding:0}
-  .media-totals{margin-top:16px}
+  .record-shop-tagline{margin-top:6px;font-size:11px;line-height:1.5}
+  .record-shop-shelf{position:absolute;display:block;right:0;top:-9px;width:var(--mobile-shelf-width);padding:0}
+  .media-totals{margin-top:10px}
   .media-totals>div{gap:9px}
   .media-totals dt{font-size:11px;white-space:nowrap}
   .media-totals dd{font-size:30px}
@@ -996,58 +994,19 @@ dl.facts .p:hover,.a-timeline .p:hover{text-decoration-color:currentColor}
 .favourite-toggle svg{width:19px;height:19px;fill:none;stroke:currentColor;stroke-width:1.8}
 .favourite-toggle[aria-pressed="true"] svg{fill:currentColor}
 .favourite-toggle:disabled{opacity:.6;cursor:not-allowed}
-.modern-sidebar,.modern-hero{display:none}
-.appearance-switch{height:40px;padding:0 12px;border:1px solid var(--line);border-radius:8px;background:var(--surface);font-size:12px;font-weight:600;cursor:pointer}
-.mast-actions{display:flex;gap:8px;align-items:center}
-html[data-appearance="modern"]{--bg:#f4f3ef;--surface:#fff;--surface-2:#f8faf6;--ink:#20241f;--ink-2:#626c60;--ink-3:#7e877b;--line:#dce1d8;--line-2:#e8ebe4;--accent:#415c49;--accent-2:#304939;--on-accent:#fff;--radius:14px;--radius-s:9px}
-html[data-appearance="modern"][data-theme="dark"]{--bg:#181e1a;--surface:#252d27;--surface-2:#2c372e;--ink:#eef3eb;--ink-2:#bac9b8;--ink-3:#a2b3a0;--line:#516054;--line-2:#39483c;--accent:#bdd8bf;--accent-2:#d5e7d3;--on-accent:#1f3024}
-@media(prefers-color-scheme:dark){html[data-appearance="modern"]:not([data-theme="light"]){--bg:#181e1a;--surface:#252d27;--surface-2:#2c372e;--ink:#eef3eb;--ink-2:#bac9b8;--ink-3:#a2b3a0;--line:#516054;--line-2:#39483c;--accent:#bdd8bf;--accent-2:#d5e7d3;--on-accent:#1f3024}}
-html[data-appearance="modern"] body{padding-left:250px;font-family:system-ui,-apple-system,"Segoe UI",sans-serif}
-html[data-appearance="modern"] .wrap{max-width:1450px;gap:22px}
-html[data-appearance="modern"] .modern-sidebar{display:flex;position:fixed;inset:0 auto 0 0;width:220px;z-index:10;background:var(--surface);border-right:1px solid var(--line-2);padding:30px 18px;flex-direction:column;gap:18px}
-.modern-brand{font:400 27px/1 Georgia,serif;letter-spacing:-.05em;padding:0 12px;color:var(--ink)}
-.modern-nav{display:grid;gap:5px}
-.modern-nav button{background:transparent;color:var(--ink-2);border:0;border-radius:9px;padding:10px 12px;text-align:left;font-weight:600;cursor:pointer}
-.modern-nav button:hover,.modern-nav button[aria-pressed="true"]{background:var(--surface-2);color:var(--accent)}
-.modern-sidebar small{margin-top:auto;color:var(--ink-3)}
-html[data-appearance="modern"] .record-shop{background:none;border:0;padding:0}
-html[data-appearance="modern"] .record-shop .mast-top{border:0;padding:0}
-html[data-appearance="modern"] .record-shop-hero{display:block;min-height:0;padding:0}
-html[data-appearance="modern"] .record-shop-shelf{display:none}
-html[data-appearance="modern"] .record-shop-brand h1{font:400 clamp(36px,4vw,48px)/1.1 Georgia,serif;letter-spacing:-.04em;text-transform:none}
-html[data-appearance="modern"] .record-shop-tagline{text-transform:none;letter-spacing:0;color:var(--ink-2)}
-html[data-appearance="modern"] .record-shop-main{display:flex;justify-content:space-between;align-items:end;gap:20px}
-html[data-appearance="modern"] .media-totals{border:0}
-html[data-appearance="modern"] .modern-hero{display:flex;align-items:center;min-height:190px;padding:25px 32px;border-radius:15px;background:#dce7d7;color:#283d2d;position:relative;overflow:hidden}
-html[data-appearance="modern"] .modern-hero h2{font:400 clamp(28px,3vw,40px)/1.1 Georgia,serif;letter-spacing:-.04em;margin:0 0 8px}
-html[data-appearance="modern"] .modern-hero p{margin:0 0 14px;max-width:300px;color:#526b55}
-html[data-appearance="modern"] .modern-hero-copy{position:relative;z-index:1;max-width:65%}
-html[data-appearance="modern"] .modern-disc{position:absolute;right:12%;width:150px;aspect-ratio:1;border-radius:50%;background:repeating-radial-gradient(circle,#252b29 0 2px,#323a34 3px 4px,#242a27 5px 8px);box-shadow:0 14px 28px #50685442}
-html[data-appearance="modern"] .modern-disc:after{content:"";position:absolute;inset:33%;border-radius:50%;background:#e1c4a6;border:1px solid #bba78d}
-html[data-appearance="modern"] .bar{border-radius:14px;background:var(--surface);border:1px solid var(--line-2);padding:15px}
-html[data-appearance="modern"] .grid{gap:16px}
-html[data-appearance="modern"] .tile{border-radius:9px}
-html[data-appearance="modern"] .collection-intro h2{font:400 30px/1.1 Georgia,serif;text-transform:none}
-@media(max-width:800px){html[data-appearance="modern"] body{padding-left:16px}html[data-appearance="modern"] .modern-sidebar{display:none}}
-@media(max-width:600px){html[data-appearance="modern"] .record-shop-main{align-items:start;flex-wrap:wrap}html[data-appearance="modern"] .modern-hero{padding:22px;min-height:175px}html[data-appearance="modern"] .modern-disc{width:110px;right:-20px}html[data-appearance="modern"] .modern-hero-copy{max-width:66%}html[data-appearance="modern"] .modern-hero h2{font-size:27px}}
+.daily-fact-panel{display:flex;align-items:center;justify-content:space-between;gap:12px 24px;padding:14px 20px;background:var(--surface);border:1px solid var(--line);border-radius:var(--radius)}
+.daily-fact-copy{min-width:0}
+.daily-fact-panel h2{margin:0 0 4px;font:600 11px/1.4 var(--font-mono);letter-spacing:.1em;text-transform:uppercase;color:var(--accent)}
+.daily-fact-panel p{margin:0;color:var(--ink);font-size:14px}
+.daily-fact-actions{display:flex;align-items:center;flex-wrap:wrap;gap:8px 14px}
+.daily-fact-actions a{font-size:12px;color:var(--ink-2);text-underline-offset:3px}
+.daily-fact-actions a:hover{color:var(--accent)}
+.daily-fact-actions .btn{height:36px;padding:0 10px;font-size:12px}
+@media(max-width:600px){.daily-fact-panel{align-items:flex-start;flex-direction:column;gap:8px;padding:9px 14px}.daily-fact-actions .btn{height:44px}}
 </style>
 </head>
 <body>
 
-<aside class="modern-sidebar" aria-label="Collection navigation">
-  <div class="modern-brand">the crate.</div>
-  <nav class="modern-nav">
-    <button type="button" data-modern-view="grid">Collection</button>
-    <button type="button" data-modern-view="cd">CDs</button>
-    <button type="button" data-modern-view="favourites">Favourites</button>
-    <button type="button" data-modern-view="artists">Artists</button>
-    <button type="button" data-modern-view="labels">Labels</button>
-    <button type="button" data-modern-view="wishlist">Wishlist</button>
-    <button type="button" id="modern-discovery">Discovery</button>
-    <button type="button" id="modern-insights">Insights</button>
-  </nav>
-  <small>Your music, collected.</small>
-</aside>
 <div class="wrap">
   <div class="banner" id="file-banner" role="alert">
     <b>This file is open from a local path (file://).</b>
@@ -1059,14 +1018,13 @@ html[data-appearance="modern"] .collection-intro h2{font:400 30px/1.1 Georgia,se
   <header class="mast record-shop">
     <div class="mast-top">
       <p class="eyebrow" id="subtitle">Fabio's collection / On the shelf</p>
-      <div class="mast-actions"><button type="button" class="appearance-switch" id="appearance-switch">Use classic look</button>
       <button type="button" class="themebtn" id="theme" aria-label="Switch theme">
         <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.3" aria-hidden="true" focusable="false">
           <circle cx="12" cy="12" r="4"></circle>
           <path d="M12 1v3m0 16v3M1 12h3m16 0h3M4.2 4.2l2.1 2.1m11.4 11.4 2.1 2.1M4.2 19.8l2.1-2.1M17.7 6.3l2.1-2.1"></path>
         </svg>
         <span class="sr" id="theme-label">Auto</span>
-      </button></div>
+      </button>
     </div>
     <div class="record-shop-hero">
       <div class="record-shop-main">
@@ -1169,9 +1127,9 @@ html[data-appearance="modern"] .collection-intro h2{font:400 30px/1.1 Georgia,se
     <ul class="stats" id="stats"></ul>
   </header>
 
-  <section class="modern-hero" aria-label="Listening inspiration">
-    <div class="modern-hero-copy"><h2>A good day for a good record.</h2><p>Rediscover an old favourite, or find something new to fall in love with.</p><button type="button" class="btn" id="modern-session">Find your next listen</button></div>
-    <span class="modern-disc" aria-hidden="true"></span>
+  <section class="daily-fact-panel" aria-labelledby="daily-fact-heading">
+    <div class="daily-fact-copy"><h2 id="daily-fact-heading">Today's music fact</h2><p id="daily-fact">Rediscover an old favourite, or find something new to fall in love with.</p></div>
+    <div class="daily-fact-actions"><button type="button" class="btn" id="fact-session">Find your next listen</button><a id="daily-fact-source" target="_blank" rel="noopener noreferrer" hidden>Read the source</a></div>
   </section>
 
   <section class="bar" aria-label="Find records">
@@ -1996,7 +1954,6 @@ async function idbDelete(key){
   var LS_QUEUE = 'rcQueue_v1';
   var LS_WISHLIST = 'rcDiscoveryWishlist_v1';
   var LS_FAVOURITES = 'rcFavourites_v1';
-  var LS_APPEARANCE = 'rcAppearance_v1';
   var DOTS_MAX = 5;
   var FN = '/.netlify/functions/';
 
@@ -3617,10 +3574,44 @@ async function idbDelete(key){
     $('theme-label').textContent = t==='auto'?'Auto':(t==='light'?'Light':'Dark');
     $('theme').setAttribute('aria-label','Switch theme (currently '+$('theme-label').textContent+')');
   }
-  function applyAppearance(){
-    var modern = document.documentElement.dataset.appearance !== 'classic';
-    $('appearance-switch').textContent = modern ? 'Use classic look' : 'Try modern look';
-    $('appearance-switch').setAttribute('aria-label',modern ? 'Switch to classic appearance' : 'Switch to modern appearance');
+  var dailyFactSources = {
+    lp:'https://blogs.loc.gov/now-see-hear/2019/04/inside-the-archival-box-the-first-long-playing-disc/',
+    blueNote:'https://www.udiscovermusic.com/in-depth-features/blue-note-finest-jazz-since-1939/',
+    coltrane:'https://www.smithsonianmag.com/arts-culture/john-coltrane-my-favorite-things-changed-american-music-180983453/',
+    takeFive:'https://blogs.loc.gov/nls-music-notes/2020/05/song-stories-time-out-for-take-five/',
+    giantSteps:'https://www.loc.gov/static/programs/national-recording-preservation-board/documents/GiantSteps.pdf',
+    kindOfBlue:'https://www.loc.gov/static/programs/national-recording-preservation-board/documents/KindOfBlue.pdf',
+    loveSupreme:'https://www.loc.gov/static/programs/national-recording-preservation-board/documents/Coltrane.pdf'
+  };
+  var dailyFacts = [
+    ['Columbia introduced its 33⅓ rpm microgroove LP in 1948, with room for about 23 minutes per side.','lp'],
+    ['Paul Desmond wrote “Take Five” for the Dave Brubeck Quartet; its familiar rhythm is in 5/4 time.','takeFive'],
+    ['Blue Note began in 1939 with a session featuring pianists Albert Ammons and Meade Lux Lewis.','blueNote'],
+    ['John Coltrane’s Giant Steps was his first album as leader made entirely of his own compositions.','giantSteps'],
+    ['The first Columbia LP featured Nathan Milstein playing Mendelssohn’s Violin Concerto with the New York Philharmonic.','lp'],
+    ['Miles Davis recorded and released Kind of Blue in 1959, the same year as Mingus Ah Um and Time Out.','kindOfBlue'],
+    ['Sidney Bechet’s version of “Summertime” became an early hit for Blue Note.','blueNote'],
+    ['John Coltrane recorded “My Favorite Things” with pianist McCoy Tyner, bassist Steve Davis and drummer Elvin Jones.','coltrane'],
+    ['Before the LP, an “album” could mean a bound collection of sleeves holding several 78 rpm discs.','lp'],
+    ['Dave Brubeck’s Time Out explored unusual meters, including 9/8 and 5/4.','takeFive'],
+    ['Thelonious Monk first recorded for Blue Note in October 1947.','blueNote'],
+    ['Giant Steps was recorded in 1959 and released in 1960 on Atlantic Records.','giantSteps'],
+    ['John Coltrane recorded A Love Supreme on December 9, 1964.','loveSupreme'],
+    ['Coltrane’s “My Favorite Things” started life as a song from the musical The Sound of Music.','coltrane'],
+    ['Blue Note’s early 78s used 12-inch discs, giving musicians more room to play than the usual 10-inch format.','blueNote'],
+    ['“Take Five” royalties were directed to the American Red Cross by Paul Desmond’s estate.','takeFive'],
+    ['The closing part of A Love Supreme follows the words of Coltrane’s poem, one saxophone note per syllable.','loveSupreme'],
+    ['Rudy Van Gelder’s early Hackensack recording studio was built into his parents’ living room.','blueNote']
+  ];
+  var dailyFactTimer;
+  function updateDailyFact(){
+    var now = new Date();
+    var day = Math.floor(Date.UTC(now.getFullYear(),now.getMonth(),now.getDate()) / 86400000);
+    var fact = dailyFacts[((day % dailyFacts.length) + dailyFacts.length) % dailyFacts.length];
+    $('daily-fact').textContent = fact[0];
+    var source = $('daily-fact-source'); source.href = dailyFactSources[fact[1]]; source.hidden = false;
+    clearTimeout(dailyFactTimer);
+    dailyFactTimer = setTimeout(updateDailyFact, new Date(now.getFullYear(),now.getMonth(),now.getDate()+1).getTime() - now.getTime() + 50);
   }
   function resetFilters(){
     clearTimeout(searchTimer);
@@ -4076,9 +4067,6 @@ async function idbDelete(key){
     vFavourites.setAttribute('aria-pressed', String(state.view==='favourites'));
     vArtists.setAttribute('aria-pressed', String(state.view==='artists'));
     vLabels.setAttribute('aria-pressed', String(state.view==='labels'));
-    document.querySelectorAll('[data-modern-view]').forEach(function(button){
-      button.setAttribute('aria-pressed',String(button.dataset.modernView === state.view));
-    });
   }
   function clearOutput(){
     if(cloud.artwork.observer) out.querySelectorAll('img[data-cloud-asset]').forEach(function(img){ cloud.artwork.observer.unobserve(img); });
@@ -7884,17 +7872,7 @@ async function idbDelete(key){
   document.addEventListener('click', function(e){ if(!$('collection-tools').contains(e.target)) $('collection-tools').open = false; });
   $('collection-tools').addEventListener('keydown', function(e){ if(e.key === 'Escape'){ $('collection-tools').open = false; $('collection-tools').querySelector('summary').focus(); } });
   $('help-btn').addEventListener('click', function(){ $('shortcuts-dlg').showModal(); moveNotice(); });
-  $('appearance-switch').addEventListener('click',function(){
-    var next = document.documentElement.dataset.appearance === 'classic' ? 'modern' : 'classic';
-    if(!lsSet(LS_APPEARANCE,next)){ notify('Could not save your appearance preference on this device.',null,true); return; }
-    document.documentElement.dataset.appearance = next; applyAppearance();
-  });
-  document.querySelectorAll('[data-modern-view]').forEach(function(button){
-    button.addEventListener('click',function(){ setView(button.dataset.modernView); render(); });
-  });
-  $('modern-discovery').addEventListener('click',function(){ $('discovery-btn').click(); });
-  $('modern-insights').addEventListener('click',function(){ $('insights-btn').click(); });
-  $('modern-session').addEventListener('click',function(){ $('sessions-btn').click(); });
+  $('fact-session').addEventListener('click',function(){ $('sessions-btn').click(); });
   wireDialogClose($('sessions-dlg'),['sessions-close']);
   $('sessions-btn').addEventListener('click',function(){ prepareSessions(); $('sessions-dlg').showModal(); moveNotice(); });
   $('sessions-mode').addEventListener('change',function(){
@@ -8356,7 +8334,10 @@ async function idbDelete(key){
     if(JSON.stringify(state)!==before){ applyTheme(); syncChips(); render(); }
   });
   window.addEventListener('pagehide', function(){ flushNotes(); lsSet(LS_CACHE, cache); });
-  document.addEventListener('visibilitychange', function(){ if(document.visibilityState === 'hidden'){ flushNotes(); lsSet(LS_CACHE, cache); } });
+  document.addEventListener('visibilitychange', function(){
+    if(document.visibilityState === 'hidden'){ flushNotes(); lsSet(LS_CACHE, cache); }
+    else updateDailyFact();
+  });
 
   /* ---------- file:// banner ---------- */
   function initBanner(){
@@ -8372,7 +8353,7 @@ async function idbDelete(key){
   await initializeFavourites();
   initBanner();
   applyTheme();
-  applyAppearance();
+  updateDailyFact();
   rebuildIndexes();
   buildStats();
   buildChips();
