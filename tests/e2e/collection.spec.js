@@ -319,20 +319,25 @@ test('mobile browsing uses two rows, More actions and removable genre filters', 
   await expect(page.locator('.seg button:visible')).toHaveCount(4);
   await expect(page.getByRole('button', { name: 'Favourites', exact: true })).toBeVisible();
   await expect(page.locator('.search kbd')).toBeHidden();
-  await expect(page.locator('#q')).toHaveAttribute('placeholder', 'Search collection');
+  await expect(page.locator('#q')).toHaveAttribute('placeholder', 'Search');
   await expect(page.locator('#queue-btn')).toBeHidden();
   await expect(page.locator('#chips')).toBeHidden();
   const search = await page.locator('.bar .search').boundingBox();
   const filters = await page.locator('#filters-btn').boundingBox();
   const favourites = await page.locator('#vfavourites').boundingBox();
+  const tools = await page.locator('#collection-tools > summary').boundingBox();
+  const more = await page.locator('#mobile-more > summary').boundingBox();
   expect(Math.abs(search.y - filters.y)).toBeLessThan(1);
   expect(Math.abs(favourites.y - filters.y)).toBeLessThan(1);
-  expect(favourites.x).toBeGreaterThanOrEqual(search.x + search.width);
-  expect(favourites.x + favourites.width).toBeLessThanOrEqual(filters.x);
+  expect(Math.abs(tools.y - filters.y)).toBeLessThan(1);
+  expect(filters.x).toBeGreaterThanOrEqual(search.x + search.width);
+  expect(filters.x + filters.width).toBeLessThanOrEqual(favourites.x);
+  expect(favourites.x + favourites.width).toBeLessThanOrEqual(tools.x);
+  expect(Math.abs(tools.x + tools.width - more.x - more.width)).toBeLessThan(1);
   expect(search.width).toBeGreaterThan(filters.width);
 
   await page.locator('#mobile-more > summary').click();
-  for (const id of ['random', 'discovery-btn', 'vjazz', 'vwishlist', 'collection-tools']) {
+  for (const id of ['random', 'discovery-btn', 'vjazz', 'vwishlist']) {
     await expect(page.locator('#mobile-more #' + id)).toBeVisible();
   }
   await page.locator('#random').click();
@@ -360,7 +365,8 @@ test('mobile browsing uses two rows, More actions and removable genre filters', 
   const jazzCount = Number((await genres.locator('option[value="Jazz"]').innerText()).match(/\((\d+)\)$/)[1]);
   await genres.selectOption('Jazz');
   await page.getByRole('combobox', { name: 'Missing information' }).selectOption('cover');
-  await expect(page.locator('#filters-btn')).toHaveText('Filters · 2');
+  await expect(page.locator('#filter-count')).toHaveText('2');
+  await expect(page.locator('#filters-btn')).toHaveAttribute('aria-label', 'Filters, 2 active filters');
   await page.locator('#filters-show').click();
   await expect(page.locator('.filter-caption')).toHaveText('Active filters:');
   await expect(page.locator('[data-clear-filter="folder"]')).toHaveText('Genre: Jazz ✕');
@@ -370,6 +376,8 @@ test('mobile browsing uses two rows, More actions and removable genre filters', 
   await expect(page.locator('#out .tile')).toHaveCount(jazzCount);
   await page.locator('[data-clear-filter="folder"]').click();
   await expect(page.locator('#out .tile')).toHaveCount(total);
+  await expect(page.locator('#filter-count')).toBeHidden();
+  await expect(page.locator('#filters-btn')).toHaveAttribute('aria-label', 'Filters');
   await expect(page.locator('[data-clear-filter="folder"]')).toHaveCount(0);
   await expect(page.locator('#genre-select')).toHaveValue('All');
 

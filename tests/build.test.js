@@ -63,6 +63,18 @@ test('hosted build preserves multiline strings when reducing script indentation'
   }
 });
 
+test('hosted build removes standalone comments without changing quoted comment text', () => {
+  const marker = '  /* ---------- state ---------- */';
+  const fixture = source
+    .replace(marker, marker + '\n  /* removable script comment */\n  var buildCommentText = "/* keep this */";')
+    .replace('<style>', '<style>\n/* removable style comment */\n.build-comment::before{content:"/* keep this */"}');
+  const html = buildHostedHTML(fixture);
+  assert.ok(!html.includes('removable script comment'));
+  assert.ok(!html.includes('removable style comment'));
+  assert.ok(html.includes('var buildCommentText = "/* keep this */";'));
+  assert.ok(html.includes('content:"/* keep this */"'));
+});
+
 test('hosted build strips private journal entries from backup metadata', () => {
   const backup = source.replace(block(source, 'META'), 'var DATA_META={"privateJournal":[{"title":"private journal marker"}]};');
   assert.ok(!buildHostedHTML(backup).includes('private journal marker'));

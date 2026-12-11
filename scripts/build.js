@@ -54,10 +54,10 @@ function buildHostedHTML(html) {
     const section = html.slice(start, end);
     const withoutNameRegex = section.split("/[\\u2018\\u2019'`]/g").join('');
     if (withoutNameRegex.includes('`') || /\\\r?$/m.test(section)) continue;
-    html = html.slice(0, start) + section.replace(/^ *(?!\/\/[^\r\n]*(?:\/\*|\*\/))\/\/[^\r\n]*\r?\n/gm, '').replace(/^ +/gm, '') + html.slice(end);
+    html = html.slice(0, start) + section.replace(/^ *(?!\/\/[^\r\n]*(?:\/\*|\*\/))\/\/[^\r\n]*\r?\n/gm, '').replace(/^ *(?!\/\* ---------- )\/\*[^*\r\n]*\*\/[ \t]*\r?\n/gm, '').replace(/^ +/gm, '') + html.slice(end);
   }
   html = html.replace(/(<style\b[^>]*>)([\s\S]*?)(<\/style>)/gi, (match, open, css, close) =>
-    /\\\r?$/m.test(css) ? match : open + css.replace(/^ +/gm, '') + close
+    /\\\r?$/m.test(css) ? match : open + css.replace(/^ *\/\*[^*\r\n]*\*\/[ \t]*\r?\n/gm, '').replace(/^ +/gm, '') + close
   );
   html = html.replace(/<svg viewBox="0 0 560 300"[\s\S]*?<\/svg>/, svg => {
     const withoutSingleLineText = svg.replace(/<text\b[^>]*>[^\r\n]*?<\/text>/gi, '');

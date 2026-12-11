@@ -247,6 +247,16 @@ test.describe('daily music fact', () => {
     await mockCloud(page);
     await page.goto('/hosted.html');
     await expect(page.locator('#out .tile')).toHaveCount(1);
+    const toggle = page.locator('#fact-toggle');
+    await expect(page.locator('#daily-fact-panel')).toBeHidden();
+    await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    await toggle.focus();
+    await page.keyboard.press('Enter');
+    await expect(page.locator('#daily-fact-panel')).toBeVisible();
+    await expect(toggle).toHaveAttribute('aria-expanded', 'true');
+    await toggle.click();
+    await expect(page.locator('#daily-fact-panel')).toBeHidden();
+    await expect(toggle).toHaveAttribute('aria-expanded', 'false');
     const fact = page.locator('#daily-fact');
     const first = await fact.textContent();
     await expect(page.locator('#daily-fact-source')).toHaveAttribute('href', /^https:\/\//);
@@ -261,6 +271,7 @@ test.describe('daily music fact', () => {
     await expect(fact).not.toHaveText(second);
     await page.setViewportSize({ width: 320, height: 800 });
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
+    await toggle.click();
     await page.locator('#fact-session').click();
     await expect(page.locator('#sessions-dlg')).toBeVisible();
     await page.locator('#sessions-close').click();
@@ -269,6 +280,8 @@ test.describe('daily music fact', () => {
   test('shows a fact in the standalone file while offline', async ({ page }) => {
     await page.context().setOffline(true);
     await page.goto(pathToFileURL(join(__dirname, '..', '..', 'index.html')).href);
+    await expect(page.locator('#daily-fact-panel')).toBeHidden();
+    await page.locator('#fact-toggle').click();
     await expect(page.locator('#daily-fact-source')).toBeVisible();
     await expect(page.locator('#daily-fact')).not.toHaveText('Rediscover an old favourite, or find something new to fall in love with.');
   });
@@ -276,6 +289,7 @@ test.describe('daily music fact', () => {
   test('keeps the banner compact and its actions visible on desktop and mobile', async ({ page }) => {
     await mockCloud(page);
     await page.goto('/hosted.html');
+    await page.locator('#fact-toggle').click();
     await expect(page.locator('#daily-fact-source')).toBeVisible();
     await page.locator('#daily-fact').evaluate(el => {
       el.textContent = 'The first Columbia LP featured Nathan Milstein playing Mendelssohn’s Violin Concerto with the New York Philharmonic.';
@@ -297,6 +311,54 @@ test.describe('daily music fact', () => {
     await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
     await expect(page.locator('.daily-fact-panel')).toBeVisible();
   });
+});
+
+test('favourites follow the selected format and return to it', async ({ page }) => {
+  const favouritesState = { version: 0, items: ['id:991501', 'id:991502', 'id:991503'] };
+  const payload = {
+    CSV: 'Artist,Title,release_id,Format\nFavourite Artist,Record,991501,LP\nFavourite Artist,Disc,991502,CD\nFavourite Artist,Bonus,991503,LP + CD\n',
+    META: {}, EXTRA: {}, COVERS: {}, PORTRAITS: {}
+  };
+  await seedOwner(page);
+  await mockCloud(page, { owner: true, payload, favouritesState });
+  await page.goto('/hosted.html');
+  for (const width of [320, 1280]) {
+    await page.setViewportSize({ width, height: 800 });
+    await page.locator('#vgrid').click();
+    await page.locator('#vfavourites').click();
+    await expect(page.locator('#vfavourites')).toHaveAttribute('aria-pressed', 'true');
+    await expect(page.locator('#out')).toContainText('Favourite records');
+    await expect(page.locator('#out .tile')).toHaveCount(2);
+    await expect(page.locator('#out')).toContainText('Record');
+    await expect(page.locator('#out .ttl').filter({ hasText: /^Disc$/ })).toHaveCount(0);
+    await page.locator('#vfavourites').click();
+    await expect(page.locator('#vgrid')).toHaveAttribute('aria-pressed', 'true');
+
+    await page.locator('#vcd').click();
+    await page.locator('#vfavourites').click();
+    await expect(page.locator('#vfavourites')).toHaveAttribute('aria-pressed', 'true');
+    await expect(page.locator('#out')).toContainText('Favourite CDs');
+    await expect(page.locator('#out .tile')).toHaveCount(2);
+    await expect(page.locator('#out')).toContainText('Disc');
+    await expect(page.locator('#out .ttl').filter({ hasText: /^Record$/ })).toHaveCount(0);
+    await expect(page.locator('#out .cd-item')).toHaveCount(2);
+    await page.locator('#out .cd-item').filter({ hasText: 'Bonus' }).click();
+    await expect(page.locator('#dlg')).toContainText('CD · also in Records');
+    await page.locator('#dlg .x').click();
+    await expect(page).toHaveURL(/view=favourites&media=cd/);
+    await page.reload();
+    await expect(page.locator('#out')).toContainText('Favourite CDs');
+    await page.locator('#vfavourites').click();
+    await expect(page.locator('#vfavourites')).toHaveAttribute('aria-pressed', 'false');
+    await expect(page.locator('#vcd')).toHaveAttribute('aria-pressed', 'true');
+    await expect(page.locator('#out .cd-item')).toHaveCount(2);
+  }
+  await page.goto('/hosted.html#view=favourites');
+  await expect(page.locator('#vfavourites')).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.locator('#out')).toContainText('Favourite records');
+  await page.locator('#vfavourites').click();
+  await expect(page.locator('#vgrid')).toHaveAttribute('aria-pressed', 'true');
+  await expect(page).not.toHaveURL(/view=favourites/);
 });
 
 test('private favourites include records and CDs and survive reloads', async ({ page, browser }) => {
@@ -321,11 +383,13 @@ test('private favourites include records and CDs and survive reloads', async ({ 
   await expect.poll(() => favouritesState.items).toEqual(['id:991501', 'id:991502']);
   await page.locator('#dlg .x').click();
   await page.locator('#vfavourites').click();
-  await expect(page.locator('#out .tile')).toHaveCount(2);
-  await expect(page.locator('#out .record-card button')).toHaveCount(2);
+  await expect(page.locator('#out .tile')).toHaveCount(1);
+  await expect(page.locator('#out')).toContainText('Disc');
+  await expect(page.locator('#out .ttl').filter({ hasText: /^Record$/ })).toHaveCount(0);
   await page.reload();
-  await page.locator('#vfavourites').click();
-  await expect(page.locator('#out .tile')).toHaveCount(2);
+  if (await page.locator('#vfavourites').getAttribute('aria-pressed') !== 'true') await page.locator('#vfavourites').click();
+  await expect(page.locator('#out .tile')).toHaveCount(1);
+  await expect(page.locator('#out')).toContainText('Disc');
   const other = await browser.newPage();
   try {
     await mockCloud(other, { payload, favouritesState });
@@ -340,9 +404,9 @@ test('private favourites include records and CDs and survive reloads', async ({ 
   await page.locator('#dlg [data-detail-favourite]').click();
   await expect.poll(() => favouritesState.items).toEqual(['id:991501']);
   await page.locator('#dlg .x').click();
-  await expect(page.locator('#out .tile')).toHaveCount(1);
+  await expect(page.locator('#out')).toContainText('No favourites yet');
   await page.setViewportSize({ width: 320, height: 800 });
-  await expect(page.locator('#out .tile')).toHaveCount(1);
+  await expect(page.locator('#out')).toContainText('No favourites yet');
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
   const favouritesButton = page.getByRole('button', { name: 'Favourites', exact: true });
   await expect(favouritesButton).toBeVisible();
@@ -359,8 +423,8 @@ test('private favourites include records and CDs and survive reloads', async ({ 
   const filterBounds = await page.locator('#filters-btn').boundingBox();
   const gridBounds = await favouritesButton.boundingBox();
   expect(Math.abs(gridBounds.y - filterBounds.y)).toBeLessThan(1);
-  expect(gridBounds.x).toBeGreaterThanOrEqual(searchBounds.x + searchBounds.width);
-  expect(gridBounds.x + gridBounds.width).toBeLessThanOrEqual(filterBounds.x);
+  expect(filterBounds.x).toBeGreaterThanOrEqual(searchBounds.x + searchBounds.width);
+  expect(gridBounds.x).toBeGreaterThanOrEqual(filterBounds.x + filterBounds.width);
   await favouritesButton.click();
   await expect(page.locator('#out .tile')).toHaveCount(1);
   await expect(favouritesButton).toHaveAttribute('aria-pressed', 'true');
@@ -418,7 +482,7 @@ test('favourites are private in backups and restore separately from public colle
     await expect(local.locator('#dlg [data-detail-favourite]')).toHaveAttribute('aria-pressed', 'false');
     await local.locator('#dlg .x').click();
     await local.reload();
-    await local.locator('#vfavourites').click();
+    if (await local.locator('#vfavourites').getAttribute('aria-pressed') !== 'true') await local.locator('#vfavourites').click();
     await expect(local.locator('#out')).toContainText('No favourites yet');
     await local.locator('#vgrid').click();
     await local.locator('#out .tile').click();
@@ -426,7 +490,7 @@ test('favourites are private in backups and restore separately from public colle
     await expect(local.locator('#dlg [data-detail-favourite]')).toHaveAttribute('aria-pressed', 'true');
     await local.locator('#dlg .x').click();
     await local.reload();
-    await local.locator('#vfavourites').click();
+    if (await local.locator('#vfavourites').getAttribute('aria-pressed') !== 'true') await local.locator('#vfavourites').click();
     await expect(local.locator('#out .tile')).toHaveCount(1);
     await local.evaluate(() => {
       localStorage.setItem('rcFavourites_v1', '{invalid');
@@ -489,6 +553,73 @@ test('record plays create private journal dates, sync across devices and undo sa
     await expect(guest.locator('#journal-status')).toContainText('Sign in as owner');
     await expect(guest.locator('#journal-list')).toHaveText('');
   } finally { await guest.close(); }
+});
+
+test('mobile artwork opens the private journal and tools remain directly accessible', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 844 });
+  const journalState = { version: 0, items: [] };
+  const journalRequests = [];
+  await seedOwner(page);
+  await mockCloud(page, { owner: true, journalState, onJournalRequest: action => journalRequests.push(action) });
+  await page.goto('/hosted.html');
+  await expect(page.locator('#out .tile')).toHaveCount(1);
+  expect(journalRequests).toEqual([]);
+  await page.getByRole('button', { name: 'Open listening journal' }).click();
+  await expect(page.locator('#journal-status')).toContainText('0 dated plays');
+  expect(journalRequests).toHaveLength(1);
+  await page.locator('#journal-close').click();
+  await page.locator('#shelf-journal').focus();
+  await page.keyboard.press('Enter');
+  await expect(page.locator('#journal-dlg')).toBeVisible();
+  await page.locator('#journal-close').click();
+  const tools = page.getByLabel('Collection tools', { exact: true });
+  const more = page.locator('#mobile-more > summary');
+  await expect(more).toHaveAttribute('aria-label', 'More');
+  await expect(more).toHaveText('⋯');
+  for (const width of [320, 390, 600]) {
+    await page.setViewportSize({ width, height: 844 });
+    const searchBounds = await page.locator('.bar .search').boundingBox();
+    const filterBounds = await page.locator('#filters-btn').boundingBox();
+    const favouriteBounds = await page.locator('#vfavourites').boundingBox();
+    const toolsBounds = await tools.boundingBox();
+    const moreBounds = await more.boundingBox();
+    expect(moreBounds.width).toBe(44);
+    expect(moreBounds.height).toBe(44);
+    expect(Math.abs(filterBounds.x - searchBounds.x - searchBounds.width - 8)).toBeLessThan(1);
+    expect(Math.abs(favouriteBounds.x - filterBounds.x - filterBounds.width - 8)).toBeLessThan(1);
+    expect(Math.abs(toolsBounds.x - favouriteBounds.x - favouriteBounds.width - 8)).toBeLessThan(1);
+    expect(Math.abs(toolsBounds.x + toolsBounds.width - moreBounds.x - moreBounds.width)).toBeLessThan(1);
+    await tools.click();
+    await expect(page.locator('#health-btn')).toBeVisible();
+    await expect(page.locator('#journal-btn')).toBeHidden();
+    const bounds = await page.locator('#collection-tools .tools-panel').boundingBox();
+    expect(bounds.x).toBeGreaterThanOrEqual(0);
+    expect(bounds.x + bounds.width).toBeLessThanOrEqual(width);
+    await page.keyboard.press('Escape');
+    await expect(page.locator('#collection-tools')).not.toHaveAttribute('open', '');
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+  }
+  await page.locator('#filters-btn').focus();
+  await page.keyboard.press('Tab');
+  await expect(page.locator('#vfavourites')).toBeFocused();
+  await page.keyboard.press('Tab');
+  await expect(tools).toBeFocused();
+  await page.locator('#vartists').click();
+  for (const width of [320, 390, 600]) {
+    await page.setViewportSize({ width, height: 844 });
+    const toolsBounds = await tools.boundingBox();
+    const moreBounds = await page.locator('#mobile-more > summary').boundingBox();
+    expect(Math.abs(toolsBounds.x + toolsBounds.width - moreBounds.x - moreBounds.width)).toBeLessThan(1);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+  }
+  await tools.click();
+  await page.locator('#health-btn').click();
+  await expect(page.locator('#health-dlg')).toBeVisible();
+  await page.locator('#health-close').click();
+  await page.setViewportSize({ width: 1152, height: 844 });
+  await expect(tools).toHaveText('Collection tools');
+  await tools.click();
+  await expect(page.locator('#journal-btn')).toBeVisible();
 });
 
 test('journal conflicts do not change play counts and reopening reloads the latest dates', async ({ page }) => {
@@ -691,7 +822,6 @@ test('listening sessions and insights use collection counts without including CD
   await expect(page.locator('#queue-list')).toContainText('Unplayed');
   await page.locator('#queue-close').click();
   await page.setViewportSize({ width: 320, height: 800 });
-  await page.locator('#mobile-more > summary').click();
   await page.locator('#collection-tools > summary').click();
   await page.locator('#insights-btn').click();
   await expect(page.locator('#insights-grid')).toContainText('2 records');
@@ -4055,7 +4185,7 @@ test('HTML exported from the hosted shell contains current data and opens offlin
   await page.locator('#artists-view-search').fill('Cloud Test Artist');
   await page.locator('#vlabels').click();
   await page.locator('#labels-view-search').fill('temporary label search');
-  await page.locator('#mobile-more > summary').click();
+  await page.locator('#fact-toggle').click();
   await page.locator('#collection-tools > summary').click();
   const downloaded = page.waitForEvent('download');
   await page.locator('#save-html-to-btn').click();
@@ -4088,6 +4218,13 @@ test('HTML exported from the hosted shell contains current data and opens offlin
   await expect(page.locator('#out')).toContainText('Cloud Test Album');
   await expect(page.locator('#out .tile img')).toHaveAttribute('src', IMAGE);
   await expect(page.locator('.record-shop-shelf svg')).toBeVisible();
+  await expect(page.locator('#daily-fact-panel')).toBeHidden();
+  await expect(page.locator('#fact-toggle')).toHaveAttribute('aria-expanded', 'false');
+  await page.locator('#fact-toggle').click();
+  await expect(page.locator('#daily-fact-panel')).toBeVisible();
+  await page.locator('#shelf-journal').click();
+  await expect(page.locator('#journal-dlg')).toBeVisible();
+  await page.locator('#journal-close').click();
   await expect(page.locator('#mobile-more')).toHaveCount(1);
   await expect(page.locator('.seg button:visible')).toHaveText(['Records', 'CDs', 'Artists', 'Labels']);
   await page.locator('#vlabels').click();

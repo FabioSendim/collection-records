@@ -141,15 +141,18 @@ the browser, so save a new HTML backup to transfer later edits.
 
 ## Daily music fact and private favourites
 
-The listening banner shows a curated music-history fact with a source
-link. It changes at local midnight and cycles through 18 facts. Facts are
+Select **The Crate** title to show or hide a curated music-history fact with a
+source link and a listening-session shortcut. The fact is hidden on page load,
+changes at local midnight and cycles through 18 facts. Facts are
 included in the app, so showing them works offline without an AI or API call.
 
 Before deploying this version, run the updated [setup.sql](./setup.sql) in
 Supabase. Records and CDs can be marked as favourites in their detail view. Favourites are
 stored separately in `collection_favourites`, readable and writable only by the
 owner; the public collection and visitor views do not contain them. The
-Favourites view shows both formats, independently of scores and filters.
+Favourites shows records or CDs according to the current view, independently of
+scores and filters. Select Favourites again to return to that view. A release
+containing both vinyl and a CD appears in both lists when favourited.
 Saves use a version check; if another device saved first, reload before trying
 again. Favourites are keyed by release ID where available, or by the app's
 artist/title key for releases without an ID. A removed release's favourite
@@ -173,8 +176,10 @@ been applied, logging a new play is blocked with an error; existing counts are
 not changed. Visitors cannot read the journal.
 
 Logging a record play records its date and time; existing counts cannot be
-backdated, and CDs remain catalogue-only. Open **Collection tools → Listening
-journal** to see dated plays and the current month's total. Undo removes the
+backdated, and CDs remain catalogue-only. Select the record-shelf artwork at
+the top of the page to open the journal; on desktop, it is also available under
+**Collection tools → Listening journal**. It shows dated plays and the current
+month's total. Undo removes the
 date created by that play and restores its count and queue position. The
 minus button only corrects the count; it does not delete a dated entry.
 Individual journal dates can be removed without changing play counts.
