@@ -821,29 +821,29 @@ dl.facts .p:hover,.a-timeline .p:hover{text-decoration-color:currentColor}
 }
 /* Record-shop layout */
 .record-shop{
-  display:block;position:relative;overflow:hidden;padding:22px 30px 0;
+  display:block;position:relative;overflow:hidden;padding:10px 24px 0;
   background:radial-gradient(ellipse at 75% 55%,color-mix(in srgb,var(--accent) 8%,transparent),transparent 65%),color-mix(in srgb,var(--bg) 75%,var(--surface));
   border:1px solid color-mix(in srgb,var(--accent) 65%,var(--line));border-radius:14px;
 }
 .record-shop .mast-top{position:relative;z-index:2;align-items:center}
 .record-shop .eyebrow{font-size:14px;letter-spacing:.14em}
 .record-shop .themebtn{width:44px;height:40px;padding:0;justify-content:center;border-color:var(--accent);border-radius:10px;color:var(--accent)}
-.record-shop-hero{display:grid;grid-template-columns:minmax(0,1.05fr) minmax(0,1fr);align-items:center;gap:24px;min-height:270px}
-.record-shop-main{position:relative;padding:26px 0 32px}
+.record-shop-hero{display:grid;grid-template-columns:max-content minmax(180px,1fr);align-items:center;gap:clamp(16px,2vw,28px);min-height:0}
+.record-shop-main{position:relative;width:max-content;max-width:100%;padding:2px 0 4px}
 .record-shop-brand{position:relative;z-index:1}
-.record-shop h1{font-family:"Archivo",Impact,"Arial Narrow",sans-serif;font-size:clamp(54px,11.6vw,146px);letter-spacing:-.025em;line-height:.9;color:color-mix(in srgb,var(--ink) 88%,var(--accent))}
+.record-shop h1{font-family:"Archivo",Impact,"Arial Narrow",sans-serif;font-size:clamp(48px,6.4vw,92px);font-stretch:118%;letter-spacing:-.03em;line-height:.88;color:color-mix(in srgb,var(--ink) 88%,var(--accent))}
 .record-shop h1 button{padding:0;border:0;background:transparent;font:inherit;letter-spacing:inherit;line-height:inherit;text-align:left;text-transform:inherit}
-.record-shop-tagline{margin:14px 0 0;font:400 16px/1.7 var(--font-mono);color:var(--ink-2)}
-.record-shop-shelf{position:relative;align-self:end;width:100%;padding-bottom:20px}
+.record-shop-tagline{margin:6px 0 0;font:400 15px/1.45 var(--font-mono);color:var(--ink-2)}
+.record-shop-shelf{position:relative;align-self:center;width:100%;max-width:520px;justify-self:start;padding-bottom:0}
 .shelf-journal{display:block;width:100%;padding:0;border:0;background:transparent;cursor:pointer}
 .record-shop-shelf svg{display:block;width:100%;height:auto;overflow:visible}
 .tools-icon{display:none}
-.media-totals{position:relative;z-index:1;display:flex;gap:24px;margin:32px 0 0}
+.media-totals{position:relative;z-index:1;display:flex;gap:16px;margin:8px 0 0}
 .media-totals>div{display:flex;align-items:baseline;gap:10px;min-width:0;padding:0}
-.media-totals>div+div{padding-left:24px;border-left:1px solid var(--accent)}
-.media-totals dt{order:1;font:400 13px var(--font-mono);color:var(--ink-2)}
-.media-totals dd{margin:0;font:700 44px/1 var(--font-display);letter-spacing:-.04em}
-.record-shop .stats{position:relative;justify-content:space-between;margin:0;padding:17px 0;border-top:1px solid var(--accent);gap:10px 18px;font-size:12px}
+.media-totals>div+div{padding-left:16px;border-left:1px solid var(--accent)}
+.media-totals dt{order:1;font:400 11px var(--font-mono);color:var(--ink-2)}
+.media-totals dd{margin:0;font:700 28px/1 var(--font-display);letter-spacing:-.04em}
+.record-shop .stats{position:relative;justify-content:space-between;margin:0;padding:8px 0;border-top:1px solid var(--accent);gap:10px 18px;font-size:13px}
 .record-shop .stats li+li::before{content:"\00b7";color:var(--accent);margin-right:12px}
 .record-shop .stats b{font-weight:600;font-size:14px}
 .bar{
@@ -920,7 +920,7 @@ dl.facts .p:hover,.a-timeline .p:hover{text-decoration-color:currentColor}
 @media(max-width:768px){
   .bar{padding:16px;gap:12px}
   .record-shop{padding:22px 22px 0}
-  .record-shop-hero{gap:16px;min-height:230px}
+  .record-shop-hero{gap:16px;min-height:0}
   .record-shop .eyebrow{font-size:10px}
   .media-totals{gap:18px}
   .media-totals>div+div{padding-left:18px}
@@ -935,8 +935,8 @@ dl.facts .p:hover,.a-timeline .p:hover{text-decoration-color:currentColor}
   .record-shop .themebtn{flex-shrink:0;border:0}
   .record-shop .themebtn svg{width:18px;height:18px}
   .record-shop-hero{--mobile-shelf-width:clamp(72px,23vw,115px);position:relative;grid-template-columns:1fr;gap:4px;min-height:0}
-  .record-shop-main{padding:6px 0 10px}
-  .record-shop h1{max-width:calc(100% - var(--mobile-shelf-width) - 12px);font-size:clamp(30px,9vw,52px);line-height:.95}
+  .record-shop-main{width:auto;padding:6px 0 10px}
+  .record-shop h1{max-width:calc(100% - var(--mobile-shelf-width) - 12px);font-size:clamp(30px,9vw,52px);font-stretch:62%;line-height:.95}
   .record-shop-tagline{margin-top:6px;font-size:11px;line-height:1.5}
   .record-shop-shelf{position:absolute;z-index:2;display:block;right:0;top:-9px;width:var(--mobile-shelf-width);padding:0}
   .media-totals{margin-top:10px}
