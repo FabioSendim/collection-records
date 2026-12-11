@@ -146,7 +146,7 @@ link. It changes at local midnight and cycles through 18 facts. Facts are
 included in the app, so showing them works offline without an AI or API call.
 
 Before deploying this version, run the updated [setup.sql](./setup.sql) in
-Supabase. Records and CDs can be marked with their heart button. Favourites are
+Supabase. Records and CDs can be marked as favourites in their detail view. Favourites are
 stored separately in `collection_favourites`, readable and writable only by the
 owner; the public collection and visitor views do not contain them. The
 Favourites view shows both formats, independently of scores and filters.
@@ -162,6 +162,38 @@ not include favourites. Offline HTML backups keep favourites in browser
 storage; save a new HTML backup to transfer later changes. If private storage is
 unavailable, owner HTML backup export is blocked rather than silently omitting
 favourites.
+
+## Private listening journal
+
+Run the updated [setup.sql](./setup.sql) before deploying this version. The
+owner-only journal is stored separately from the public collection and is
+loaded only when logging a play, opening the journal, or exporting/restoring
+an owner HTML backup. If journal storage is unavailable or the SQL has not
+been applied, logging a new play is blocked with an error; existing counts are
+not changed. Visitors cannot read the journal.
+
+Logging a record play records its date and time; existing counts cannot be
+backdated, and CDs remain catalogue-only. Open **Collection tools → Listening
+journal** to see dated plays and the current month's total. Undo removes the
+date created by that play and restores its count and queue position. The
+minus button only corrects the count; it does not delete a dated entry.
+Individual journal dates can be removed without changing play counts.
+
+The private journal and public play counts are saved separately. If a cloud
+collection save fails or conflicts after the journal is saved, follow the
+collection status to resolve the pending count; check the journal before
+retrying. A journal version conflict prevents the play from being logged:
+reopen the journal to load the latest version, then retry. If a save response
+is lost and cannot be confirmed, check the journal before retrying; remove an
+unwanted date there if necessary.
+
+Owner HTML backups include the journal and must remain private. Restoring a
+backup containing it replaces the private journal separately from the public
+collection; older backups without it leave the journal unchanged. A failure to
+load the journal blocks an owner backup rather than omitting it. CSV exports
+and signed-out HTML backups do not include journal entries. Standalone HTML
+backups keep later journal edits in that browser until a new HTML backup is
+saved; they do not sync automatically.
 
 ## Saving and recovery
 
@@ -204,9 +236,18 @@ favourites.
   played S/A favourites, or records in a selected genre. Suggestions use the
   whole collection, not the current filters. Add them to the existing
   device-local Play next queue; no audio is played. **Collection insights**
-  summarizes artists, labels, release decades, scores, and play counts. Neither
-  feature records listening dates. Wishlist cards link to exact artist or clue
+  summarizes artists, labels, release decades, scores, and play counts. Wishlist cards link to exact artist or clue
   matches in the collection; the wishlist remains private.
+- **Collection health** calculates missing covers, tracklists, credits and
+  recording years from saved data when opened. Expand a category to see its
+  releases; it does not fetch external information.
+- **Musician connections** in a release's details finds other records and CDs
+  sharing saved composer or personnel credits. Name matches are not proof of
+  identity, and incomplete credits can hide connections.
+- **Check Discogs** on a Discovery or wishlist card searches for an exact
+  artist/title match when requested. A unique match links to the Discogs master;
+  confirm the album yourself. AI explanations are not verified by this check.
+  The search requires the configured Discogs token and uses its API quota.
 - If another browser saved first, the server rejects the stale write. Export
   your pending edits, then use **Load latest cloud collection**. It explicitly
   asks before discarding pending changes. There is no automatic conflict merge.

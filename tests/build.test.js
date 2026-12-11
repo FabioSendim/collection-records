@@ -4,6 +4,7 @@ const { readFileSync } = require('node:fs');
 const { join } = require('node:path');
 const { Script } = require('node:vm');
 const { execFileSync } = require('node:child_process');
+const { gzipSync } = require('node:zlib');
 const { buildHostedHTML } = require('../scripts/build.js');
 
 const sourcePath = join(__dirname, '..', 'index.html');
@@ -22,7 +23,8 @@ test('hosted build removes collection snapshots and images while preserving expo
   assert.equal(block(html, 'EXTRA'), 'var EXTRA={};');
   assert.equal(block(html, 'COVERS'), 'var EMBEDDED_COVERS={};');
   assert.equal(block(html, 'PORTRAITS'), 'var EMBEDDED_PORTRAITS={};');
-  assert.ok(Buffer.byteLength(html) < 540_000);
+  assert.ok(Buffer.byteLength(html) < 533_036);
+  assert.ok(gzipSync(html).length < 141_196);
   assert.ok(Buffer.byteLength(html) < Buffer.byteLength(source) / 10);
   for (const match of html.matchAll(/<script\b[^>]*>([\s\S]*?)<\/script>/gi)) {
     assert.doesNotThrow(() => new Script(match[1]));
@@ -49,6 +51,21 @@ test('hosted build rejects missing, duplicate and reversed data markers', () => 
 test('hosted build strips a private wishlist embedded in backup metadata', () => {
   const backup = source.replace(block(source, 'META'), 'var DATA_META={"privateWishlist":[{"title":"private wishlist marker"}]};');
   assert.ok(!buildHostedHTML(backup).includes('private wishlist marker'));
+});
+
+test('hosted build preserves multiline strings when reducing script indentation', () => {
+  const marker = '  /* ---------- state ---------- */';
+  const fixture = source.replace(marker, marker + '\n  var buildTestText = `first\n    keep indentation\n  last`;');
+  const html = buildHostedHTML(fixture);
+  assert.ok(html.includes('`first\n    keep indentation\n  last`'));
+  for (const match of html.matchAll(/<script\b[^>]*>([\s\S]*?)<\/script>/gi)) {
+    assert.doesNotThrow(() => new Script(match[1]));
+  }
+});
+
+test('hosted build strips private journal entries from backup metadata', () => {
+  const backup = source.replace(block(source, 'META'), 'var DATA_META={"privateJournal":[{"title":"private journal marker"}]};');
+  assert.ok(!buildHostedHTML(backup).includes('private journal marker'));
 });
 
 test('build includes the brand logo in the Netlify publish directory', () => {

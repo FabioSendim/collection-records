@@ -28,7 +28,7 @@ function collectionPayload() {
   };
 }
 
-async function mockCloud(page, { status = 200, published = true, payload = collectionPayload(), assetGate, onAssets, owner = false, onSave, onCollectionRequest, allowAssetRehash = false, prices = {}, onPriceSave, priceLoadFailure = false, priceSaveFailure, priceSaveGate, wishlistState = { version: 0, items: [] }, wishlistLoadFailure = false, wishlistSaveFailure = false, favouritesState = { version: 0, items: [] }, favouritesLoadFailure = false, favouritesSaveFailure = false } = {}) {
+async function mockCloud(page, { status = 200, published = true, payload = collectionPayload(), assetGate, onAssets, owner = false, onSave, onCollectionRequest, allowAssetRehash = false, prices = {}, onPriceSave, priceLoadFailure = false, priceSaveFailure, priceSaveGate, wishlistState = { version: 0, items: [] }, wishlistLoadFailure = false, wishlistSaveFailure = false, favouritesState = { version: 0, items: [] }, favouritesLoadFailure = false, favouritesSaveFailure = false, journalState = { version: 0, items: [] }, journalLoadFailure = false, journalSaveFailure = false, journalSaveGate, onJournalRequest } = {}) {
   const assets = new Map();
   let version = published ? 1 : 0;
   let serverPayload = payload;
@@ -95,6 +95,31 @@ async function mockCloud(page, { status = 200, published = true, payload = colle
       favouritesState.items = request.new_items;
       favouritesState.version++;
       body = favouritesState;
+    } else if (owner && url.pathname === '/rest/v1/collection_journal') {
+      if (onJournalRequest) onJournalRequest('read');
+      if (journalLoadFailure) {
+        await route.fulfill({ status: 500, headers: { 'access-control-allow-origin': '*', 'content-type': 'application/json' }, body: JSON.stringify({ message: 'Journal storage unavailable' }) });
+        return;
+      }
+      body = [journalState];
+    } else if (owner && url.pathname === '/rest/v1/rpc/save_collection_journal') {
+      if (onJournalRequest) onJournalRequest('save');
+      const request = route.request().postDataJSON();
+      if (journalSaveGate) await journalSaveGate();
+      if (journalSaveFailure === 'afterCommit') {
+        journalState.items = request.new_items;
+        journalState.version++;
+        await route.fulfill({ status: 503, headers: { 'access-control-allow-origin': '*', 'content-type': 'application/json' }, body: JSON.stringify({ message: 'Response lost' }) });
+        return;
+      }
+      if (journalSaveFailure || request.expected_version !== journalState.version) {
+        const conflict = !journalSaveFailure;
+        await route.fulfill({ status: conflict ? 409 : 503, headers: { 'access-control-allow-origin': '*', 'content-type': 'application/json' }, body: JSON.stringify({ code: conflict ? '40001' : 'error', message: conflict ? 'Journal changed on another device.' : 'Journal storage unavailable' }) });
+        return;
+      }
+      journalState.items = request.new_items;
+      journalState.version++;
+      body = journalState;
     } else if (owner && url.pathname === '/rest/v1/collection_wishlist') {
       if (wishlistLoadFailure) {
         await route.fulfill({ status: 500, headers: { 'access-control-allow-origin': '*', 'content-type': 'application/json' }, body: JSON.stringify({ message: 'Wishlist storage unavailable' }) });
@@ -283,13 +308,21 @@ test('private favourites include records and CDs and survive reloads', async ({ 
   await seedOwner(page);
   await mockCloud(page, { owner: true, payload, favouritesState });
   await page.goto('/hosted.html');
-  await page.getByRole('button', { name: 'Add to favourites: Favourite Artist — Record' }).click();
+  await expect(page.locator('#out .record-card button')).toHaveCount(1);
+  await page.locator('#out .tile').click();
+  await page.locator('#dlg [data-detail-favourite]').click();
   await expect.poll(() => favouritesState.items).toEqual(['id:991501']);
+  await expect(page.locator('#dlg [data-detail-favourite]')).toHaveAttribute('aria-pressed', 'true');
+  await page.locator('#dlg .x').click();
   await page.locator('#vcd').click();
-  await page.getByRole('button', { name: 'Add to favourites: Favourite Artist — Disc' }).click();
+  await expect(page.locator('#out .record-card button')).toHaveCount(1);
+  await page.locator('#out .tile').click();
+  await page.locator('#dlg [data-detail-favourite]').click();
   await expect.poll(() => favouritesState.items).toEqual(['id:991501', 'id:991502']);
+  await page.locator('#dlg .x').click();
   await page.locator('#vfavourites').click();
   await expect(page.locator('#out .tile')).toHaveCount(2);
+  await expect(page.locator('#out .record-card button')).toHaveCount(2);
   await page.reload();
   await page.locator('#vfavourites').click();
   await expect(page.locator('#out .tile')).toHaveCount(2);
@@ -299,10 +332,14 @@ test('private favourites include records and CDs and survive reloads', async ({ 
     await other.goto('/hosted.html');
     await other.locator('#vfavourites').click();
     await expect(other.locator('#out')).toContainText('Sign in as owner');
-    await expect(other.locator('[data-favourite]')).toHaveCount(0);
+    await other.locator('#vgrid').click();
+    await other.locator('#out .tile').click();
+    await expect(other.locator('#dlg [data-detail-favourite]')).toHaveCount(0);
   } finally { await other.close(); }
-  await page.getByRole('button', { name: 'Remove from favourites: Favourite Artist — Disc' }).click();
+  await page.locator('#out .tile').filter({ hasText: 'Disc' }).click();
+  await page.locator('#dlg [data-detail-favourite]').click();
   await expect.poll(() => favouritesState.items).toEqual(['id:991501']);
+  await page.locator('#dlg .x').click();
   await expect(page.locator('#out .tile')).toHaveCount(1);
   await page.setViewportSize({ width: 320, height: 800 });
   await expect(page.locator('#out .tile')).toHaveCount(1);
@@ -340,9 +377,11 @@ test('a stale favourites save does not replace newer private favourites', async 
   await expect(page.locator('#out .tile')).toHaveCount(1);
   favouritesState.version = 1;
   favouritesState.items = ['id:999999'];
-  await page.getByRole('button', { name: 'Add to favourites: Cloud Test Artist — Cloud Test Album' }).click();
+  await page.locator('#out .tile').click();
+  await page.locator('#dlg [data-detail-favourite]').click();
   await expect(page.locator('#notice-message')).toContainText('Favourites changed');
   expect(favouritesState.items).toEqual(['id:999999']);
+  await page.locator('#dlg .x').click();
   await page.locator('#vfavourites').click();
   await expect(page.locator('#out')).toContainText('Reload');
 });
@@ -360,8 +399,10 @@ test('favourites are private in backups and restore separately from public colle
   const backupPath = testInfo.outputPath('favourites-backup.html');
   await backup.saveAs(backupPath);
   expect(readFileSync(backupPath, 'utf8')).toContain('"privateFavourites":["id:999123"]');
-  await page.getByRole('button', { name: 'Remove from favourites: Cloud Test Artist — Cloud Test Album' }).click();
+  await page.locator('#out .tile').click();
+  await page.locator('#dlg [data-detail-favourite]').click();
   await expect.poll(() => favouritesState.items).toEqual([]);
+  await page.locator('#dlg .x').click();
   page.on('dialog', dialog => dialog.accept());
   await Promise.all([page.waitForEvent('load'), page.locator('#import-html-file').setInputFiles(backupPath)]);
   await expect.poll(() => favouritesState.items).toEqual(['id:999123']);
@@ -372,12 +413,18 @@ test('favourites are private in backups and restore separately from public colle
     await local.goto(pathToFileURL(backupPath).href);
     await local.locator('#vfavourites').click();
     await expect(local.locator('#out .tile')).toHaveCount(1);
-    await local.getByRole('button', { name: 'Remove from favourites: Cloud Test Artist — Cloud Test Album' }).click();
+    await local.locator('#out .tile').click();
+    await local.locator('#dlg [data-detail-favourite]').click();
+    await expect(local.locator('#dlg [data-detail-favourite]')).toHaveAttribute('aria-pressed', 'false');
+    await local.locator('#dlg .x').click();
     await local.reload();
     await local.locator('#vfavourites').click();
     await expect(local.locator('#out')).toContainText('No favourites yet');
     await local.locator('#vgrid').click();
-    await local.getByRole('button', { name: 'Add to favourites: Cloud Test Artist — Cloud Test Album' }).click();
+    await local.locator('#out .tile').click();
+    await local.locator('#dlg [data-detail-favourite]').click();
+    await expect(local.locator('#dlg [data-detail-favourite]')).toHaveAttribute('aria-pressed', 'true');
+    await local.locator('#dlg .x').click();
     await local.reload();
     await local.locator('#vfavourites').click();
     await expect(local.locator('#out .tile')).toHaveCount(1);
@@ -386,7 +433,9 @@ test('favourites are private in backups and restore separately from public colle
       window.dispatchEvent(new StorageEvent('storage', { key: 'rcFavourites_v1' }));
     });
     await expect(local.locator('#out')).toContainText('Could not load favourites');
-    await expect(local.locator('[data-favourite]')).toHaveCount(0);
+    await local.locator('#vgrid').click();
+    await local.locator('#out .tile').click();
+    await expect(local.locator('#dlg [data-detail-favourite]')).toHaveCount(0);
   } finally { await context.close(); }
 });
 
@@ -398,6 +447,208 @@ test('owner backup is blocked when private favourites cannot load', async ({ pag
   await page.locator('#collection-tools summary').click();
   await page.locator('#save-html-to-btn').click();
   await expect(page.locator('#notice-message')).toContainText('Private favourites are unavailable');
+});
+
+test('record plays create private journal dates, sync across devices and undo safely', async ({ page, browser }) => {
+  const journalState = { version: 0, items: [] };
+  const journalRequests = [];
+  let publicSave;
+  await seedOwner(page);
+  await mockCloud(page, { owner: true, journalState, onJournalRequest: action => journalRequests.push(action), onSave: value => { publicSave = value; } });
+  await page.goto('/hosted.html');
+  await expect(page.locator('#out .tile')).toHaveCount(1);
+  expect(journalRequests).toEqual([]);
+  await page.locator('#out .tile').click();
+  await page.locator('#dlg [data-play="1"]').click();
+  await expect(page.locator('#dlg [data-plays]')).toHaveText('1');
+  expect(journalState.items).toHaveLength(1);
+  expect(journalState.items[0]).toMatchObject({ key: 'id:999123', artist: 'Cloud Test Artist', title: 'Cloud Test Album' });
+  expect(Number.isFinite(Date.parse(journalState.items[0].at))).toBe(true);
+
+  const other = await browser.newPage();
+  try {
+    await seedOwner(other);
+    await mockCloud(other, { owner: true, journalState });
+    await other.goto('/hosted.html');
+    await other.locator('#collection-tools summary').click();
+    await other.locator('#journal-btn').click();
+    await expect(other.locator('#journal-status')).toContainText('1 dated play');
+    await expect(other.locator('#journal-list')).toContainText('Cloud Test Album');
+  } finally { await other.close(); }
+  await page.locator('#notice-undo').click();
+  await expect(page.locator('#dlg [data-plays]')).toHaveText('0');
+  await expect.poll(() => journalState.items.length).toBe(0);
+  await expect.poll(() => publicSave && publicSave.CSV).toContain('Cloud Test Album');
+  expect(publicSave.META.privateJournal).toBeUndefined();
+  const guest = await browser.newPage();
+  try {
+    await mockCloud(guest);
+    await guest.goto('/hosted.html');
+    await guest.locator('#collection-tools summary').click();
+    await guest.locator('#journal-btn').click();
+    await expect(guest.locator('#journal-status')).toContainText('Sign in as owner');
+    await expect(guest.locator('#journal-list')).toHaveText('');
+  } finally { await guest.close(); }
+});
+
+test('journal conflicts do not change play counts and reopening reloads the latest dates', async ({ page }) => {
+  const journalState = { version: 0, items: [] };
+  await seedOwner(page);
+  await mockCloud(page, { owner: true, journalState });
+  await page.goto('/hosted.html');
+  await page.locator('#out .tile').click();
+  await page.locator('#dlg [data-play="1"]').click();
+  await expect(page.locator('#dlg [data-plays]')).toHaveText('1');
+  journalState.version++;
+  await page.locator('#dlg [data-play="1"]').click();
+  await expect(page.locator('#notice-message')).toContainText('changed on another device');
+  await expect(page.locator('#dlg [data-plays]')).toHaveText('1');
+  expect(journalState.items).toHaveLength(1);
+  await page.locator('#dlg .x').click();
+  await page.locator('#collection-tools summary').click();
+  await page.locator('#journal-btn').click();
+  await expect(page.locator('#journal-status')).toContainText('1 dated play');
+  await page.locator('#journal-close').click();
+  await page.locator('#out .tile').click();
+  await page.locator('#dlg [data-play="1"]').click();
+  await expect(page.locator('#dlg [data-plays]')).toHaveText('2');
+  expect(journalState.items).toHaveLength(2);
+  await page.locator('#dlg [data-play="-1"]').click();
+  await expect(page.locator('#dlg [data-plays]')).toHaveText('1');
+  expect(journalState.items).toHaveLength(2);
+});
+
+test('unavailable journal storage blocks logging without changing the play count', async ({ page }) => {
+  await page.addInitScript(() => { window.showSaveFilePicker = undefined; });
+  await seedOwner(page);
+  await mockCloud(page, { owner: true, journalLoadFailure: true });
+  await page.goto('/hosted.html');
+  await page.locator('#out .tile').click();
+  await page.locator('#dlg [data-play="1"]').click();
+  await expect(page.locator('#notice-message')).toContainText('Could not log the play');
+  await expect(page.locator('#dlg [data-plays]')).toHaveText('0');
+  await page.locator('#dlg .x').click();
+  await page.locator('#collection-tools summary').click();
+  await page.locator('#save-html-to-btn').click();
+  await expect(page.locator('#notice-message')).toContainText('Could not save the HTML backup');
+  await expect(page.locator('#notice-message')).toContainText('Journal storage unavailable');
+});
+
+test('a confirmed journal save survives a lost response without logging twice', async ({ page }) => {
+  const journalState = { version: 0, items: [] };
+  await seedOwner(page);
+  await mockCloud(page, { owner: true, journalState, journalSaveFailure: 'afterCommit' });
+  await page.goto('/hosted.html');
+  await page.locator('#out .tile').click();
+  await page.locator('#dlg [data-play="1"]').click();
+  await expect(page.locator('#dlg [data-plays]')).toHaveText('1');
+  expect(journalState.items).toHaveLength(1);
+});
+
+test('private journal is included in owner HTML backups and restored separately', async ({ page, browser }, testInfo) => {
+  const item = { id: 'a'.repeat(32), key: 'id:999123', artist: 'Cloud Test Artist', title: 'Cloud Test Album', at: '2026-01-02T03:04:05.000Z' };
+  const journalState = { version: 0, items: [item] };
+  let publicSave;
+  await page.addInitScript(() => { window.showSaveFilePicker = undefined; });
+  await seedOwner(page);
+  await mockCloud(page, { owner: true, journalState, allowAssetRehash: true, onSave: value => { publicSave = value; } });
+  await page.goto('/hosted.html');
+  await page.locator('#collection-tools summary').click();
+  const [backup] = await Promise.all([page.waitForEvent('download'), page.locator('#save-html-to-btn').click()]);
+  const backupPath = testInfo.outputPath('journal-backup.html');
+  await backup.saveAs(backupPath);
+  expect(readFileSync(backupPath, 'utf8')).toContain('"privateJournal":');
+  if (!await page.locator('#collection-tools').evaluate(node => node.open)) await page.locator('#collection-tools summary').click();
+  await page.locator('#journal-btn').click();
+  page.once('dialog', dialog => dialog.accept());
+  await page.locator('#journal-list button').filter({ hasText: 'Remove date' }).click();
+  await expect(page.locator('#journal-status')).toContainText('0 dated plays');
+  await page.locator('#journal-close').click();
+  page.on('dialog', dialog => dialog.accept());
+  await Promise.all([page.waitForEvent('load'), page.locator('#import-html-file').setInputFiles(backupPath)]);
+  expect(journalState.items).toEqual([item]);
+  expect(publicSave.META.privateJournal).toBeUndefined();
+
+  const offline = await browser.newPage();
+  try {
+    await offline.goto(pathToFileURL(backupPath).href);
+    await offline.locator('#collection-tools summary').click();
+    await offline.locator('#journal-btn').click();
+    await expect(offline.locator('#journal-status')).toContainText('1 dated play');
+    await expect(offline.locator('#journal-list')).toContainText('Cloud Test Album');
+    await offline.locator('#journal-close').click();
+    await offline.locator('#out .tile').click();
+    await offline.locator('#dlg [data-queue-add]').click();
+    await offline.locator('#dlg .x').click();
+    await offline.locator('#queue-btn').click();
+    await offline.locator('#queue-list [data-queue-action="complete"]').click();
+    await expect.poll(() => offline.evaluate(() => JSON.parse(localStorage.getItem('rcListeningJournal_v1')).length)).toBe(2);
+    await offline.locator('#notice-undo').click();
+    await expect.poll(() => offline.evaluate(() => JSON.parse(localStorage.getItem('rcListeningJournal_v1')).length)).toBe(1);
+    await expect(offline.locator('#queue-list .queue-item')).toHaveCount(1);
+    await offline.evaluate(() => {
+      window.originalJournalTestSetItem = Storage.prototype.setItem;
+      Storage.prototype.setItem = function(key, value) {
+        if (key === 'rcQueue_v1') throw new Error('Storage full');
+        return window.originalJournalTestSetItem.call(this, key, value);
+      };
+    });
+    await offline.locator('#queue-list [data-queue-action="complete"]').click();
+    await expect(offline.locator('#notice-message')).toContainText('play was not logged');
+    await expect.poll(() => offline.evaluate(() => JSON.parse(localStorage.getItem('rcListeningJournal_v1')).length)).toBe(1);
+    await offline.evaluate(() => { Storage.prototype.setItem = window.originalJournalTestSetItem; });
+    await offline.locator('#queue-close').click();
+    await offline.locator('#out .tile').click();
+    await offline.evaluate(() => {
+      const original = Storage.prototype.setItem;
+      Storage.prototype.setItem = function(key, value) {
+        if (key === 'rcListeningJournal_v1') throw new Error('Storage full');
+        return original.call(this, key, value);
+      };
+    });
+    await offline.locator('#dlg [data-play="1"]').click();
+    await expect(offline.locator('#notice-message')).toContainText('Could not save the journal');
+    await expect(offline.locator('#dlg [data-plays]')).toHaveText('0');
+  } finally { await offline.close(); }
+});
+
+test('collection health reports missing data on demand for records and CDs', async ({ page }) => {
+  const payload = {
+    CSV: 'Artist,Title,release_id,Format\nHealth Artist,Record,991501,LP\nHealth Artist,Disc,991502,CD\n',
+    META: {}, EXTRA: {}, COVERS: {}, PORTRAITS: {}
+  };
+  await mockCloud(page, { payload });
+  await page.goto('/hosted.html');
+  await expect(page.locator('#out .tile')).toHaveCount(1);
+  await page.locator('#collection-tools summary').click();
+  await page.locator('#health-btn').click();
+  const report = page.locator('#health-dlg');
+  await expect(report).toContainText('Missing covers');
+  await expect(report).toContainText('2 releases of 2');
+  await report.locator('summary').filter({ hasText: 'Missing covers' }).click();
+  await expect(report.getByRole('button', { name: 'Health Artist — Disc' }).first()).toBeVisible();
+  await report.getByRole('button', { name: 'Health Artist — Disc' }).first().click();
+  await expect(page.locator('#dlg')).toContainText('Disc');
+});
+
+test('musician connections show shared saved credits across records and CDs', async ({ page }) => {
+  const payload = {
+    CSV: 'Artist,Title,release_id,Format\nFirst Artist,First Album,991501,LP\nSecond Artist,Second Album,991502,CD\nOther Artist,Other Album,991503,LP\n',
+    META: {}, EXTRA: { credits: {
+      991501: { pers: [{ n: 'Shared Musician', r: 'piano' }], trk: [] },
+      991502: { pers: [{ n: 'Shared Musician', r: 'bass' }], trk: [] },
+      991503: { pers: [{ n: 'Different Musician', r: 'drums' }], trk: [] }
+    } }, COVERS: {}, PORTRAITS: {}
+  };
+  await mockCloud(page, { payload });
+  await page.goto('/hosted.html');
+  await page.locator('#out .tile').filter({ hasText: 'First Album' }).click();
+  const connections = page.locator('#dlg .musician-connections');
+  await connections.locator('summary').click();
+  await expect(connections).toContainText('Shared Musician');
+  await expect(connections).not.toContainText('Other Album');
+  await connections.getByRole('button', { name: 'Second Artist — Second Album' }).click();
+  await expect(page.locator('#dlg')).toContainText('Second Album');
 });
 
 test('listening sessions and insights use collection counts without including CDs', async ({ page }) => {
@@ -834,7 +1085,7 @@ test('Wishlist view shares saved albums with Discovery and other devices', async
     await other.locator('#vwishlist').click();
     await expect(other.locator('#wishlist-view-list')).toContainText('Wishlist Album 1');
   } finally { await otherContext.close(); }
-  await page.locator('#wishlist-view-list button').click();
+  await page.locator('#wishlist-view-list').getByRole('button', { name: 'Remove from wishlist: Wishlist Album 1' }).click();
   await expect(page.locator('#wishlist-view-list')).toContainText('Your wishlist is empty');
   await expect(page.locator('#wishlist-view-title')).toBeFocused();
   await page.locator('#wishlist-discover').click();
@@ -843,7 +1094,7 @@ test('Wishlist view shares saved albums with Discovery and other devices', async
   await page.locator('#discovery-close').click();
 
   await page.setViewportSize({ width: 700, height: 844 });
-  await expect(page.locator('.seg button:visible')).toHaveText(['Records', 'CDs', 'Favourites', 'Artists', 'Labels', 'Jazz styles', 'Wishlist', 'Table']);
+  await expect(page.locator('.seg button:visible')).toHaveText(['Records', 'CDs', 'Favourites', 'Artists', 'Labels', 'Jazz styles', 'Wishlist', 'Table'], { useInnerText: true });
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(700);
   await page.setViewportSize({ width: 390, height: 844 });
   await page.locator('#mobile-more > summary').click();
@@ -857,6 +1108,31 @@ test('Wishlist view shares saved albums with Discovery and other devices', async
 function wishlistItem(artist, title) {
   return { artist, title, reason: 'Matches the clue', keys: ['jazz'], savedAt: '2026-01-01T00:00:00.000Z' };
 }
+
+test('Discovery checks exact Discogs matches without treating AI reasons as verified', async ({ page }) => {
+  const wishlistState = { version: 0, items: [wishlistItem('Exact Artist', 'Exact Album'), wishlistItem('Other Artist', 'No Match')] };
+  await seedOwner(page);
+  await mockCloud(page, { owner: true, wishlistState });
+  let checks = 0;
+  await page.route('**/.netlify/functions/discogs?**', async route => {
+    const url = new URL(route.request().url());
+    if (url.searchParams.has('status')) return route.fulfill({ json: { discogsToken: true, ai: true } });
+    checks++;
+    await route.fulfill({ json: { results: [
+      { type: 'master', id: 12345, title: 'Exact Artist - Exact Album' }
+    ] } });
+  });
+  await page.goto('/hosted.html');
+  await page.locator('#vwishlist').click();
+  expect(checks).toBe(0);
+  const exact = page.locator('#wishlist-view-list > li').filter({ hasText: 'Exact Album' });
+  await exact.getByRole('button', { name: 'Check Discogs: Exact Artist — Exact Album' }).click();
+  await expect(exact.getByRole('link', { name: 'Discogs album' })).toHaveAttribute('href', 'https://www.discogs.com/master/12345');
+  await expect(exact).toContainText('AI explanation is not verified');
+  const other = page.locator('#wishlist-view-list > li').filter({ hasText: 'No Match' });
+  await other.getByRole('button', { name: 'Check Discogs: Other Artist — No Match' }).click();
+  await expect(other).toContainText('No exact Discogs match');
+});
 
 test('wishlist migration merges existing browser data once and detects conflicts', async ({ page }) => {
   const duplicate = wishlistItem('Shared Artist', 'Shared Album');

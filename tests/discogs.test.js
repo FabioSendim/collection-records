@@ -77,6 +77,18 @@ test('invalid barcode or page and missing token fail before calling Discogs', as
   assert.equal(anonymous.requests.length, 0);
 });
 
+test('album search validates and encodes artist and title', async () => {
+  const { handler, requests } = proxy();
+  assert.equal((await handler({ queryStringParameters: { release_artist: 'A & B', release_title: 'Album / One' } })).statusCode, 200);
+  const url = new URL(requests[0].url);
+  assert.equal(url.searchParams.get('type'), 'master');
+  assert.equal(url.searchParams.get('artist'), 'A & B');
+  assert.equal(url.searchParams.get('release_title'), 'Album / One');
+  assert.equal((await handler({ queryStringParameters: { release_artist: ' ', release_title: 'Album' } })).statusCode, 400);
+  assert.equal((await proxy('').handler({ queryStringParameters: { release_artist: 'A', release_title: 'B' } })).statusCode, 401);
+  assert.equal(requests.length, 1);
+});
+
 test('hybrid SACDs have a CD layer while SACD-only discs do not', () => {
   const context = {};
   runInNewContext(formats, context);

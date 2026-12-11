@@ -518,7 +518,7 @@ function wishlistContext(storage = new Map()) {
   const notices = [];
   const context = {
     LS_WISHLIST: 'rcDiscoveryWishlist_v1', notices,
-    cloud: { enabled: false }, DATA: { META: {} },
+    cloud: { enabled: false }, DATA: { META: {} }, recs: [], netOK: () => true,
     localStorage: { getItem: (key) => storage.has(key) ? storage.get(key) : null },
     lsSet: (key, value) => { storage.set(key, JSON.stringify(value)); return true; },
     notify: (...args) => notices.push(args), renderDiscoveryLists: () => {},
@@ -581,7 +581,7 @@ test('discovery album identity handles accents, punctuation and Discogs suffixes
   assert.notEqual(context.discoveryAlbum('Artist One', 'Album'), context.discoveryAlbum('Artist Two', 'Album'));
 });
 
-test('discovery and wishlist cards link only to YouTube', () => {
+test('discovery and wishlist cards offer YouTube and an on-demand Discogs check', () => {
   const context = wishlistContext();
   context.wishlistReady = true;
   const album = { ...savedAlbum(), title: 'Album & More / <script>' };
@@ -592,6 +592,7 @@ test('discovery and wishlist cards link only to YouTube', () => {
     assert.equal(links.length, 1);
     const query = encodeURIComponent(album.artist + ' ' + album.title);
     assert.equal(links[0].href, 'https://www.youtube.com/results?search_query=' + query);
+    assert.ok(actions.children.some((node) => node.dataset.discoverySource));
     links.forEach((link) => {
       assert.equal(link.target, '_blank');
       assert.equal(link.rel, 'noopener noreferrer');

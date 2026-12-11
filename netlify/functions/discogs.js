@@ -36,6 +36,14 @@ async function handleRequest(event) {
     }
     if (!token) return json(401, { error: 'Discogs barcode search needs DISCOGS_TOKEN on the server' });
     path = '/database/search?type=release&format=' + format + '&barcode=' + p.barcode + '&per_page=10&page=' + (p.page || '1');
+  } else if (p.release_artist !== undefined || p.release_title !== undefined) {
+    if (typeof p.release_artist !== 'string' || typeof p.release_title !== 'string' ||
+        !p.release_artist.trim() || !p.release_title.trim() || p.release_artist.length > 200 || p.release_title.length > 200) {
+      return json(400, { error: 'Provide an artist and album title, each up to 200 characters' });
+    }
+    if (!token) return json(401, { error: 'Discogs album search needs DISCOGS_TOKEN on the server' });
+    path = '/database/search?type=master&artist=' + encodeURIComponent(p.release_artist.trim()) +
+      '&release_title=' + encodeURIComponent(p.release_title.trim()) + '&per_page=20';
   } else if (p.search) {
     if (!token) return json(401, { error: 'Discogs search needs DISCOGS_TOKEN on the server' });
     path = '/database/search?type=artist&per_page=10&q=' + encodeURIComponent(String(p.search).slice(0, 200));

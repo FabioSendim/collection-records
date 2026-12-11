@@ -41,22 +41,31 @@ create table if not exists public.collection_favourites (
   items jsonb not null default '[]'::jsonb check (jsonb_typeof(items) = 'array')
 );
 
+create table if not exists public.collection_journal (
+  id boolean primary key default true check (id),
+  version bigint not null default 0 check (version >= 0),
+  items jsonb not null default '[]'::jsonb check (jsonb_typeof(items) = 'array')
+);
+
 alter table public.collection_state enable row level security;
 alter table public.collection_assets enable row level security;
 alter table public.collection_prices enable row level security;
 alter table public.collection_wishlist enable row level security;
 alter table public.collection_favourites enable row level security;
+alter table public.collection_journal enable row level security;
 
 revoke all on public.collection_state from public, anon, authenticated;
 revoke all on public.collection_assets from public, anon, authenticated;
 revoke all on public.collection_prices from public, anon, authenticated;
 revoke all on public.collection_wishlist from public, anon, authenticated;
 revoke all on public.collection_favourites from public, anon, authenticated;
+revoke all on public.collection_journal from public, anon, authenticated;
 grant select on public.collection_state to anon, authenticated;
 grant select on public.collection_assets to anon, authenticated;
 grant select on public.collection_prices to authenticated;
 grant select on public.collection_wishlist to authenticated;
 grant select on public.collection_favourites to authenticated;
+grant select on public.collection_journal to authenticated;
 grant insert on public.collection_assets to authenticated;
 
 drop policy if exists collection_state_public_read on public.collection_state;
@@ -87,6 +96,11 @@ create policy collection_favourites_owner_read on public.collection_favourites
   for select to authenticated
   using (auth.uid() = 'e585fe35-5450-4588-b33a-0098fbf93415'::uuid);
 
+drop policy if exists collection_journal_owner_read on public.collection_journal;
+create policy collection_journal_owner_read on public.collection_journal
+  for select to authenticated
+  using (auth.uid() = 'e585fe35-5450-4588-b33a-0098fbf93415'::uuid);
+
 insert into public.collection_state (id) values (true)
   on conflict (id) do nothing;
 insert into public.collection_prices (id) values (true)
@@ -95,6 +109,57 @@ insert into public.collection_wishlist (id) values (true)
   on conflict (id) do nothing;
 insert into public.collection_favourites (id) values (true)
   on conflict (id) do nothing;
+insert into public.collection_journal (id) values (true)
+  on conflict (id) do nothing;
+
+create or replace function public.save_collection_journal(expected_version bigint, new_items jsonb)
+returns public.collection_journal
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  saved public.collection_journal;
+begin
+  if auth.uid() is distinct from 'e585fe35-5450-4588-b33a-0098fbf93415'::uuid then
+    raise exception 'Only the collection owner can save the journal.' using errcode = '42501';
+  end if;
+  if expected_version is null or expected_version < 0
+    or new_items is null or pg_catalog.jsonb_typeof(new_items) <> 'array' then
+    raise exception 'Invalid journal or version.' using errcode = '22023';
+  end if;
+  if exists (
+    select 1 from pg_catalog.jsonb_array_elements(new_items) as entry(value)
+    where pg_catalog.jsonb_typeof(entry.value) <> 'object'
+      or pg_catalog.jsonb_typeof(entry.value->'id') is distinct from 'string'
+      or (entry.value->>'id') !~ '^[0-9a-f]{32}$'
+      or pg_catalog.jsonb_typeof(entry.value->'key') is distinct from 'string'
+      or pg_catalog.length(entry.value->>'key') not between 1 and 1000
+      or pg_catalog.length(pg_catalog.btrim(entry.value->>'key')) = 0
+      or pg_catalog.jsonb_typeof(entry.value->'artist') is distinct from 'string'
+      or pg_catalog.length(entry.value->>'artist') not between 1 and 1000
+      or pg_catalog.length(pg_catalog.btrim(entry.value->>'artist')) = 0
+      or pg_catalog.jsonb_typeof(entry.value->'title') is distinct from 'string'
+      or pg_catalog.length(entry.value->>'title') not between 1 and 1000
+      or pg_catalog.length(pg_catalog.btrim(entry.value->>'title')) = 0
+      or pg_catalog.jsonb_typeof(entry.value->'at') is distinct from 'string'
+      or (entry.value->>'at') !~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\.[0-9]{3}Z$'
+      or (entry.value->>'at')::pg_catalog.timestamptz is null
+  ) or (select pg_catalog.count(*) from pg_catalog.jsonb_array_elements(new_items))
+       <> (select pg_catalog.count(distinct (entry.value->>'id')) from pg_catalog.jsonb_array_elements(new_items) as entry(value)) then
+    raise exception 'Invalid journal entries.' using errcode = '22023';
+  end if;
+  update public.collection_journal set items = new_items, version = version + 1
+  where id = true and version = expected_version returning * into saved;
+  if not found then
+    raise exception 'The journal changed on another device. Reload before saving.' using errcode = '40001';
+  end if;
+  return saved;
+end;
+$$;
+
+revoke all on function public.save_collection_journal(bigint, jsonb) from public, anon;
+grant execute on function public.save_collection_journal(bigint, jsonb) to authenticated;
 
 create or replace function public.save_collection_favourites(
   expected_version bigint,
@@ -246,6 +311,9 @@ begin
   end if;
   if (new_payload->'META') ? 'privateFavourites' then
     raise exception 'Favourites must not be saved in the public collection.' using errcode = '22023';
+  end if;
+  if (new_payload->'META') ? 'privateJournal' then
+    raise exception 'The listening journal must not be saved in the public collection.' using errcode = '22023';
   end if;
 
   update public.collection_state

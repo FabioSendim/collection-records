@@ -1002,11 +1002,6 @@ dl.facts .p:hover,.a-timeline .p:hover{text-decoration-color:currentColor}
 .record-card{position:relative;min-width:0}
 .record-card>.tile{width:100%}
 .record-card .tile.is-user::before{right:auto;left:8px}
-.favourite-toggle{position:absolute;z-index:5;right:8px;top:8px;width:36px;height:36px;border:1px solid rgb(0 0 0/.15);border-radius:50%;background:#fff;color:#6b756a;display:grid;place-items:center}
-.favourite-toggle[aria-pressed="true"]{color:#b34e46}
-.favourite-toggle svg{width:19px;height:19px;fill:none;stroke:currentColor;stroke-width:1.8}
-.favourite-toggle[aria-pressed="true"] svg{fill:currentColor}
-.favourite-toggle:disabled{opacity:.6;cursor:not-allowed}
 .daily-fact-panel{display:flex;align-items:center;justify-content:space-between;gap:12px 24px;padding:14px 20px;background:var(--surface);border:1px solid var(--line);border-radius:var(--radius)}
 .daily-fact-copy{min-width:0}
 .daily-fact-panel h2{margin:0 0 4px;font:600 11px/1.4 var(--font-mono);letter-spacing:.1em;text-transform:uppercase;color:var(--accent)}
@@ -1170,7 +1165,9 @@ dl.facts .p:hover,.a-timeline .p:hover{text-decoration-color:currentColor}
       <button type="button" class="btn" id="details-btn">Save release information</button>
       <button type="button" class="btn" id="enrichment-btn">Collection enrichment</button>
       <button type="button" class="btn" id="sessions-btn">Listening sessions</button>
+      <button type="button" class="btn" id="journal-btn">Listening journal</button>
       <button type="button" class="btn" id="insights-btn">Collection insights</button>
+      <button type="button" class="btn" id="health-btn">Collection health</button>
       <button type="button" class="btn" id="photos-btn" title="Fetch missing artist photos (Wikipedia, then Discogs)">Fetch artist photos</button>
       <button type="button" class="btn ghost" id="export-btn" title="Export collection as CSV">Export CSV</button>
       <button type="button" class="btn ghost" id="import-csv-btn">Import CSV</button>
@@ -1370,6 +1367,18 @@ dl.facts .p:hover,.a-timeline .p:hover{text-decoration-color:currentColor}
     <button type="button" class="btn primary" id="sessions-queue" disabled="">Add session to Play next</button>
   </div>
 </dialog>
+<dialog id="journal-dlg" class="form-dlg" aria-labelledby="journal-title">
+  <div class="form-hero">
+    <button type="button" class="x" id="journal-close" aria-label="Close listening journal">✕</button>
+    <h2 id="journal-title">Listening journal</h2>
+    <p>Private listening dates for plays logged from now on. Earlier play counts have no dates; CDs remain catalogue-only.</p>
+  </div>
+  <div class="form-body">
+    <p class="status" id="journal-status" role="status" aria-live="polite"></p>
+    <p class="status">Removing a dated entry does not change the play count. The minus button only corrects the count; it does not remove a journal entry.</p>
+    <ol class="session-list" id="journal-list"></ol>
+  </div>
+</dialog>
 <dialog id="insights-dlg" class="form-dlg" aria-labelledby="insights-title">
   <div class="form-hero">
     <button type="button" class="x" id="insights-close" aria-label="Close collection insights">✕</button>
@@ -1377,6 +1386,14 @@ dl.facts .p:hover,.a-timeline .p:hover{text-decoration-color:currentColor}
     <p>Based on your whole collection. Play counts and scores apply to records, not CDs; listening dates are not recorded.</p>
   </div>
   <div class="form-body"><div class="insight-grid" id="insights-grid"></div></div>
+</dialog>
+<dialog id="health-dlg" class="form-dlg" aria-labelledby="health-title">
+  <div class="form-hero">
+    <button type="button" class="x" id="health-close" aria-label="Close collection health">✕</button>
+    <h2 id="health-title">Collection health</h2>
+    <p>Based on the information already saved for records and CDs. No external checks are made.</p>
+  </div>
+  <div class="form-body"><div class="insight-grid" id="health-grid"></div></div>
 </dialog>
 <dialog id="random-dlg" class="form-dlg" aria-labelledby="random-title">
   <div class="form-hero">
@@ -1971,6 +1988,7 @@ async function idbDelete(key){
   var LS_QUEUE = 'rcQueue_v1';
   var LS_WISHLIST = 'rcDiscoveryWishlist_v1';
   var LS_FAVOURITES = 'rcFavourites_v1';
+  var LS_JOURNAL = 'rcListeningJournal_v1';
   var DOTS_MAX = 5;
   var FN = '/.netlify/functions/';
 
@@ -2009,6 +2027,7 @@ async function idbDelete(key){
       if(localStorage.getItem(HTML_RESTORE_KEY) !== importedHTML.restoredAt){
         if(Object.prototype.hasOwnProperty.call(importedHTML.META,'privateWishlist')) validateWishlist(importedHTML.META.privateWishlist);
         if(Object.prototype.hasOwnProperty.call(importedHTML.META,'privateFavourites')) validateFavourites(importedHTML.META.privateFavourites);
+        if(Object.prototype.hasOwnProperty.call(importedHTML.META,'privateJournal')) validateJournal(importedHTML.META.privateJournal);
         ['rcEdits_v1','rcImportedCSV','rcImportedAt','fs-user-records-v4','rcRemoved_v1','rcCache_v1',
          'fs-play-counts','rcScoreOverrides','rcNotesOverrides','rcCreditsOverrides'].forEach(function(key){ localStorage.removeItem(key); });
         var legacyKeys = [];
@@ -2022,6 +2041,9 @@ async function idbDelete(key){
         }
         if(Object.prototype.hasOwnProperty.call(importedHTML.META,'privateFavourites')){
           localStorage.setItem(LS_FAVOURITES,JSON.stringify(importedHTML.META.privateFavourites));
+        }
+        if(Object.prototype.hasOwnProperty.call(importedHTML.META,'privateJournal')){
+          localStorage.setItem(LS_JOURNAL,JSON.stringify(importedHTML.META.privateJournal));
         }
         localStorage.setItem(HTML_RESTORE_KEY,importedHTML.restoredAt);
       }
@@ -2373,6 +2395,7 @@ async function idbDelete(key){
     payload.META = Object.assign({},data.META);
     delete payload.META.privateWishlist;
     delete payload.META.privateFavourites;
+    delete payload.META.privateJournal;
     for(var kind of ['COVERS','PORTRAITS']){
       payload[kind] = {};
       for(var id of Object.keys(data[kind])){
@@ -3740,19 +3763,6 @@ async function idbDelete(key){
   }
   function buildTileCard(r,isCd){
     var card = el('div','record-card'); card.append(buildTile(r,isCd));
-    if(favouritesReady){
-      var selected = favourites.indexOf(r.key) >= 0;
-      var button = el('button','favourite-toggle'); button.type = 'button'; button.dataset.favourite = r.key;
-      button.setAttribute('aria-pressed',String(selected));
-      button.setAttribute('aria-label',(selected ? 'Remove from favourites: ' : 'Add to favourites: ') + r.a + ' — ' + r.t);
-      button.title = selected ? 'Remove from favourites' : 'Add to favourites';
-      button.disabled = favouritesBusy;
-      var svg = document.createElementNS('http://www.w3.org/2000/svg','svg');
-      svg.setAttribute('viewBox','0 0 24 24'); svg.setAttribute('aria-hidden','true');
-      var path = document.createElementNS('http://www.w3.org/2000/svg','path');
-      path.setAttribute('d','M20.5 9c0 4-8.5 10-8.5 10S3.5 13 3.5 9a4.5 4.5 0 0 1 8.5-2 4.5 4.5 0 0 1 8.5 2Z');
-      svg.append(path); button.append(svg); card.append(button);
-    }
     return card;
   }
   function collectionIntro(title,id,buttonText,action){
@@ -4355,6 +4365,43 @@ async function idbDelete(key){
     scored.sort(function(a,b){ return b.s-a.s || a.r.i-b.r.i; });
     return scored.slice(0, limit);
   }
+  function creditedPeople(r){
+    var people = new Map();
+    creditNames(r.comp,r).forEach(function(person){ people.set(person.key,person.name); });
+    (r.pers || []).forEach(function(person){
+      if(person && person.n){
+        var key = artistIdentityKey(person.n,r);
+        if(key) people.set(key,stripDiscogsSuffix(person.n));
+      }
+    });
+    return people;
+  }
+  function musicianConnections(r){
+    var box = el('details','fold musician-connections'), content = el('div');
+    box.append(el('summary','','Musician connections'),content);
+    box.addEventListener('toggle',function(){
+      if(!box.open || content.dataset.loaded) return;
+      content.dataset.loaded = '1';
+      var people = creditedPeople(r), matches = [];
+      recs.forEach(function(other){
+        if(other === r) return;
+        var shared = [], otherPeople = creditedPeople(other);
+        people.forEach(function(name,key){ if(otherPeople.has(key)) shared.push(name); });
+        if(shared.length) matches.push({record:other,shared:shared});
+      });
+      matches.sort(function(a,b){ return b.shared.length-a.shared.length || a.record.a.localeCompare(b.record.a) || a.record.t.localeCompare(b.record.t); });
+      content.append(el('p','status','Shared composer or personnel credits from saved collection data. Names may refer to different people.'));
+      if(!matches.length){ content.append(el('p','','No shared credits found in the saved collection data.')); return; }
+      var list = el('ul');
+      matches.forEach(function(match){
+        var item = el('li'), open = el('button','btn ghost',match.record.a + ' — ' + match.record.t);
+        open.type = 'button'; open.dataset.i = match.record.i;
+        item.append(open,el('span','status',' · ' + match.shared.join(', '))); list.append(item);
+      });
+      content.append(list);
+    });
+    return box;
+  }
   function hasCredits(r){ return !!(r.comp || (r.pers||[]).length || (r.trk||[]).length); }
   function buildCredits(r){
     var cb = el('div','credits');
@@ -4816,6 +4863,7 @@ async function idbDelete(key){
       });
       simBox.append(row); body.append(simBox);
     }
+    body.append(musicianConnections(r));
 
     var navBar = el('div','d-nav');
     var undoBtn = el('button','','−'); undoBtn.type = 'button'; undoBtn.dataset.play = '-1';
@@ -4850,29 +4898,180 @@ async function idbDelete(key){
     var j = idx+n; if(idx<0 || j<0 || j>=current.length) return;
     go({ t:'rec', k:current[j].key }, { noPush:true });
   }
-  function logPlay(r, delta){
+  var journal = [], journalReady = false, journalBusy = false, journalVersion = 0;
+  function validateJournal(items){
+    if(!Array.isArray(items) || items.some(function(item){
+      return !item || typeof item !== 'object' || Array.isArray(item) ||
+        typeof item.id !== 'string' || !/^[0-9a-f]{32}$/.test(item.id) ||
+        ['key','artist','title'].some(function(field){ return typeof item[field] !== 'string' || !item[field].trim() || item[field].length > 1000; }) ||
+        typeof item.at !== 'string' || !/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$/.test(item.at) ||
+        !Number.isFinite(Date.parse(item.at)) || new Date(item.at).toISOString() !== item.at;
+    }) || new Set(items.map(function(item){ return item.id; })).size !== items.length)
+      throw new Error('Saved listening journal is invalid.');
+    return items;
+  }
+  async function loadJournal(refresh){
+    if(!cloud.enabled){
+      var raw = localStorage.getItem(LS_JOURNAL);
+      journal = validateJournal(raw === null
+        ? (Object.prototype.hasOwnProperty.call(DATA.META,'privateJournal') ? DATA.META.privateJournal : [])
+        : JSON.parse(raw));
+      journalReady = true; return;
+    }
+    if(!cloud.session || !cloud.ready) throw new Error('Sign in as owner and load the collection to use the private journal.');
+    if(journalReady && !refresh) return;
+    journalReady = false;
+    var rows = await cloudRequest('/rest/v1/collection_journal?id=eq.true&select=version,items',{},true);
+    if(!Array.isArray(rows) || rows.length !== 1 || !Number.isInteger(rows[0].version) || rows[0].version < 0)
+      throw new Error('Private journal storage is not configured. Run the updated Supabase setup SQL.');
+    journal = validateJournal(rows[0].items); journalVersion = rows[0].version; journalReady = true;
+  }
+  async function savePrivateJournal(next){
+    validateJournal(next);
+    if(!journalReady) throw new Error('The listening journal is unavailable. Open it to reload before retrying.');
+    if(!cloud.enabled){
+      if(!lsSet(LS_JOURNAL,next)) throw new Error('Could not save the journal on this device.');
+      journal = next; return;
+    }
+    if(!cloud.session || !cloud.ready) throw new Error('Owner sign-in is required to save the journal.');
+    var saved;
+    try {
+      saved = await cloudRequest('/rest/v1/rpc/save_collection_journal',{
+        method:'POST',body:JSON.stringify({expected_version:journalVersion,new_items:next})
+      },true);
+    } catch(err){
+      if(err.code === '40001'){
+        journalReady = false;
+        throw new Error('The journal changed on another device. Open Listening journal to reload before retrying.');
+      }
+      if(Number.isInteger(err.status) && err.status < 500) throw err;
+      var current;
+      try { current = await cloudRequest('/rest/v1/collection_journal?id=eq.true&select=version,items',{},true); }
+      catch(checkError){
+        journalReady = false;
+        throw new Error('Could not confirm the journal save. Open Listening journal to reload: ' + checkError.message);
+      }
+      if(Array.isArray(current) && current.length === 1 && current[0].version === journalVersion + 1 &&
+         stableCloudJSON(current[0].items) === stableCloudJSON(next)) saved = current[0];
+      else if(Array.isArray(current) && current.length === 1 && current[0].version === journalVersion) throw err;
+      else {
+        journalReady = false;
+        throw new Error('The journal changed or the save could not be confirmed. Open Listening journal to reload.');
+      }
+    }
+    if(Array.isArray(saved)) saved = saved[0];
+    if(!saved || saved.version !== journalVersion + 1){
+      journalReady = false; throw new Error('Could not confirm the journal save. Open Listening journal to reload.');
+    }
+    journalVersion = saved.version; journal = next;
+  }
+  function newJournalId(){
+    var bytes = new Uint8Array(16); crypto.getRandomValues(bytes);
+    return Array.from(bytes,function(value){ return value.toString(16).padStart(2,'0'); }).join('');
+  }
+  function renderJournal(){
+    var list = $('journal-list'); list.textContent = '';
+    var now = new Date();
+    var thisMonth = journal.filter(function(entry){
+      var date = new Date(entry.at);
+      return date.getFullYear() === now.getFullYear() && date.getMonth() === now.getMonth();
+    }).length;
+    $('journal-status').textContent = plural(journal.length,'dated play') + ' · ' + plural(thisMonth,'play') + ' this month.';
+    if(!journal.length){ list.append(el('li','','No dated plays yet. Log a record play to start your journal.')); return; }
+    journal.slice().sort(function(a,b){ return b.at.localeCompare(a.at) || b.id.localeCompare(a.id); }).forEach(function(entry){
+      var item = el('li'), record = byKey[entry.key];
+      item.append(el('span','status',new Date(entry.at).toLocaleString() + ' · '));
+      if(record){
+        var open = el('button','btn ghost',entry.artist + ' — ' + entry.title);
+        open.type = 'button';
+        open.addEventListener('click',function(){ $('journal-dlg').close(); openRecord(record.i,true); });
+        item.append(open);
+      } else item.append(document.createTextNode(entry.artist + ' — ' + entry.title + ' (not in collection)'));
+      var remove = el('button','btn ghost','Remove date');
+      remove.type = 'button'; remove.setAttribute('aria-label','Remove journal date: ' + entry.artist + ' — ' + entry.title + ', ' + new Date(entry.at).toLocaleString());
+      remove.addEventListener('click',async function(){
+        if(journalBusy){ notify('Wait for the listening journal operation to finish.',null,true); return; }
+        if(!confirm('Remove this dated journal entry? The play count will not change.')) return;
+        journalBusy = true;
+        try {
+          await loadJournal(true);
+          if(!journal.some(function(value){ return value.id === entry.id; })) throw new Error('This journal entry is no longer available.');
+          await savePrivateJournal(journal.filter(function(value){ return value.id !== entry.id; }));
+          renderJournal(); notify('Journal date removed; the play count was not changed.');
+        } catch(err){ notify('Could not remove the journal date: ' + err.message,null,true); }
+        finally { journalBusy = false; }
+      });
+      item.append(remove);
+      list.append(item);
+    });
+  }
+  async function logPlay(r, delta){
     if(isCdCatalogue(r)){ notify('CDs are catalogue-only. Play counts are available in Records.',null,true); return false; }
+    if(journalBusy){ notify('Wait for the listening journal operation to finish.',null,true); return false; }
+    if(!cloudCanEdit()) return false;
     var before = r.p || 0, next = Math.max(0, before + delta);
     if(before === next) return false;
-    if(!recordEdit(r, { p: next })) return false;
-    var queueIndex = delta > 0 ? listeningQueue.indexOf(r.key) : -1;
-    if(queueIndex >= 0 && !setQueue(listeningQueue.filter(function(k){ return k !== r.key; }))){
-      var restored = recordEdit(r,{p:before});
-      notify(restored ? 'Queue could not be saved. The play was not logged; please try again.' : 'The play was logged, but the queue could not be saved. Check your device storage.', null, true);
+    var entry = null, previousJournal, queueIndex = delta > 0 ? listeningQueue.indexOf(r.key) : -1;
+    journalBusy = true;
+    try {
+      if(delta > 0){
+        notify('Saving the private listening date…');
+        await loadJournal(false);
+        entry = {id:newJournalId(),key:r.key,artist:r.a,title:r.t,at:nowISO()};
+        previousJournal = journal.slice();
+        await savePrivateJournal(previousJournal.concat(entry));
+      }
+      if(byKey[r.key] !== r){
+        if(entry) await savePrivateJournal(previousJournal);
+        throw new Error('This record is no longer in the collection.');
+      }
+      if(!recordEdit(r, { p: next })){
+        if(entry) await savePrivateJournal(previousJournal);
+        notify('The play count could not be saved; the play was not logged.',null,true);
+        return false;
+      }
+      if(queueIndex >= 0 && !setQueue(listeningQueue.filter(function(k){ return k !== r.key; }))){
+        var restored = recordEdit(r,{p:before});
+        if(restored && entry) await savePrivateJournal(previousJournal);
+        notify(restored ? 'Queue could not be saved. The play was not logged; please try again.' : 'The play and journal were saved, but the queue could not be updated.', null, true);
+        return false;
+      }
+      if(dlg.dataset.key === r.key){ var dd = dlg.querySelector('dd[data-plays]'); if(dd) dd.textContent = String(next); }
+      async function undo(){
+        if(journalBusy){ notify('Wait for the listening journal operation to finish.',undo,true); return; }
+        journalBusy = true;
+        var journalBeforeUndo, queueBeforeUndo = listeningQueue.slice(), queueRestored = false;
+        try {
+          if(entry){
+            await loadJournal(false);
+            if(!journal.some(function(item){ return item.id === entry.id; })) throw new Error('This journal entry is no longer available. Reload before undoing.');
+            journalBeforeUndo = journal.slice();
+            await savePrivateJournal(journal.filter(function(item){ return item.id !== entry.id; }));
+          }
+          if(queueIndex >= 0 && listeningQueue.indexOf(r.key) < 0){
+            var restoredQueue = listeningQueue.slice(); restoredQueue.splice(Math.min(queueIndex,restoredQueue.length),0,r.key);
+            if(!setQueue(restoredQueue)){
+              if(entry) await savePrivateJournal(journalBeforeUndo);
+              throw new Error('The queue could not be restored; the play was not undone.');
+            }
+            queueRestored = true;
+          }
+          if(!recordEdit(r, { p: Math.max(0, (r.p || 0) - (next-before)) })){
+            var queueReverted = !queueRestored || setQueue(queueBeforeUndo);
+            if(entry) await savePrivateJournal(journalBeforeUndo);
+            throw new Error(queueReverted ? 'The play count could not be restored.' : 'The play count could not be restored and the queue could not be reverted.');
+          }
+          var dd = dlg.dataset.key === r.key && dlg.querySelector('dd[data-plays]'); if(dd) dd.textContent = String(r.p);
+          notify(queueIndex >= 0 ? 'Play undone and record restored to Play next.' : 'Play count change undone.');
+        } catch(err){ notify('Could not undo the play: ' + err.message,undo,true); }
+        finally { journalBusy = false; }
+      }
+      notify('"' + r.t + '": ' + plural(next,'play') + (queueIndex >= 0 ? ' · completed in Play next.' : ' · saved on this device.'), undo);
+      return true;
+    } catch(err){
+      notify('Could not log the play or confirm the journal update: ' + err.message + ' Open Listening journal to check before retrying.',null,true);
       return false;
-    }
-    if(dlg.dataset.key === r.key){ var dd = dlg.querySelector('dd[data-plays]'); if(dd) dd.textContent = String(next); }
-    notify('"' + r.t + '": ' + plural(next,'play') + (queueIndex >= 0 ? ' · completed in Play next.' : ' · saved on this device.'), function(){
-      if(queueIndex >= 0 && listeningQueue.indexOf(r.key) < 0){
-        var restoredQueue = listeningQueue.slice(); restoredQueue.splice(Math.min(queueIndex,restoredQueue.length),0,r.key);
-        if(!setQueue(restoredQueue)) return;
-      }
-      if(recordEdit(r, { p: Math.max(0, (r.p || 0) - (next-before)) })){
-        var dd = dlg.dataset.key === r.key && dlg.querySelector('dd[data-plays]'); if(dd) dd.textContent = String(r.p);
-        notify(queueIndex >= 0 ? 'Play undone and record restored to Play next.' : 'Play count change undone.');
-      }
-    });
-    return true;
+    } finally { journalBusy = false; }
   }
 
   /* Notes save 400 ms after you stop typing, and immediately when the dialog closes or changes record. */
@@ -5438,6 +5637,31 @@ async function idbDelete(key){
     card('Release decades',top(recs.map(function(r){ return r.y >= 1900 && r.y <= new Date().getFullYear() ? Math.floor(r.y/10)*10 + 's' : ''; })));
     card('Record scores',top(records.map(function(r){ return r.s || 'Unscored'; })));
   }
+  function buildHealth(){
+    var grid = $('health-grid'); grid.textContent = '';
+    [
+      ['Missing covers',function(r){ return !r.img; }],
+      ['Missing tracklists',function(r){ return !(r.trk || []).some(function(track){ return !!trim(track); }); }],
+      ['Missing credits',function(r){ return !trim(r.comp) && !(r.pers || []).some(function(person){ return person && trim(person.n); }); }],
+      ['Missing recording years',function(r){ return !recordingDate(r); }]
+    ].forEach(function(entry){
+      var missing = recs.filter(entry[1]), section = el('details','insight-card');
+      section.append(el('summary','',entry[0] + ' · ' + plural(missing.length,'release') + ' of ' + recs.length));
+      section.addEventListener('toggle',function(){
+        if(!section.open || section.dataset.loaded) return;
+        section.dataset.loaded = '1';
+        var list = el('ul');
+        missing.forEach(function(r){
+          var item = el('li'), open = el('button','btn ghost',r.a + ' — ' + r.t);
+          open.type = 'button';
+          open.addEventListener('click',function(){ $('health-dlg').close(); openRecord(r.i,true); });
+          item.append(open); list.append(item);
+        });
+        if(missing.length) section.append(list);
+      });
+      grid.append(section);
+    });
+  }
 
 
   /* ---------- server functions ----------
@@ -5491,6 +5715,7 @@ async function idbDelete(key){
   function dgRelease(id){ return dgGet('id=' + encodeURIComponent(id)); }
   function dgArtist(id){ return dgGet('artist=' + encodeURIComponent(id)); }
   function dgSearchArtist(name){ return dgGet('search=' + encodeURIComponent(name)); }
+  function dgSearchAlbum(artist,title){ return dgGet('release_artist=' + encodeURIComponent(artist) + '&release_title=' + encodeURIComponent(title)); }
   function dgSearchBarcode(barcode,page,format){ return dgGet('barcode=' + encodeURIComponent(barcode) + '&page=' + page + '&format=' + format); }
   function fetchError(err, fallbackMessage){
     var msg = String(err && err.message || '') || fallbackMessage || 'Unknown error';
@@ -5595,11 +5820,7 @@ async function idbDelete(key){
     if(dlg.open && dlg.dataset.key === r.key){
       renderDetail(r.key,{keepScroll:true});
       var detailButton = dlg.querySelector('[data-detail-favourite]'); if(detailButton) detailButton.focus({preventScroll:true});
-    } else {
-      var replacement = Array.from(out.querySelectorAll('[data-favourite]')).find(function(button){ return button.dataset.favourite === r.key; });
-      if(replacement) replacement.focus({preventScroll:true});
-      else if(state.view === 'favourites') vFavourites.focus({preventScroll:true});
-    }
+    } else if(state.view === 'favourites') vFavourites.focus({preventScroll:true});
   }
   var discoveryPicks = [], discoveryKeys = [], discoveryWishlist = [], wishlistReady = false;
   var wishlistVersion = 0, wishlistBusy = false, wishlistMessage = 'Sign in as owner to view your private wishlist.';
@@ -5728,6 +5949,7 @@ async function idbDelete(key){
       return false;
     } finally { renderDiscoveryLists(); }
   }
+  var discoverySources = new Map();
   function discoveryCard(r, saved){
     var li = el('li'), actions = el('div','discovery-actions');
     li.append(el('h3','',r.title), el('p','discovery-artist',r.artist), el('p','',r.reason));
@@ -5760,6 +5982,19 @@ async function idbDelete(key){
     link.setAttribute('aria-label','Search YouTube: '+r.artist+' - '+r.title+' (opens in a new tab)');
     actions.append(link);
     var key = discoveryAlbum(r.artist,r.title);
+    var source = discoverySources.get(key);
+    if(source && source.id){
+      var sourceLink = el('a','linkbtn','Discogs album');
+      sourceLink.href = 'https://www.discogs.com/master/' + source.id;
+      sourceLink.target = '_blank'; sourceLink.rel = 'noopener noreferrer';
+      actions.append(sourceLink);
+    } else {
+      var check = el('button','btn ghost',source && source.busy ? 'Checking Discogs…' : 'Check Discogs');
+      check.type = 'button'; check.dataset.discoverySource = key;
+      check.setAttribute('aria-label','Check Discogs: ' + r.artist + ' — ' + r.title);
+      check.disabled = !!(source && source.busy) || !netOK();
+      actions.append(check);
+    }
     var alreadySaved = wishlistReady && discoveryWishlist.some(function(item){ return discoveryAlbum(item.artist,item.title) === key; });
     var button = el('button','btn ghost',saved ? 'Remove from wishlist' :
       !wishlistReady ? (cloud.enabled && !cloud.session ? 'Sign in to save' : 'Wishlist unavailable') :
@@ -5767,7 +6002,31 @@ async function idbDelete(key){
     button.type = 'button'; button.dataset.wishlistAction = saved ? 'remove' : 'save'; button.dataset.albumKey = key;
     button.disabled = !wishlistReady || wishlistBusy || (!saved && alreadySaved);
     button.setAttribute('aria-label',button.textContent+': '+r.title);
-    actions.append(button); li.append(actions); return li;
+    actions.append(button); li.append(actions);
+    if(source && source.message) li.append(el('p','status',source.message));
+    if(source && source.id) li.append(el('p','status','Likely Discogs match based on artist and title; confirm the album. The AI explanation is not verified.'));
+    return li;
+  }
+  async function checkDiscoverySource(key){
+    var item = discoveryPicks.concat(discoveryWishlist).find(function(r){ return discoveryAlbum(r.artist,r.title) === key; });
+    if(!item || discoverySources.get(key) && discoverySources.get(key).busy) return;
+    discoverySources.set(key,{busy:true}); renderDiscoveryLists();
+    try {
+      var result = await dgSearchAlbum(item.artist,item.title);
+      if(!result || !Array.isArray(result.results)) throw new Error('Discogs returned an invalid response.');
+      var prefix = discoveryName(item.artist), title = discoveryName(item.title,true);
+      var matches = result.results.filter(function(entry){
+        if(!entry || entry.type !== 'master' || !Number.isSafeInteger(entry.id) || entry.id <= 0 || typeof entry.title !== 'string') return false;
+        var separator = entry.title.indexOf(' - ');
+        return separator >= 0 && discoveryName(entry.title.slice(0,separator)) === prefix &&
+          discoveryName(entry.title.slice(separator+3),true) === title;
+      });
+      discoverySources.set(key,matches.length === 1 ? {id:matches[0].id} :
+        {message:matches.length ? 'Several exact matches found; search Discogs to choose the right album.' : 'No exact Discogs match found; the recommendation remains unverified.'});
+    } catch(err){
+      discoverySources.set(key,{message:'Discogs check failed: ' + fetchError(err) + ' Try again.'});
+    }
+    renderDiscoveryLists();
   }
   function renderDiscoveryLists(){
     var focused = document.activeElement;
@@ -5793,6 +6052,8 @@ async function idbDelete(key){
     }
   }
   async function handleWishlistAction(e){
+    var sourceButton = e.target.closest('button[data-discovery-source]');
+    if(sourceButton){ await checkDiscoverySource(sourceButton.dataset.discoverySource); return; }
     var button = e.target.closest('button[data-wishlist-action]'); if(!button) return;
     if(wishlistBusy){ notify('Wait for the current wishlist save to finish.'); return; }
     if(!loadDiscoveryWishlist()){ renderDiscoveryLists(); return; }
@@ -7478,6 +7739,7 @@ async function idbDelete(key){
     });
     if(Object.prototype.hasOwnProperty.call(backup.META,'privateWishlist')) validateWishlist(backup.META.privateWishlist);
     if(Object.prototype.hasOwnProperty.call(backup.META,'privateFavourites')) validateFavourites(backup.META.privateFavourites);
+    if(Object.prototype.hasOwnProperty.call(backup.META,'privateJournal')) validateJournal(backup.META.privateJournal);
     CACHE_KINDS.forEach(function(key){
       var value = backup.EXTRA[key];
       if(value != null && (typeof value !== 'object' || Array.isArray(value))) throw new Error('Invalid ' + key + ' metadata.');
@@ -7549,9 +7811,11 @@ async function idbDelete(key){
       var parsed = parseHTMLBackup(await file.text());
       var hasWishlist = Object.prototype.hasOwnProperty.call(parsed.data.META,'privateWishlist');
       var hasFavourites = Object.prototype.hasOwnProperty.call(parsed.data.META,'privateFavourites');
+      var hasJournal = Object.prototype.hasOwnProperty.call(parsed.data.META,'privateJournal');
       if(!confirm('Restore ' + parsed.count + ' releases from "' + file.name + '"?\n\nThis replaces this browser\'s collection and local edits, including added records and CDs. The backup file and hosted page are not changed.' +
         (hasWishlist ? '\n\nThis also replaces your ' + (cloud.enabled ? 'private cloud' : 'local') + ' wishlist with the one in the backup.' : '\n\nThis older backup does not contain a wishlist; your wishlist will not be changed.') +
         (hasFavourites ? '\n\nThis also replaces your ' + (cloud.enabled ? 'private cloud' : 'local') + ' favourites with the ones in the backup.' : '\n\nThis backup does not contain favourites; your favourites will not be changed.') +
+        (hasJournal ? '\n\nThis also replaces your ' + (cloud.enabled ? 'private cloud' : 'local') + ' listening journal with the one in the backup.' : '\n\nThis backup does not contain a listening journal; your journal will not be changed.') +
         (cloud.enabled ? '\n\nPrivate prices in this HTML backup are not restored automatically. Select this file separately under Export CSV → Private prices → Import purchase prices.' : '') +
         '\n\nSave an HTML backup first if you want to keep your current collection.')) return;
       if(cloud.enabled){
@@ -7566,6 +7830,16 @@ async function idbDelete(key){
           await savePrivateFavourites(parsed.data.META.privateFavourites);
           restoredPrivate.push('favourites');
           delete parsed.data.META.privateFavourites;
+        }
+        if(hasJournal){
+          if(journalBusy) throw new Error('Wait for the listening journal operation to finish.');
+          journalBusy = true;
+          try {
+            await loadJournal(true);
+            await savePrivateJournal(parsed.data.META.privateJournal);
+          } finally { journalBusy = false; }
+          restoredPrivate.push('listening journal');
+          delete parsed.data.META.privateJournal;
         }
         await cloudSave(parsed.data);
         location.reload();
@@ -7622,6 +7896,13 @@ async function idbDelete(key){
       } else {
         notify('This browser cannot choose a save location here. Using a normal download instead; move the backup to your OneDrive folder.');
       }
+      var backupJournal;
+      if(!cloud.enabled || cloud.session){
+        if(journalBusy) throw new Error('Wait for the listening journal operation to finish before exporting.');
+        journalBusy = true;
+        try { await loadJournal(true); backupJournal = journal.slice(); }
+        finally { journalBusy = false; }
+      }
       flushNotes();
       var snapshot = cloudSnapshot(), stamp = snapshot.META.bakedAt;
       snapshot.CSV = recordsToCSV(recs);
@@ -7650,7 +7931,7 @@ async function idbDelete(key){
       var scannerScript = root.querySelector('#barcode-scanner-library'); if(scannerScript) scannerScript.remove();
       root.removeAttribute('data-theme');
       ['out','artists-view-grid','artists-view-total','labels-view-nav','labels-view-list','labels-view-total','wishlist-view-list','wishlist-view-total','stats','chips','genre-select','count','dlg','artist-dlg','artists-list','labels-list','artists-meta','labels-meta','add-preview',
-       'add-barcode-results','add-camera-status','folder-suggest','folder-list-inline','covers-log','photos-log','cover-choices','cover-picker-status','add-status','export-status','queue-list','notice-message','random-status','discovery-results','discovery-status','discovery-wishlist-list','jazz-fetch-log','jazz-fetch-status','enrichment-count','enrichment-preview','enrichment-status','enrichment-log','sessions-status','sessions-list','insights-grid'].forEach(function(id){
+       'add-barcode-results','add-camera-status','folder-suggest','folder-list-inline','covers-log','photos-log','cover-choices','cover-picker-status','add-status','export-status','queue-list','notice-message','random-status','discovery-results','discovery-status','discovery-wishlist-list','jazz-fetch-log','jazz-fetch-status','enrichment-count','enrichment-preview','enrichment-status','enrichment-log','sessions-status','sessions-list','insights-grid','health-grid','journal-status','journal-list'].forEach(function(id){
         var n = root.querySelector('#' + id); if(n) n.textContent = '';
       });
       root.querySelector('#enrichment-limit').disabled = false;
@@ -7708,6 +7989,7 @@ async function idbDelete(key){
       var backupMeta = {bakedAt:stamp};
       if(!cloud.enabled || cloud.session) backupMeta.privateWishlist = backupWishlist;
       if(!cloud.enabled || cloud.session) backupMeta.privateFavourites = backupFavourites;
+      if(!cloud.enabled || cloud.session) backupMeta.privateJournal = backupJournal;
       html = replaceBlock(html, 'META', 'var DATA_META=' + jsJSON(backupMeta) + ';');
       html = replaceBlock(html, 'CSV', 'var CSV=' + jsJSON(snapshot.CSV) + ';');
       html = replaceBlock(html, 'EXTRA', 'var EXTRA=' + jsJSON(snapshot.EXTRA) + ';');
@@ -7764,7 +8046,7 @@ async function idbDelete(key){
   });
   $('cloud-reload-btn').addEventListener('click',async function(){
     flushNotes();
-    if(cloud.saving || privatePrices.busy || wishlistBusy || favouritesBusy){ notify('Wait for the cloud save to finish before reloading.',null,true); return; }
+    if(cloud.saving || privatePrices.busy || wishlistBusy || favouritesBusy || journalBusy){ notify('Wait for the cloud save to finish before reloading.',null,true); return; }
     if(cloud.dirty && !confirm('Discard unsaved local changes and load the latest cloud collection? Export an HTML backup first to keep them.')) return;
     try {
       await htmlBackupStore('delete',null,cloud.pendingKey);
@@ -7776,7 +8058,7 @@ async function idbDelete(key){
   });
   $('cloud-logout-btn').addEventListener('click',async function(){
     flushNotes();
-    if(cloud.dirty || cloud.saving || privatePrices.busy || wishlistBusy || favouritesBusy){ notify('Save your pending cloud changes or load the latest collection before signing out.',null,true); return; }
+    if(cloud.dirty || cloud.saving || privatePrices.busy || wishlistBusy || favouritesBusy || journalBusy){ notify('Save your pending cloud changes or load the latest collection before signing out.',null,true); return; }
     try {
       await cloudRequest('/auth/v1/logout',{method:'POST'},true);
       cloudClearSession();
@@ -7797,7 +8079,7 @@ async function idbDelete(key){
   });
   window.addEventListener('beforeunload',function(event){
     flushNotes();
-    if(cloud.enabled && (cloud.dirty || cloud.saving || privatePrices.busy || wishlistBusy || favouritesBusy)){
+    if(cloud.enabled && (cloud.dirty || cloud.saving || privatePrices.busy || wishlistBusy || favouritesBusy || journalBusy)){
       event.preventDefault(); event.returnValue = '';
     }
   });
@@ -7930,9 +8212,22 @@ async function idbDelete(key){
   });
   wireDialogClose($('insights-dlg'),['insights-close']);
   $('insights-btn').addEventListener('click',function(){ buildInsights(); $('insights-dlg').showModal(); moveNotice(); });
+  wireDialogClose($('journal-dlg'),['journal-close']);
+  $('journal-btn').addEventListener('click',async function(){
+    $('journal-list').textContent = '';
+    $('journal-status').textContent = 'Loading private journal…';
+    $('journal-dlg').showModal(); moveNotice();
+    if(journalBusy){ $('journal-status').textContent = 'Wait for the current journal operation to finish, then reopen the journal.'; return; }
+    journalBusy = true;
+    try { await loadJournal(true); renderJournal(); }
+    catch(err){ $('journal-status').textContent = 'Could not load the listening journal: ' + err.message; }
+    finally { journalBusy = false; }
+  });
+  wireDialogClose($('health-dlg'),['health-close']);
+  $('health-btn').addEventListener('click',function(){ buildHealth(); $('health-dlg').showModal(); moveNotice(); });
   $('queue-btn').addEventListener('click', function(){ buildQueue(); $('queue-dlg').showModal(); moveNotice(); });
   wireDialogClose($('queue-dlg'), ['queue-close']);
-  $('queue-list').addEventListener('click', function(e){
+  $('queue-list').addEventListener('click', async function(e){
     var b = e.target.closest('button'); if(!b) return;
     if(b.dataset.queueOpen){
       var r = byKey[b.dataset.queueOpen]; if(!r) return;
@@ -7956,7 +8251,7 @@ async function idbDelete(key){
       return;
     }
     if(action === 'complete'){
-      if(logPlay(r,1)) ($('queue-list').querySelector('button') || $('queue-close')).focus();
+      if(await logPlay(r,1)) ($('queue-list').querySelector('button') || $('queue-close')).focus();
       return;
     }
     next.splice(i,1);
@@ -8134,7 +8429,6 @@ async function idbDelete(key){
     var choice = e.target.closest('[data-jazz-select]');
     if(choice){ selectJazzStyle(choice.dataset.jazzSelect); return; }
     var t = e.target.closest('button'); if(!t) return;
-    if(t.dataset.favourite){ var favouriteRecord = byKey[t.dataset.favourite]; if(favouriteRecord) toggleFavourite(favouriteRecord); return; }
     if(t.dataset.addCd){ openAddDialog('cd'); return; }
     if(t.dataset.addRecord){ openAddDialog('record'); return; }
     if(t.dataset.fetchMissingJazz){
