@@ -1476,8 +1476,8 @@ dl.facts .p:hover,.a-timeline .p:hover{text-decoration-color:currentColor}
     <div class="form-hero">
       <button type="button" class="x" id="add-close" aria-label="Close">✕</button>
       <h2 id="add-title">Add a record</h2>
-      <p id="add-record-help">Scan the vinyl or SACD-only release's barcode with your phone or tablet, or type the digits below. Choose your edition, then preview and confirm. Hybrid SACDs belong in Add CD. No camera images leave this device. No barcode? Paste a Discogs release URL — for example <code>https://www.discogs.com/release/15796599</code> — or just the numeric ID. The cover, credits, and tracklist are fetched from Discogs.</p>
-      <p id="add-cd-help" hidden="">Scan the CD's barcode with your phone or tablet, or type the digits below. Barcodes can match several editions: choose the release that matches your CD, then preview and confirm. No camera images leave this device.</p>
+      <p id="add-record-help">Scan the vinyl barcode with your phone or tablet, or type the digits below. Choose your pressing, then preview and confirm. For CDs and SACDs, use Add CD. No camera images leave this device. No barcode? Paste a Discogs release URL — for example <code>https://www.discogs.com/release/15796599</code> — or just the numeric ID. The cover, credits, and tracklist are fetched from Discogs.</p>
+      <p id="add-cd-help" hidden="">Scan the CD or SACD's barcode with your phone or tablet, or type the digits below. Both hybrid and single-layer SACDs are supported. Barcodes can match several editions: choose the release that matches your disc, then preview and confirm. No camera images leave this device.</p>
     </div>
     <div class="form-body">
       <div id="add-barcode-fields">
@@ -1497,7 +1497,7 @@ dl.facts .p:hover,.a-timeline .p:hover{text-decoration-color:currentColor}
         <p class="status" id="add-camera-status" aria-live="polite"></p>
         <ul class="barcode-results" id="add-barcode-results" aria-label="Matching record releases"></ul>
         <button type="button" class="btn" id="add-barcode-more" hidden="">More releases</button>
-        <p class="hint" id="add-barcode-help">No match, or no barcode? You can still paste a Discogs vinyl or SACD-only release URL or ID below.</p>
+        <p class="hint" id="add-barcode-help">No match, or no barcode? You can still paste a Discogs vinyl release URL or ID below.</p>
       </div>
       <div class="fld">
         <label for="add-url">Discogs URL or release ID</label>
@@ -1705,7 +1705,7 @@ dl.facts .p:hover,.a-timeline .p:hover{text-decoration-color:currentColor}
       <p>Jazz styles groups albums by subgenre, with sections ordered by approximate origins. It shows all jazz records independently of collection filters, which remain in place when you return to your records. Styles overlap: an album can appear in more than one section, regardless of recording year. Fetch missing style metadata from the Jazz styles view, or open Jazz styles in record details to review or correct a classification. Unclassified albums remain visible. Recording years can be edited in record or CD details and appear in the artist timeline. CSV and HTML backups include manual classifications and recording-date edits.</p>
       <h3>Collection</h3>
       <p>The hosted collection uses cloud storage. Only the signed-in owner can publish changes. The listening queue and display preferences stay on this device. Records and CDs remember their own sort order.</p>
-      <p>Records and CDs search artist, album and track names only. Multi-word searches match a consecutive phrase within one name, ignoring case, accents and extra spaces. Notes, credits and labels are not searched. Hybrid SACDs with a CD layer appear in CDs; SACD-only discs do not. Shared releases link between both views.</p>
+      <p>Records and CDs search artist, album and track names only. Multi-word searches match a consecutive phrase within one name, ignoring case, accents and extra spaces. Notes, credits and labels are not searched. Both hybrid and single-layer SACDs appear in CDs and can be added with Add CD. Shared releases link between both views.</p>
       <p>Missing information filters show releases without cover artwork, a tracklist, composer or personnel credits, or a known recording year. They combine with your other filters and update as you add information.</p>
       <p>Choose cover artwork in release details to preview images from the exact Discogs release or upload an image. Uploaded images also work offline. Changing a shared vinyl/CD release changes its cover in both views.</p>
       <p>The Artists view shows primary artists from records and CDs; select a portrait to open their spotlight. Featured artists and other contributors remain available in release credits. The Labels view browses main labels alphabetically; select a label to open its spotlight.</p>
@@ -2831,15 +2831,7 @@ async function idbDelete(key){
   function cleanLabel(s){ return splitLabels(s).join(', '); }
   function mainLabel(r){ return trim(r.mainLabel) || splitLabels(r.l)[0] || ''; }
   function hasCdFormat(f){
-    var format = String(f||'');
-    return /(?:^|[,+;])\s*(?:\d+x)?CD(?:-R)?(?=\s*(?:[,;+]|$))/i.test(format) || hasHybridSacd(format);
-  }
-  function hasSacdFormat(f){
-    return /(?:^|[,+;])\s*(?:\d+x)?SACD(?=\s*(?:[,;+]|$))/i.test(String(f||''));
-  }
-  function hasHybridSacd(f){
-    return hasSacdFormat(f) &&
-      /(?:^|[,+;])\s*Hybrid(?=\s*(?:[,;+]|$))/i.test(String(f||''));
+    return /(?:^|[,+;])\s*(?:\d+x)?(?:CD(?:-R)?|SACD)(?=\s*(?:[,;+]|$))/i.test(String(f||''));
   }
   function hasVinylFormat(f){
     return /(?:^|[,+;])\s*(?:\d+x)?(?:Vinyl|LP|(?:7|10|12)")(?=\s*(?:[,;+]|$))/i.test(String(f||''));
@@ -2849,8 +2841,7 @@ async function idbDelete(key){
     // Skip container labels and descriptions; the first physical medium determines the collection.
     for(var i=0;i<formats.length;i++){
       var format = formats[i].trim();
-      if(/^(?:\d+x)?CD(?:-R)?$/i.test(format)) return true;
-      if(/^(?:\d+x)?SACD$/i.test(format)) return hasHybridSacd(f);
+      if(/^(?:\d+x)?(?:CD(?:-R)?|SACD)$/i.test(format)) return true;
       if(/^(?:\d+x)?(?:Vinyl|LP|Shellac|CD-ROM|DVD(?:-[\w]+)?|Blu-ray|Cassette|(?:7|10|12)")$/i.test(format)) return false;
     }
     return false;
@@ -7119,7 +7110,7 @@ async function idbDelete(key){
     document.querySelector('label[for="add-barcode"]').textContent = cd ? 'CD barcode' : 'Record barcode';
     $('add-barcode-search').textContent = cd ? 'Find CD releases' : 'Find record releases';
     barcodeResults.setAttribute('aria-label',cd ? 'Matching CD releases' : 'Matching record releases');
-    $('add-barcode-help').textContent = 'No match, or no barcode? You can still paste a Discogs ' + (cd ? 'CD' : 'vinyl or SACD-only') + ' release URL or ID below.';
+    $('add-barcode-help').textContent = 'No match, or no barcode? You can still paste a Discogs ' + (cd ? 'CD or SACD' : 'vinyl') + ' release URL or ID below.';
     $('add-cd-help').hidden = !cd; $('add-record-help').hidden = cd;
     $('add-keep-label').hidden = !cd;
     addPrice.disabled = cloud.enabled && !privatePrices.ready;
@@ -7130,7 +7121,7 @@ async function idbDelete(key){
     requestAnimationFrame(function(){ addBarcode.focus(); });
   }
   function matchesAddFormat(format){
-    return addMode === 'cd' ? isCdFormat(format) : (hasVinylFormat(format) || hasSacdFormat(format)) && !isCdFormat(format);
+    return addMode === 'cd' ? isCdFormat(format) : hasVinylFormat(format) && !isCdFormat(format);
   }
   function normalizedBarcode(value){
     var barcode = String(value||'').replace(/[\s-]/g,'');
@@ -7238,12 +7229,12 @@ async function idbDelete(key){
     var barcode = normalizedBarcode(addBarcode.value);
     if(!barcode){ setAddStatus('Enter an 8, 12, 13 or 14 digit barcode. Spaces and hyphens are allowed.','err'); return; }
     var continuing = more && barcode === searchedBarcode;
-    var formats = addMode === 'cd' ? ['CD','SACD'] : ['Vinyl','SACD'];
+    var formats = addMode === 'cd' ? ['CD','SACD'] : ['Vinyl'];
     if(!continuing){ barcodeResults.textContent = ''; barcodeMore.hidden = true; barcodePages = {}; searchedBarcode = ''; }
     var pending = formats.filter(function(format){
       return !continuing || (barcodePages[format] && barcodePages[format].page < barcodePages[format].pages && barcodePages[format].page < 1000);
     });
-    var epoch = addEpoch, medium = addMode === 'cd' ? 'CD' : 'vinyl or SACD-only';
+    var epoch = addEpoch, medium = addMode === 'cd' ? 'CD or SACD' : 'vinyl';
     setAddBusy(true); setAddStatus('Looking up ' + medium + ' releases for ' + barcode + '...',null,true);
     try {
       var results = await Promise.all(pending.map(async function(format){
@@ -7361,10 +7352,10 @@ async function idbDelete(key){
       if(epoch !== addEpoch || !addDlg.open) return;
       if(!release || String(release.id) !== String(id)) throw new Error('Discogs returned an unexpected release. Try again.');
       if(addMode === 'cd' && !isCdFormat(discogsReleaseFormat(release.formats))){
-        throw new Error('This release is not a CD by its main format. Choose a CD edition, or use Add record for a vinyl set with a bonus CD.');
+        throw new Error('This release is not a CD or SACD by its main format. Choose a CD or SACD edition, or use Add record for a vinyl set with a bonus disc.');
       }
       if(fromBarcode && addMode === 'record' && !matchesAddFormat(discogsReleaseFormat(release.formats))){
-        throw new Error('This release is not a vinyl record or SACD-only edition in Records. Choose a matching edition, or use Add CD for a CD-led set or hybrid SACD.');
+        throw new Error('This release is not a vinyl record in Records. Choose a vinyl pressing, or use Add CD for a CD-led set or SACD.');
       }
       var r = discogsReleaseToRecord(release), coverWarning = '', sourceHasCover = !!r.img;
       if(r.img){

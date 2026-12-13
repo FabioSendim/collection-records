@@ -2580,19 +2580,18 @@ test('hybrid SACD barcode lookup, direct preview and cloud reload preserve its C
   await openAddDialog(page);
   await page.locator('#add-url').fill('https://www.discogs.com/release/6502590');
   await page.locator('#add-lookup').click();
-  await expect(page.locator('#add-status')).toContainText('not a CD');
+  await expect(page.locator('#add-preview')).toContainText('SACD, Stereo');
   await page.locator('#add-url').fill('https://www.discogs.com/release/6502589-Miles-Davis-In-A-Silent-Way');
   await page.locator('#add-lookup').click();
   await expect(page.locator('#add-preview')).toContainText('SACD, Hybrid, Stereo');
   await page.locator('#add-scan').click();
   await expect(page.locator('#add-barcode')).toHaveValue('4547366033311');
-  await expect(page.locator('#add-status')).toContainText('Select More releases');
-  await expect(page.locator('.barcode-result')).toHaveCount(0);
-  await page.locator('#add-barcode-more').click();
   await expect(page.locator('.barcode-result')).toHaveCount(1);
+  await page.locator('#add-barcode-more').click();
+  await expect(page.locator('.barcode-result')).toHaveCount(2);
   expect(searched).toEqual(expect.arrayContaining([['CD', '1'], ['SACD', '1'], ['SACD', '2']]));
   expect(searched).not.toContainEqual(['CD', '2']);
-  await page.locator('.barcode-result').click();
+  await page.locator('.barcode-result[data-release-id="6502589"]').click();
   await expect(page.locator('#add-preview')).toContainText('SACD, Hybrid, Stereo');
   await page.locator('#add-submit').click();
   await expect.poll(() => saved && saved.CSV).toContain('SACD, Hybrid, Stereo');
@@ -2605,7 +2604,7 @@ test('hybrid SACD barcode lookup, direct preview and cloud reload preserve its C
   await expect(page.locator('#out')).not.toContainText('In A Silent Way');
 });
 
-test('single-layer Japanese SACDs can be found in Add record and survive cloud reload', async ({ page }) => {
+test('Add CD accepts single-layer Japanese SACDs by URL and barcode and preserves them after reload', async ({ page }) => {
   const payload = collectionPayload(), searches = [];
   let saved;
   const release = {
@@ -2620,22 +2619,22 @@ test('single-layer Japanese SACDs can be found in Add record and survive cloud r
   await mockCdDiscogs(page, {
     onSearch: params => searches.push(Object.fromEntries(params)),
     search: params => {
-      if (params.get('format') === 'Vinyl') return { results: [], pagination: { pages: 0 } };
+      if (params.get('format') === 'CD') return { results: [], pagination: { pages: 0 } };
       return {
         results: params.get('page') === '1' ? [
-          { id: 19465856, type: 'release', title: 'Hybrid edition', format: ['SACD', 'Hybrid', 'Stereo'] },
+          { id: 19465856, type: 'release', title: 'Vinyl edition', format: ['Vinyl', 'LP'] },
           { id: 19465857, type: 'release', title: 'Incorrect search metadata', format: ['SACD', 'Stereo'] }
         ] : [{ id: 19465855, type: 'release', title: 'Keith Jarrett - The Köln Concert', format: ['SACD', 'Stereo', 'Album', 'Reissue', 'Remastered'], country: 'Japan', catno: 'UCGU-9059' }],
         pagination: { pages: 2 }
       };
     },
     release: id => id === '19465857' ? {
-      ...release, id: 19465857, formats: [{ name: 'SACD', descriptions: ['Hybrid', 'Stereo'] }]
+      ...release, id: 19465857, formats: [{ name: 'Vinyl', descriptions: ['LP'] }]
     } : release
   });
   await page.goto('/hosted.html');
   await expect(page.locator('#cloud-status')).toContainText('Owner signed in');
-  await openAddDialog(page, 'record');
+  await openAddDialog(page, 'cd');
   await page.locator('#add-url').fill('https://www.discogs.com/es/release/19465855-Keith-Jarrett-The-K%C3%B6ln-Concert');
   await page.locator('#add-lookup').click();
   await expect(page.locator('#add-preview')).toContainText('The Köln Concert');
@@ -2644,12 +2643,12 @@ test('single-layer Japanese SACDs can be found in Add record and survive cloud r
   await page.locator('#add-barcode-search').click();
   await expect(page.locator('.barcode-result')).toHaveCount(1);
   await page.locator('.barcode-result').click();
-  await expect(page.locator('#add-status')).toContainText('use Add CD');
+  await expect(page.locator('#add-status')).toContainText('not a CD or SACD');
   await expect(page.locator('#add-submit')).toBeDisabled();
   await page.locator('#add-barcode-more').click();
   await expect(page.locator('.barcode-result')).toHaveCount(2);
   await expect(page.locator('#add-barcode-more')).toBeHidden();
-  expect(searches.map(({ format, page }) => [format, page])).toEqual([['Vinyl', '1'], ['SACD', '1'], ['SACD', '2']]);
+  expect(searches.map(({ format, page }) => [format, page])).toEqual([['CD', '1'], ['SACD', '1'], ['SACD', '2']]);
   expect(searches.every(query => query.barcode === '4988031431153')).toBe(true);
   await page.locator('.barcode-result[data-release-id="19465855"]').click();
   await expect(page.locator('#add-preview')).toContainText('SACD, Stereo, Album, Reissue, Remastered');
@@ -2658,11 +2657,14 @@ test('single-layer Japanese SACDs can be found in Add record and survive cloud r
   await expect.poll(() => saved && saved.CSV).toContain('The Köln Concert');
   await expect(page.locator('#cloud-status')).toContainText('Saved to cloud.');
   await page.reload();
-  await expect(page.locator('#out .tile')).toHaveCount(2);
+  await expect(page.locator('#vcd')).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.locator('#out .cd-item')).toHaveCount(1);
   await expect(page.locator('#out')).toContainText('The Köln Concert');
-  await expect(page.locator('#record-count')).toHaveText('2');
-  await expect(page.locator('#cd-count')).toHaveText('0');
-  await openAddDialog(page, 'record');
+  await expect(page.locator('#record-count')).toHaveText('1');
+  await expect(page.locator('#cd-count')).toHaveText('1');
+  await page.locator('#vgrid').click();
+  await expect(page.locator('#out')).not.toContainText('The Köln Concert');
+  await openAddDialog(page, 'cd');
   await page.locator('#add-barcode').fill('4988031431153');
   await page.locator('#add-barcode-search').click();
   await page.locator('#add-barcode-more').click();
@@ -2709,7 +2711,7 @@ test('vinyl barcodes select a pressing, reject CD matches and save bonus-CD sets
   expect(searches).toHaveLength(0);
   await page.locator('#add-barcode').fill('12345678');
   await page.locator('#add-barcode-search').click();
-  await expect(page.locator('#add-status')).toContainText('No vinyl or SACD-only releases found');
+  await expect(page.locator('#add-status')).toContainText('No vinyl releases found');
   await page.locator('#add-barcode').fill('0 07777-4615225');
   await page.locator('#add-barcode').press('Enter');
   await expect(page.locator('.barcode-result')).toHaveCount(2);
@@ -2720,7 +2722,7 @@ test('vinyl barcodes select a pressing, reject CD matches and save bonus-CD sets
   await page.locator('#add-barcode-more').click();
   await expect(page.locator('.barcode-result')).toHaveCount(3);
   await expect(page.locator('#add-barcode-more')).toBeHidden();
-  expect(searches.map(query => query.format)).toEqual(['Vinyl', 'SACD', 'Vinyl', 'SACD', 'Vinyl']);
+  expect(searches.every(query => query.format === 'Vinyl')).toBe(true);
   expect(searches.at(-1)).toMatchObject({ barcode: '0077774615225', page: '2' });
   await page.locator('.barcode-result[data-release-id="888111"]').click();
   await expect(page.locator('#add-preview')).toContainText('2xVinyl, CD, LP, Album');
@@ -3128,7 +3130,7 @@ test('CD search validates input, handles no matches, and paginates release choic
   expect(searches).toBe(0);
   await page.locator('#add-barcode').fill('123456789012');
   await page.locator('#add-barcode-search').click();
-  await expect(page.locator('#add-status')).toContainText('No CD releases found');
+  await expect(page.locator('#add-status')).toContainText('No CD or SACD releases found');
   await page.route('**/.netlify/functions/discogs?barcode=123456789012&page=1&format=CD', route =>
     route.fulfill({ status: 401, contentType: 'application/json', body: JSON.stringify({ error: 'Discogs barcode search needs DISCOGS_TOKEN on the server' }) }));
   await page.locator('#add-barcode-search').click();

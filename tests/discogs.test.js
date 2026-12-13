@@ -89,19 +89,22 @@ test('album search validates and encodes artist and title', async () => {
   assert.equal(requests.length, 1);
 });
 
-test('hybrid SACDs have a CD layer while SACD-only discs do not', () => {
+test('hybrid and single-layer SACDs belong in the CD catalogue', () => {
   const context = {};
   runInNewContext(formats, context);
-  for (const format of ['SACD, Hybrid, Multichannel, Stereo', '2xSACD, Hybrid, Album', 'Box Set, SACD, Hybrid']) {
+  for (const format of ['SACD, Hybrid, Multichannel, Stereo', '2xSACD, Hybrid, Album', 'Box Set, SACD, Hybrid', 'SACD, Stereo', 'SACD, Single Layer', 'SACD + CD', 'SACD, Stereo, Album, Reissue, Remastered']) {
     assert.equal(context.isCdFormat(format), true, format);
     assert.equal(context.hasCdFormat(format), true, format);
+    assert.equal(context.fmtGroup(format), 'CD', format);
   }
-  for (const format of ['SACD, Stereo', 'SACD, Single Layer', 'SACD + CD', 'CD-ROM, Hybrid', 'LP, Hybrid']) {
+  for (const format of ['CD-ROM, Hybrid', 'LP, Hybrid', 'Not SACD', 'SHM-SACD']) {
     assert.equal(context.isCdFormat(format), false, format);
+    assert.equal(context.hasCdFormat(format), false, format);
   }
-  assert.equal(context.hasCdFormat('SACD, Stereo'), false);
   assert.equal(context.isCdFormat('Vinyl, SACD, LP, Hybrid'), false);
   assert.equal(context.hasCdFormat('Vinyl, SACD, LP, Hybrid'), true);
+  assert.equal(context.isCdFormat('Vinyl, LP, SACD'), false);
+  assert.equal(context.hasCdFormat('Vinyl, LP, SACD'), true);
 });
 
 test('CD classification uses the main medium, including multi-disc and CD-R releases', () => {
@@ -111,7 +114,7 @@ test('CD classification uses the main medium, including multi-disc and CD-R rele
     assert.equal(context.isCdFormat(format), true, format);
     assert.equal(context.fmtGroup(format), 'CD', format);
   }
-  for (const format of ['LP', 'LP + CD', 'Vinyl, LP, Album, CD', 'Box Set, 2xLP, CD', '2xLP, Album', 'DVD + CD', 'SACD + CD', 'CD-ROM', 'Not CD', '']) {
+  for (const format of ['LP', 'LP + CD', 'Vinyl, LP, Album, CD', 'Box Set, 2xLP, CD', '2xLP, Album', 'DVD + CD', 'CD-ROM', 'Not CD', '']) {
     assert.equal(context.isCdFormat(format), false, format);
   }
   assert.equal(context.fmtGroup('LP, Stereo'), 'LP');
@@ -120,7 +123,7 @@ test('CD classification uses the main medium, including multi-disc and CD-R rele
   for (const format of ['LP + CD', '2x12", Album + CD', 'Box + DVD-V + Blu-ray + 2xCD + LP', 'CD + DVD', 'Box Set, 5xCD']) {
     assert.equal(context.hasCdFormat(format), true, format);
   }
-  for (const format of ['LP', 'SACD', 'CD-ROM', 'Not CD']) {
+  for (const format of ['LP', 'CD-ROM', 'Not CD']) {
     assert.equal(context.hasCdFormat(format), false, format);
   }
   for (const format of ['Vinyl, LP, Album', '2xLP', 'Box Set + 2xLP + CD', '7", Single', '2x12", Album', 'CD + Vinyl']) {
