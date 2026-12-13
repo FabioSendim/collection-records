@@ -1480,6 +1480,19 @@ dl.facts .p:hover,.a-timeline .p:hover{text-decoration-color:currentColor}
       <p id="add-cd-help" hidden="">Scan the CD or SACD's barcode with your phone or tablet, or type the digits below. Both hybrid and single-layer SACDs are supported. Barcodes can match several editions: choose the release that matches your disc, then preview and confirm. No camera images leave this device.</p>
     </div>
     <div class="form-body">
+      <div id="add-method" hidden="">
+        <button type="button" class="btn" id="add-manual-toggle" aria-pressed="false">Enter CD manually</button>
+      </div>
+      <div id="add-manual-fields" hidden="">
+        <div class="fld"><label for="add-manual-artist">Artist</label><input id="add-manual-artist" type="text" autocomplete="off"></div>
+        <div class="fld"><label for="add-manual-title">Album title</label><input id="add-manual-title" type="text" autocomplete="off"></div>
+        <div class="fld"><label for="add-manual-format">Format</label><select id="add-manual-format"><option>CD</option><option>SACD</option></select></div>
+        <div class="fld"><label for="add-manual-year">Release year (optional)</label><input id="add-manual-year" type="text" inputmode="numeric" autocomplete="off"></div>
+        <div class="fld"><label for="add-manual-label">Label (optional)</label><input id="add-manual-label" type="text" autocomplete="off"></div>
+        <div class="fld"><label for="add-manual-catalog">Catalogue number (optional)</label><input id="add-manual-catalog" type="text" autocomplete="off"></div>
+        <p class="hint">You can upload cover artwork from the CD details after adding it.</p>
+      </div>
+      <div id="add-discogs-fields">
       <div id="add-barcode-fields">
         <div class="fld">
           <label for="add-barcode">Record barcode</label>
@@ -1502,6 +1515,7 @@ dl.facts .p:hover,.a-timeline .p:hover{text-decoration-color:currentColor}
       <div class="fld">
         <label for="add-url">Discogs URL or release ID</label>
         <input id="add-url" type="text" autocomplete="off" spellcheck="false" placeholder="https://www.discogs.com/release/15796599" required="">
+      </div>
       </div>
       <div class="fld">
         <label for="add-folder">Folder (optional)</label>
@@ -1705,7 +1719,7 @@ dl.facts .p:hover,.a-timeline .p:hover{text-decoration-color:currentColor}
       <p>Jazz styles groups albums by subgenre, with sections ordered by approximate origins. It shows all jazz records independently of collection filters, which remain in place when you return to your records. Styles overlap: an album can appear in more than one section, regardless of recording year. Fetch missing style metadata from the Jazz styles view, or open Jazz styles in record details to review or correct a classification. Unclassified albums remain visible. Recording years can be edited in record or CD details and appear in the artist timeline. CSV and HTML backups include manual classifications and recording-date edits.</p>
       <h3>Collection</h3>
       <p>The hosted collection uses cloud storage. Only the signed-in owner can publish changes. The listening queue and display preferences stay on this device. Records and CDs remember their own sort order.</p>
-      <p>Records and CDs search artist, album and track names only. Multi-word searches match a consecutive phrase within one name, ignoring case, accents and extra spaces. Notes, credits and labels are not searched. Both hybrid and single-layer SACDs appear in CDs and can be added with Add CD. Shared releases link between both views.</p>
+      <p>Records and CDs search artist, album and track names only. Multi-word searches match a consecutive phrase within one name, ignoring case, accents and extra spaces. Notes, credits and labels are not searched. Both hybrid and single-layer SACDs appear in CDs and can be added with Add CD. Choose Enter CD manually to add a CD or SACD without Discogs, even offline. Its cover can be uploaded from the CD details. Shared releases link between both views.</p>
       <p>Missing information filters show releases without cover artwork, a tracklist, composer or personnel credits, or a known recording year. They combine with your other filters and update as you add information.</p>
       <p>Choose cover artwork in release details to preview images from the exact Discogs release or upload an image. Uploaded images also work offline. Changing a shared vinyl/CD release changes its cover in both views.</p>
       <p>The Artists view shows primary artists from records and CDs; select a portrait to open their spotlight. Featured artists and other contributors remain available in release credits. The Labels view browses main labels alphabetically; select a label to open its spotlight.</p>
@@ -2364,7 +2378,7 @@ async function idbDelete(key){
   }
   function cloudSnapshot(){
     var covers = {}, portraits = Object.assign({},PORTRAITS);
-    recs.forEach(function(r){ if(r.img && r.id) covers[r.id] = r.img; });
+    recs.forEach(function(r){ var key = mediaStorageKey(r); if(r.img && key) covers[key] = r.img; });
     Object.keys(artistIndex).forEach(function(key){ if(artistIndex[key].portrait) portraits[key] = artistIndex[key].portrait; });
     return {
       CSV:withoutPublicPrices(recordsToCSV(recs)), META:{bakedAt:nowISO()}, EXTRA:mergedExtra(), COVERS:covers, PORTRAITS:portraits,
@@ -2952,7 +2966,12 @@ async function idbDelete(key){
     if(/\bjazz\b/i.test(r.g) || Array.isArray(r.jazzStyles)) return true;
     return jazzClassification(r).ids.length > 0;
   }
-  function recKeyOf(id, artist, title){ return id ? 'id:' + id : 'k:' + artistKey(artist) + '|' + String(title||'').toLowerCase(); }
+  function manualId(fields){
+    var id = trim(extraValue(fields,'App Manual ID'));
+    return /^manual-[0-9a-f]{32}$/.test(id) ? id : '';
+  }
+  function mediaStorageKey(r){ return r.id ? String(r.id) : manualId(r.xc); }
+  function recKeyOf(id, artist, title, fields){ return id ? 'id:' + id : manualId(fields) || 'k:' + artistKey(artist) + '|' + String(title||'').toLowerCase(); }
   function makeRecord(f){
     var id = parseInt(f.id,10) || 0;
     var artist = cleanArtist(f.a);
@@ -2964,7 +2983,7 @@ async function idbDelete(key){
     var monoRaw = trim(f.m);
     var sl = trim(f.sl);
     var r = {
-      id:id, key:recKeyOf(id, artist, title), a:artist, araw:trim(f.a), af:artist, t:title,
+      id:id, key:recKeyOf(id, artist, title, f.xc), a:artist, araw:trim(f.a), af:artist, t:title,
       l:cleanLabel(f.l), lraw:trim(f.l), c:trim(f.c),
       f:trim(f.f), fg:fmtGroup(f.f), y:year,
       d:toISO(f.d) || nowISO().slice(0,19).replace('T',' '),
@@ -2992,7 +3011,7 @@ async function idbDelete(key){
     }
     var details = cacheGet('releaseDetails', r.id);
     if(details) applySavedReleaseDetails(r, details);
-    if(!r.img && DATA.COVERS[r.id]) r.img = DATA.COVERS[r.id];
+    if(!r.img && DATA.COVERS[mediaStorageKey(r)]) r.img = DATA.COVERS[mediaStorageKey(r)];
   }
   function extraValue(fields, name){
     var key = Object.keys(fields || {}).find(function(k){ return k.toLowerCase() === name.toLowerCase(); });
@@ -3062,7 +3081,7 @@ async function idbDelete(key){
 
     loadUserRecords().forEach(function(s){
       var r = Object.assign({}, s);
-      r.key = r.key || recKeyOf(r.id, r.a, r.t);
+      r.key = r.key || recKeyOf(r.id, r.a, r.t, r.xc);
       if(r.recording === undefined) r.recording = recordingFromFields({},r.id);
       r.pers = r.pers || []; r.trk = r.trk || []; r.xc = r.xc || {};
       var details = cacheGet('releaseDetails',r.id);
@@ -3078,7 +3097,7 @@ async function idbDelete(key){
         });
         return;
       }
-      if(!r.img && DATA.COVERS[r.id]) r.img = DATA.COVERS[r.id];
+      if(!r.img && DATA.COVERS[mediaStorageKey(r)]) r.img = DATA.COVERS[mediaStorageKey(r)];
       r.i = recs.length; recs.push(r); byKey[r.key] = r;
     });
     recs.forEach(function(r){ r.__userAdded = !bakedKeys[r.key] || !!(cloud.enabled && DATA.USER_KEYS && DATA.USER_KEYS.indexOf(r.key) >= 0); });
@@ -3216,14 +3235,14 @@ async function idbDelete(key){
         }
         Object.keys(priceRows[0].prices).forEach(function(id){
           var value = priceRows[0].prices[id];
-          if(!/^[1-9]\d{0,9}$/.test(id) || typeof value !== 'string' || normalizePrice(value) !== value){
+          if(!/^(?:[1-9]\d{0,9}|manual-[0-9a-f]{32})$/.test(id) || typeof value !== 'string' || normalizePrice(value) !== value){
             throw new Error('Private price storage contains an invalid release ID or amount.');
           }
         });
         privatePrices.version = priceRows[0].version;
         privatePrices.values = priceRows[0].prices;
         privatePrices.ready = true;
-        recs.forEach(function(r){ if(r.id) r.buy = privatePrices.values[String(r.id)] || ''; });
+        recs.forEach(function(r){ var key = mediaStorageKey(r); if(key) r.buy = privatePrices.values[key] || ''; });
         $('price-backup-options').hidden = false;
         $('move-public-prices-btn').hidden = !privatePrices.legacyDetected;
         $('backup-public-prices-btn').hidden = !privatePrices.legacyDetected;
@@ -3261,7 +3280,7 @@ async function idbDelete(key){
       if(!saved || saved.version !== privatePrices.version + 1) throw new Error('Price save returned an invalid version.');
       privatePrices.version = saved.version;
       privatePrices.values = values;
-      recs.forEach(function(r){ if(r.id) r.buy = values[String(r.id)] || ''; });
+      recs.forEach(function(r){ var key = mediaStorageKey(r); if(key) r.buy = values[key] || ''; });
     } finally { privatePrices.busy = false; }
   }
 
@@ -4824,8 +4843,8 @@ async function idbDelete(key){
       var priceInput = el('input'); priceInput.id = 'purchase-price'; priceInput.type = 'text';
       priceInput.setAttribute('aria-label','Purchase price (€)');
       priceInput.inputMode = 'decimal'; priceInput.value = r.buy || ''; priceInput.placeholder = 'Unknown';
-      priceInput.disabled = !privatePrices.ready || (cloud.enabled && (!r.id || !cloud.ready || cloud.conflict || privatePrices.legacyDetected));
-      if(cloud.enabled && !r.id) priceForm.title = 'A Discogs release ID is required to save a price.';
+      priceInput.disabled = !privatePrices.ready || (cloud.enabled && (!mediaStorageKey(r) || !cloud.ready || cloud.conflict || privatePrices.legacyDetected));
+      if(cloud.enabled && !mediaStorageKey(r)) priceForm.title = 'A release ID is required to save a price.';
       var priceSave = el('button','btn','Save'); priceSave.type = 'submit'; priceSave.setAttribute('aria-label','Save price'); priceSave.disabled = priceInput.disabled;
       priceForm.append(priceInput,priceSave);
       fact(dl,'Price (€)',priceForm);
@@ -4851,7 +4870,7 @@ async function idbDelete(key){
       body.append(mediaLink);
     }
     var coverButton = el('button','btn','Choose cover artwork'); coverButton.type = 'button'; coverButton.dataset.chooseCover = '1';
-    coverButton.disabled = !r.id;
+    coverButton.disabled = !mediaStorageKey(r);
     if(!r.id) coverButton.title = 'A release ID is required to save artwork.';
     body.append(coverButton);
     if(r.g === 'Jazz') body.append(jazzStyleEditor(r));
@@ -5113,7 +5132,7 @@ async function idbDelete(key){
       return;
     }
     recs.splice(i,1); delete byKey[r.key];
-    idbDelete('cover:' + r.id).catch(function(){});
+    idbDelete('cover:' + mediaStorageKey(r)).catch(function(){});
     recs.forEach(function(x, ix){ x.i = ix; });
     delete edits[editKey(r)];
     if(!saveEdits()) notify('The removal was saved, but old local edits could not be cleaned up. Keep an HTML backup.',null,true);
@@ -6239,7 +6258,7 @@ async function idbDelete(key){
 
   var coverPicker = $('cover-picker'), coverChoices = [], coverPickerKey = '', coverPickerVersion = 0, coverPickerBusy = false;
   function coverContext(r){
-    return {source:DATA.COVERS[r.id] || '',bakedAt:BAKED_AT,restoreAt:localStorage.getItem(HTML_RESTORE_KEY) || ''};
+    return {source:DATA.COVERS[mediaStorageKey(r)] || '',bakedAt:BAKED_AT,restoreAt:localStorage.getItem(HTML_RESTORE_KEY) || ''};
   }
   function coverPickerStatus(message, error){
     $('cover-picker-status').textContent = message;
@@ -6286,15 +6305,15 @@ async function idbDelete(key){
   }
   async function openCoverPicker(r){
     if(!cloudCanEdit()) return;
-    if(!r.id){ notify('A release ID is required to save artwork.',null,true); return; }
+    if(!mediaStorageKey(r)){ notify('A release ID is required to save artwork.',null,true); return; }
     coverPickerKey = r.key; coverChoices = []; coverPickerBusy = false;
     var version = ++coverPickerVersion;
     $('cover-choices').textContent = ''; $('cover-upload').value = '';
     if(r.img) addCoverChoice(r.img,'Current cover',true,false);
     coverPickerControls();
     coverPicker.showModal(); moveNotice();
-    if(!netOK()){
-      coverPickerStatus('Discogs images are unavailable offline. You can upload an image instead.');
+    if(!r.id || !netOK()){
+      coverPickerStatus(!r.id ? 'This manually added release has no Discogs images. You can upload an image.' : 'Discogs images are unavailable offline. You can upload an image instead.');
       return;
     }
     coverPickerStatus('Loading images from this Discogs release...');
@@ -6348,7 +6367,7 @@ async function idbDelete(key){
       if(byKey[r.key] !== r || !cloudCanEdit()) throw new Error('Editing is no longer available or the release changed.');
       if(!cloud.enabled || (!cloud.published && !cloud.hostedShell)){
         var context = coverContext(r);
-        await idbPut('cover-choice:'+r.id,{image:image,source:context.source,bakedAt:context.bakedAt,restoreAt:context.restoreAt});
+        await idbPut('cover-choice:'+mediaStorageKey(r),{image:image,source:context.source,bakedAt:context.bakedAt,restoreAt:context.restoreAt});
       }
       r.img = image;
       cloudChanged();
@@ -7058,7 +7077,7 @@ async function idbDelete(key){
       addStatus = $('add-status'), addSubmit = $('add-submit'), addLookup = $('add-lookup'), addPreview = $('add-preview');
   var lastPreview = null, lastPreviewDetails = null;
   var addPriceSaving = false;
-  var addMode = 'record', addEpoch = 0, barcodePages = {}, searchedBarcode = '';
+  var addMode = 'record', manualAdd = false, addEpoch = 0, barcodePages = {}, searchedBarcode = '';
   var addBarcode = $('add-barcode'), barcodeResults = $('add-barcode-results'), barcodeMore = $('add-barcode-more');
   var scanEpoch = 0, scanStream = null, scanTimer = null, scannerLibrary = null;
   var addVideo = $('add-video'), cameraStatus = $('add-camera-status');
@@ -7077,7 +7096,7 @@ async function idbDelete(key){
   }
   function setAddPriceSaving(saving){
     addPriceSaving = saving;
-    ['add-close','add-cancel','add-scan','add-scan-stop','add-url','add-folder','add-barcode','add-keep'].forEach(function(id){
+    ['add-close','add-cancel','add-scan','add-scan-stop','add-url','add-folder','add-barcode','add-keep','add-manual-toggle','add-manual-artist','add-manual-title','add-manual-format','add-manual-year','add-manual-label','add-manual-catalog'].forEach(function(id){
       $(id).disabled = saving;
     });
     addPrice.disabled = saving || (cloud.enabled && !privatePrices.ready);
@@ -7093,6 +7112,12 @@ async function idbDelete(key){
   function resetAddDialog(){
     stopBarcodeCamera();
     invalidateAddPreview(); addForm.reset();
+    manualAdd = false;
+    $('add-manual-fields').hidden = true; $('add-discogs-fields').hidden = false;
+    $('add-manual-toggle').textContent = 'Enter CD manually';
+    $('add-manual-toggle').setAttribute('aria-pressed','false');
+    $('add-cd-help').hidden = addMode !== 'cd';
+    $('add-folder').placeholder = 'Leave blank to use the genre Discogs reports';
     barcodeResults.textContent = ''; barcodeMore.hidden = true;
     barcodePages = {}; searchedBarcode = '';
     cameraStatus.textContent = '';
@@ -7105,6 +7130,7 @@ async function idbDelete(key){
     if(!cloudCanEdit()) return;
     resetAddDialog(); addMode = mode;
     var cd = mode === 'cd';
+    $('add-method').hidden = !cd;
     $('add-title').textContent = cd ? 'Add a CD' : 'Add a record';
     addDlg.setAttribute('aria-label',cd ? 'Add a CD' : 'Add a record');
     document.querySelector('label[for="add-barcode"]').textContent = cd ? 'CD barcode' : 'Record barcode';
@@ -7120,6 +7146,20 @@ async function idbDelete(key){
     if(onFileProtocol) setAddStatus('Adding records needs the hosted site (Discogs is reached through a Netlify function).','err');
     requestAnimationFrame(function(){ addBarcode.focus(); });
   }
+  $('add-manual-toggle').addEventListener('click',function(){
+    if(addPriceSaving) return;
+    stopBarcodeCamera(); invalidateAddPreview();
+    manualAdd = !manualAdd;
+    $('add-manual-fields').hidden = !manualAdd; $('add-discogs-fields').hidden = manualAdd;
+    $('add-manual-toggle').textContent = manualAdd ? 'Use Discogs instead' : 'Enter CD manually';
+    $('add-manual-toggle').setAttribute('aria-pressed',String(manualAdd));
+    $('add-cd-help').hidden = manualAdd;
+    $('add-folder').placeholder = manualAdd ? 'Leave blank for Unfiled' : 'Leave blank to use the genre Discogs reports';
+    if(!manualAdd && onFileProtocol) setAddStatus('Discogs lookup needs the hosted site.','err');
+    (manualAdd ? $('add-manual-artist') : addBarcode).focus();
+  });
+  $('add-manual-fields').addEventListener('input',invalidateAddPreview);
+  $('add-manual-fields').addEventListener('change',invalidateAddPreview);
   function matchesAddFormat(format){
     return addMode === 'cd' ? isCdFormat(format) : hasVinylFormat(format) && !isCdFormat(format);
   }
@@ -7382,17 +7422,33 @@ async function idbDelete(key){
       addSubmit.disabled = true;
     } finally { if(epoch === addEpoch) setAddBusy(false); }
   }
-  addLookup.addEventListener('click', function(){ previewRelease(parseDiscogsId(addUrl.value)); });
+  function previewManualCD(){
+    invalidateAddPreview();
+    var artist = trim($('add-manual-artist').value), title = trim($('add-manual-title').value);
+    var year = trim($('add-manual-year').value);
+    if(!artist || !title){ setAddStatus('Enter an artist and album title.','err'); return; }
+    if(year && !/^\d{4}$/.test(year)){ setAddStatus('Enter a four-digit release year, or leave it blank.','err'); return; }
+    if(!window.crypto || !crypto.getRandomValues){ setAddStatus('This browser cannot create a secure manual ID.','err'); return; }
+    var bytes = new Uint8Array(16); crypto.getRandomValues(bytes);
+    var id = 'manual-' + Array.from(bytes).map(function(b){ return b.toString(16).padStart(2,'0'); }).join('');
+    var r = makeRecord({a:artist,t:title,f:$('add-manual-format').value,y:year,l:$('add-manual-label').value,
+      c:$('add-manual-catalog').value,g:trim(addFolder.value) || 'Unfiled',d:nowISO(),p:'0',mt:nowISO(),xc:{'App Manual ID':id}});
+    r.__userAdded = true; refreshRecord(r);
+    lastPreview = r; lastPreviewDetails = null; previewDefaultFolder = 'Unfiled';
+    renderPreview(r); addSubmit.disabled = false;
+    setAddStatus('Ready to add. Check the details and confirm.','ok');
+  }
+  addLookup.addEventListener('click', function(){ if(manualAdd) previewManualCD(); else previewRelease(parseDiscogsId(addUrl.value)); });
   addSubmit.addEventListener('click', async function(){
     if(!cloudCanEdit()) return;
-    if(!lastPreview){ setAddStatus('Use "Preview" first to fetch the release.','err'); return; }
+    if(!lastPreview){ setAddStatus('Use "Preview" first to check the release.','err'); return; }
     var r = lastPreview, alreadyAdded = byKey[r.key] === r, amount;
     if(byKey[r.key] && !alreadyAdded){ setAddStatus('That release is already in the collection.','err'); return; }
     try { amount = normalizePrice(addPrice.value); }
     catch(err){ setAddStatus('Invalid purchase price: ' + err.message,'err'); addPrice.focus(); return; }
     if(!alreadyAdded){
       r.mt = nowISO();
-      r.buy = cloud.enabled ? (privatePrices.values[String(r.id)] || '') : amount;
+      r.buy = cloud.enabled ? (privatePrices.values[mediaStorageKey(r)] || '') : amount;
       if(!saveUserRecords(recs.concat(r))){
         setAddStatus('The release could not be saved on this device. Free some storage, then try Add to collection again.','err');
         return;
@@ -7404,14 +7460,14 @@ async function idbDelete(key){
         delete removed[r.key];
         if(!lsSet(LS_REMOVED, removed)) notify('The release was saved, but its old removal marker could not be cleaned up. Keep an HTML backup.',null,true);
       }
-      if(r.img) idbPut('cover:' + r.id, r.img).catch(function(){});
+      if(r.img) idbPut('cover:' + mediaStorageKey(r), r.img).catch(function(){});
       needIndex = true; refreshNow();
       cloudChanged();
       if(addMode === 'cd'){ setView('cd'); render(); }
     }
-    if(cloud.enabled && amount && privatePrices.values[String(r.id)] !== amount){
+    if(cloud.enabled && amount && privatePrices.values[mediaStorageKey(r)] !== amount){
       var priceEpoch = addEpoch, values = Object.assign({},privatePrices.values);
-      values[String(r.id)] = amount;
+      values[mediaStorageKey(r)] = amount;
       setAddPriceSaving(true);
       setAddStatus('Saving the private purchase price...',null,true);
       try { await savePrivatePrices(values); }
@@ -7424,10 +7480,12 @@ async function idbDelete(key){
       if(priceEpoch !== addEpoch || !addDlg.open) return;
     }
     if(addMode === 'cd' && $('add-keep').checked){
+      var keepManual = manualAdd;
       resetAddDialog();
       $('add-keep').checked = true;
+      if(keepManual) $('add-manual-toggle').click();
       setAddStatus('Added: ' + r.a + ' — ' + r.t + '. Ready for the next CD.','ok');
-      addBarcode.focus();
+      (keepManual ? $('add-manual-artist') : addBarcode).focus();
       return;
     }
     setAddStatus('Added: ' + r.a + ' — ' + r.t,'ok');
@@ -7532,22 +7590,24 @@ async function idbDelete(key){
     }
     var rows = parseTable(text).rows, counts = {}, invalid = 0, unmatched = 0, duplicate = 0, existing = 0, candidates = {};
     var issues = {unmatched:[],duplicate:[],invalid:[],existing:[]};
+    function rowPriceKey(row){ return trim(row.id) || manualId(row.xc); }
+    function recordForPrice(id){ return byKey[/^manual-/.test(id) ? id : 'id:' + id]; }
     function issue(kind,row){
-      if(issues[kind].length < 10) issues[kind].push((trim(row.id) || 'missing ID') + ' — ' + trim(row.a).slice(0,60) + ' — ' + trim(row.t).slice(0,80));
+      if(issues[kind].length < 10) issues[kind].push((rowPriceKey(row) || 'missing ID') + ' — ' + trim(row.a).slice(0,60) + ' — ' + trim(row.t).slice(0,80));
     }
     rows.forEach(function(row){
-      var id = trim(row.id);
+      var id = rowPriceKey(row);
       if(id) counts[id] = (counts[id] || 0) + 1;
     });
     rows.forEach(function(row){
       if(!trim(row.buy)) return;
-      var id = trim(row.id);
+      var id = rowPriceKey(row);
       if(counts[id] > 1){ duplicate++; issue('duplicate',row); return; }
-      if(!/^[1-9]\d{0,9}$/.test(id) || !byKey['id:' + id]){ unmatched++; issue('unmatched',row); return; }
+      if(!/^(?:[1-9]\d{0,9}|manual-[0-9a-f]{32})$/.test(id) || !recordForPrice(id)){ unmatched++; issue('unmatched',row); return; }
       var value;
       try { value = normalizePrice(row.buy); }
       catch(err){ invalid++; issue('invalid',row); return; }
-      if((cloud.enabled ? privatePrices.values[id] : byKey['id:' + id].buy)){
+      if((cloud.enabled ? privatePrices.values[id] : recordForPrice(id).buy)){
         existing++;
         issue('existing',row);
         if(!overwrite) return;
@@ -7576,7 +7636,7 @@ async function idbDelete(key){
       await savePrivatePrices(values);
     }else{
       for(var i=0;i<ids.length;i++){
-        if(!recordEdit(byKey['id:' + ids[i]],{buy:preview.candidates[ids[i]]})){
+        if(!recordEdit(byKey[/^manual-/.test(ids[i]) ? ids[i] : 'id:' + ids[i]],{buy:preview.candidates[ids[i]]})){
           throw new Error('Only ' + i + ' prices were saved. Check device storage and retry.');
         }
       }
@@ -8531,8 +8591,8 @@ async function idbDelete(key){
         var amount = normalizePrice(input.value);
         if(cloud.enabled){
           var nextPrices = Object.assign({},privatePrices.values);
-          if(amount) nextPrices[String(pricedRecord.id)] = amount;
-          else delete nextPrices[String(pricedRecord.id)];
+          if(amount) nextPrices[mediaStorageKey(pricedRecord)] = amount;
+          else delete nextPrices[mediaStorageKey(pricedRecord)];
           await savePrivatePrices(nextPrices);
         }else if(!recordEdit(pricedRecord,{buy:amount})) return;
         input.value = amount;
@@ -8755,7 +8815,7 @@ async function idbDelete(key){
       Object.keys(store).forEach(function(key){
         var val = store[key];
         if(key.indexOf('cover:') === 0){
-          var r = byKey['id:' + parseInt(key.slice(6), 10)];
+          var coverKey = key.slice(6), r = byKey[/^manual-/.test(coverKey) ? coverKey : 'id:' + parseInt(coverKey, 10)];
           if(r && !r.img && !(cloud.enabled && (cloud.published || cloud.hostedShell))){ r.img = val; covers++; }
         } else if(key.indexOf('portrait:') === 0){
           var raw = key.slice(9);
@@ -8765,7 +8825,7 @@ async function idbDelete(key){
       });
       Object.keys(store).forEach(function(key){
         if(key.indexOf('cover-choice:') !== 0) return;
-        var r = byKey['id:' + parseInt(key.slice(13),10)], choice = store[key];
+        var coverKey = key.slice(13), r = byKey[/^manual-/.test(coverKey) ? coverKey : 'id:' + parseInt(coverKey,10)], choice = store[key];
         if(!r || !choice || typeof choice.image !== 'string') return;
         var context = coverContext(r);
         if(choice.source === context.source && choice.bakedAt === context.bakedAt && choice.restoreAt === context.restoreAt){

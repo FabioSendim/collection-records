@@ -2294,6 +2294,105 @@ test('release information stops after the current release and surfaces a cloud s
   expect(saveAttempts).toBe(2);
 });
 
+test('manual CD works offline, including artwork and separate copies', async ({ page }) => {
+  const localFile = pathToFileURL(join(__dirname, '..', '..', 'index.html')).href;
+  await page.goto(localFile);
+  await openAddDialog(page);
+  await page.locator('#add-manual-toggle').click();
+  await page.locator('#add-manual-artist').fill('Offline Manual Artist');
+  await page.locator('#add-manual-title').fill('Offline Manual Album');
+  await page.locator('#add-price').fill('8');
+  await page.locator('#add-lookup').click();
+  await page.locator('#add-submit').click();
+  await expect(page.locator('#dlg')).toBeVisible();
+  await page.getByRole('button', { name: 'Choose cover artwork' }).click();
+  await page.locator('#cover-upload').setInputFiles({
+    name: 'cover.png', mimeType: 'image/png', buffer: Buffer.from(IMAGE.split(',')[1], 'base64')
+  });
+  await page.locator('#cover-picker-save').click();
+  await expect(page.locator('#cover-picker')).toBeHidden();
+  await page.reload();
+  await page.locator('#vcd').click();
+  const cds = page.locator('#out .cd-item').filter({ hasText: 'Offline Manual Album' });
+  await expect(cds).toHaveCount(1);
+  await cds.first().click();
+  await expect(page.locator('#dlg img.cover-lg')).toHaveAttribute('src', /^data:image\/jpeg;base64,/);
+  await page.locator('#dlg summary').filter({ hasText: 'Release details' }).click();
+  await expect(page.locator('#purchase-price')).toHaveValue('8.00');
+  await page.locator('#dlg .x').click();
+  await openAddDialog(page);
+  await page.locator('#add-manual-toggle').click();
+  await page.locator('#add-manual-artist').fill('Offline Manual Artist');
+  await page.locator('#add-manual-title').fill('Offline Manual Album');
+  await page.locator('#add-lookup').click();
+  await page.locator('#add-submit').click();
+  await expect(page.locator('#dlg')).toBeVisible();
+  await page.locator('#dlg .x').click();
+  await expect(cds).toHaveCount(2);
+  await page.reload();
+  await expect(cds).toHaveCount(2);
+});
+
+test('manual CD keeps its private price and uploaded artwork across cloud and HTML backups', async ({ page }, testInfo) => {
+  test.setTimeout(60000);
+  let saved, prices;
+  await seedOwner(page);
+  await mockCloud(page, { owner: true, onSave: value => { saved = value; }, onPriceSave: value => { prices = value; } });
+  await page.addInitScript(() => { window.showSaveFilePicker = undefined; });
+  await page.goto('/hosted.html');
+  await expect(page.locator('#cloud-status')).toContainText('Owner signed in');
+  await openAddDialog(page);
+  await page.locator('#add-manual-toggle').click();
+  await page.locator('#add-lookup').click();
+  await expect(page.locator('#add-status')).toContainText('artist and album');
+  await page.locator('#add-manual-artist').fill('Manual Artist');
+  await page.locator('#add-manual-title').fill('Manual Album');
+  await page.locator('#add-manual-format').selectOption('SACD');
+  await page.locator('#add-manual-year').fill('bad');
+  await page.locator('#add-lookup').click();
+  await expect(page.locator('#add-status')).toContainText('four-digit');
+  await page.locator('#add-manual-year').fill('2004');
+  await page.locator('#add-manual-label').fill('Manual Label');
+  await page.locator('#add-price').fill('12,50');
+  await page.locator('#add-lookup').click();
+  await expect(page.locator('#add-preview')).toContainText('SACD');
+  await page.locator('#add-submit').click();
+  await expect(page.locator('#dlg')).toBeVisible();
+  await expect.poll(() => prices && Object.keys(prices).find(key => key.startsWith('manual-'))).toBeTruthy();
+  const manualId = Object.keys(prices)[0];
+  expect(prices[manualId]).toBe('12.50');
+  await page.getByRole('button', { name: 'Choose cover artwork' }).click();
+  await page.locator('#cover-upload').setInputFiles({
+    name: 'cover.png', mimeType: 'image/png', buffer: Buffer.from(IMAGE.split(',')[1], 'base64')
+  });
+  await page.locator('#cover-picker-save').click();
+  await expect.poll(() => saved && saved.COVERS[manualId]).toBeTruthy();
+  expect(saved.CSV).toContain(manualId);
+  expect(saved.CSV).not.toContain('12.50');
+  await expect(page.locator('#cloud-status')).toContainText('Saved to cloud.');
+  await page.reload();
+  await page.locator('#vcd').click();
+  await page.locator('#out .cd-item').filter({ hasText: 'Manual Album' }).click();
+  await expect(page.locator('#dlg img.cover-lg')).toHaveAttribute('src', /^data:image\/jpeg;base64,/);
+  await page.locator('#dlg summary').filter({ hasText: 'Release details' }).click();
+  await expect(page.locator('#purchase-price')).toHaveValue('12.50');
+  await page.locator('#dlg .x').click();
+  await page.locator('#collection-tools > summary').click();
+  const [backup] = await Promise.all([page.waitForEvent('download'), page.locator('#save-html-to-btn').click()]);
+  const backupPath = testInfo.outputPath('manual-cd.html');
+  await backup.saveAs(backupPath);
+  const fresh = await page.context().browser().newContext();
+  try {
+    const localPage = await fresh.newPage();
+    await localPage.goto(pathToFileURL(backupPath).href);
+    await localPage.locator('#vcd').click();
+    await localPage.locator('#out .cd-item').filter({ hasText: 'Manual Album' }).click();
+    await expect(localPage.locator('#dlg img.cover-lg')).toHaveAttribute('src', /^data:image\/jpeg;base64,/);
+    await localPage.locator('#dlg summary').filter({ hasText: 'Release details' }).click();
+    await expect(localPage.locator('#purchase-price')).toHaveValue('12.50');
+  } finally { await fresh.close(); }
+});
+
 test('CD barcode matches are selected, previewed, saved and reloaded as actual CDs', async ({ page }) => {
   const payload = collectionPayload();
   let saved, searched;

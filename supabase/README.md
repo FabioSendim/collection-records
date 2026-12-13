@@ -78,9 +78,14 @@ another device. Prices are euros, with up to two decimal places. Zero means
 zero, while an empty field means unknown. Enter a price when adding a release
 or edit it under **Release details** in the record. If the private price save
 fails while adding, the release remains in the collection and the form offers
-a retry. Prices are associated with a Discogs
-release ID, so multiple copies of the same release cannot have separate prices.
+a retry. Prices are associated with a Discogs release ID or, for manually added CDs, a generated
+manual ID. Multiple copies of the same Discogs release cannot have separate prices.
 Deleting a record does not delete its price.
+
+Manual CD prices require the updated `save_collection_prices` function in
+[setup.sql](./setup.sql). Run it in the Supabase SQL Editor before deploying
+this version, and reload open app tabs. Older app versions cannot read manual
+price IDs; keep an HTML backup and update all devices before adding them.
 
 For an existing deployment:
 

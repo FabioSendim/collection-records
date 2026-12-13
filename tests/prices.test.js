@@ -8,12 +8,14 @@ const html = readFileSync(join(__dirname, '..', 'index.html'), 'utf8');
 const parsing = html.slice(html.indexOf('  function parseCSV('), html.indexOf('  function toISO('));
 const csvEscape = html.slice(html.indexOf('  function csvEscape('), html.indexOf('  function formatDateForCSV('));
 const preview = html.slice(html.indexOf('  function previewPrices('), html.indexOf('  function pricePreviewMessage('));
+const manualId = html.slice(html.indexOf('  function manualId('), html.indexOf('  function mediaStorageKey('));
+const extraValue = html.slice(html.indexOf('  function extraValue('), html.indexOf('  function applySavedReleaseDetails('));
 const context = {
   cloud: { enabled: true },
   privatePrices: { values: { '3': '5.00' } },
   byKey: { 'id:1': {}, 'id:2': {}, 'id:3': {}, 'id:4': {}, 'id:5': {} }
 };
-runInNewContext('function trim(s){return String(s == null ? "" : s).trim()}\n' + parsing + csvEscape + preview, context);
+runInNewContext('function trim(s){return String(s == null ? "" : s).trim()}\n' + parsing + csvEscape + manualId + extraValue + preview, context);
 
 test('euro prices accept comma, point and zero without confusing missing or invalid values', () => {
   for (const [input, expected] of [['12,34', '12.34'], ['6.78', '6.78'], ['0', '0.00'], ['', ''], ['1,5', '1.50']]) {
@@ -55,4 +57,12 @@ test('duplicate release IDs remain ambiguous even when one copy has no price', (
   const result = context.previewPrices(csv);
   assert.deepEqual(JSON.parse(JSON.stringify(result.candidates)), {});
   assert.equal(result.duplicate, 1);
+});
+
+test('manual CD prices restore by their stable manual ID', () => {
+  const id = 'manual-' + 'a'.repeat(32);
+  context.byKey[id] = {};
+  const csv = `Artist,Title,release_id,App Manual ID,Collection Buy Value €\nA,Manual,,${id},"7,50"\n`;
+  assert.deepEqual(JSON.parse(JSON.stringify(context.previewPrices(csv).candidates)), { [id]: '7.50' });
+  assert.equal(context.previewPrices(csv + `A,Manual,,${id},\n`).duplicate, 1);
 });

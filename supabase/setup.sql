@@ -257,7 +257,7 @@ begin
   end if;
   if exists (
     select 1 from pg_catalog.jsonb_each(new_prices) as entry(key, value)
-    where entry.key !~ '^[1-9][0-9]{0,9}$'
+    where entry.key !~ '^([1-9][0-9]{0,9}|manual-[0-9a-f]{32})$'
       or pg_catalog.jsonb_typeof(entry.value) <> 'string'
       or (entry.value #>> '{}') !~ '^[0-9]{1,8}\.[0-9]{2}$'
   ) then
