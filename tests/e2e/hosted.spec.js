@@ -2605,6 +2605,70 @@ test('hybrid SACD barcode lookup, direct preview and cloud reload preserve its C
   await expect(page.locator('#out')).not.toContainText('In A Silent Way');
 });
 
+test('single-layer Japanese SACDs can be found in Add record and survive cloud reload', async ({ page }) => {
+  const payload = collectionPayload(), searches = [];
+  let saved;
+  const release = {
+    ...cdRelease(19465855, 'SACD'),
+    title: 'The Köln Concert', artists: [{ name: 'Keith Jarrett' }],
+    formats: [{ name: 'SACD', qty: '1', descriptions: ['Stereo', 'Album', 'Reissue', 'Remastered'], text: 'SHM-SACD' }],
+    year: 2021, country: 'Japan', labels: [{ name: 'ECM Records', catno: 'UCGU-9059' }],
+    identifiers: [{ type: 'Barcode', value: '4 988031 431153' }]
+  };
+  await seedOwner(page);
+  await mockCloud(page, { owner: true, payload, onSave: value => { saved = value; Object.assign(payload, value); } });
+  await mockCdDiscogs(page, {
+    onSearch: params => searches.push(Object.fromEntries(params)),
+    search: params => {
+      if (params.get('format') === 'Vinyl') return { results: [], pagination: { pages: 0 } };
+      return {
+        results: params.get('page') === '1' ? [
+          { id: 19465856, type: 'release', title: 'Hybrid edition', format: ['SACD', 'Hybrid', 'Stereo'] },
+          { id: 19465857, type: 'release', title: 'Incorrect search metadata', format: ['SACD', 'Stereo'] }
+        ] : [{ id: 19465855, type: 'release', title: 'Keith Jarrett - The Köln Concert', format: ['SACD', 'Stereo', 'Album', 'Reissue', 'Remastered'], country: 'Japan', catno: 'UCGU-9059' }],
+        pagination: { pages: 2 }
+      };
+    },
+    release: id => id === '19465857' ? {
+      ...release, id: 19465857, formats: [{ name: 'SACD', descriptions: ['Hybrid', 'Stereo'] }]
+    } : release
+  });
+  await page.goto('/hosted.html');
+  await expect(page.locator('#cloud-status')).toContainText('Owner signed in');
+  await openAddDialog(page, 'record');
+  await page.locator('#add-url').fill('https://www.discogs.com/es/release/19465855-Keith-Jarrett-The-K%C3%B6ln-Concert');
+  await page.locator('#add-lookup').click();
+  await expect(page.locator('#add-preview')).toContainText('The Köln Concert');
+  await expect(page.locator('#add-submit')).toBeEnabled();
+  await page.locator('#add-barcode').fill('4988031431153');
+  await page.locator('#add-barcode-search').click();
+  await expect(page.locator('.barcode-result')).toHaveCount(1);
+  await page.locator('.barcode-result').click();
+  await expect(page.locator('#add-status')).toContainText('use Add CD');
+  await expect(page.locator('#add-submit')).toBeDisabled();
+  await page.locator('#add-barcode-more').click();
+  await expect(page.locator('.barcode-result')).toHaveCount(2);
+  await expect(page.locator('#add-barcode-more')).toBeHidden();
+  expect(searches.map(({ format, page }) => [format, page])).toEqual([['Vinyl', '1'], ['SACD', '1'], ['SACD', '2']]);
+  expect(searches.every(query => query.barcode === '4988031431153')).toBe(true);
+  await page.locator('.barcode-result[data-release-id="19465855"]').click();
+  await expect(page.locator('#add-preview')).toContainText('SACD, Stereo, Album, Reissue, Remastered');
+  await expect(page.locator('#add-preview')).toContainText('UCGU-9059');
+  await page.locator('#add-submit').click();
+  await expect.poll(() => saved && saved.CSV).toContain('The Köln Concert');
+  await expect(page.locator('#cloud-status')).toContainText('Saved to cloud.');
+  await page.reload();
+  await expect(page.locator('#out .tile')).toHaveCount(2);
+  await expect(page.locator('#out')).toContainText('The Köln Concert');
+  await expect(page.locator('#record-count')).toHaveText('2');
+  await expect(page.locator('#cd-count')).toHaveText('0');
+  await openAddDialog(page, 'record');
+  await page.locator('#add-barcode').fill('4988031431153');
+  await page.locator('#add-barcode-search').click();
+  await page.locator('#add-barcode-more').click();
+  await expect(page.locator('.barcode-result[data-release-id="19465855"]')).toBeDisabled();
+});
+
 test('vinyl barcodes select a pressing, reject CD matches and save bonus-CD sets once', async ({ page }) => {
   const payload = collectionPayload();
   const searches = [];
@@ -2614,7 +2678,7 @@ test('vinyl barcodes select a pressing, reject CD matches and save bonus-CD sets
   await mockCdDiscogs(page, {
     onSearch: params => { searches.push(Object.fromEntries(params)); },
     search: params => {
-      if (params.get('barcode') !== '0077774615225') return { results: [], pagination: { pages: 0 } };
+      if (params.get('barcode') !== '0077774615225' || params.get('format') !== 'Vinyl') return { results: [], pagination: { pages: 0 } };
       return {
         results: params.get('page') === '1' ? [
           { id: 999123, type: 'release', title: 'Already owned pressing', format: ['Vinyl', 'LP'] },
@@ -2639,13 +2703,13 @@ test('vinyl barcodes select a pressing, reject CD matches and save bonus-CD sets
   await expect(page.locator('#cloud-status')).toContainText('Owner signed in');
   await openAddDialog(page, 'record');
   await expect(page.locator('#add-barcode')).toBeFocused();
-  await page.getByRole('textbox', { name: 'Vinyl barcode', exact: true }).fill('invalid');
-  await page.getByRole('button', { name: 'Find vinyl releases', exact: true }).click();
+  await page.getByRole('textbox', { name: 'Record barcode', exact: true }).fill('invalid');
+  await page.getByRole('button', { name: 'Find record releases', exact: true }).click();
   await expect(page.locator('#add-status')).toContainText('digit barcode');
   expect(searches).toHaveLength(0);
   await page.locator('#add-barcode').fill('12345678');
   await page.locator('#add-barcode-search').click();
-  await expect(page.locator('#add-status')).toContainText('No vinyl releases found');
+  await expect(page.locator('#add-status')).toContainText('No vinyl or SACD-only releases found');
   await page.locator('#add-barcode').fill('0 07777-4615225');
   await page.locator('#add-barcode').press('Enter');
   await expect(page.locator('.barcode-result')).toHaveCount(2);
@@ -2656,7 +2720,7 @@ test('vinyl barcodes select a pressing, reject CD matches and save bonus-CD sets
   await page.locator('#add-barcode-more').click();
   await expect(page.locator('.barcode-result')).toHaveCount(3);
   await expect(page.locator('#add-barcode-more')).toBeHidden();
-  expect(searches.every(query => query.format === 'Vinyl')).toBe(true);
+  expect(searches.map(query => query.format)).toEqual(['Vinyl', 'SACD', 'Vinyl', 'SACD', 'Vinyl']);
   expect(searches.at(-1)).toMatchObject({ barcode: '0077774615225', page: '2' });
   await page.locator('.barcode-result[data-release-id="888111"]').click();
   await expect(page.locator('#add-preview')).toContainText('2xVinyl, CD, LP, Album');
@@ -3111,7 +3175,7 @@ test('CD previews reject vinyl, discard changed releases and update folders with
   await page.locator('#add-close').click();
   await openAddDialog(page, 'record');
   await expect(page.locator('#add-barcode-fields')).toBeVisible();
-  await expect(page.getByRole('textbox', { name: 'Vinyl barcode', exact: true })).toBeVisible();
+  await expect(page.getByRole('textbox', { name: 'Record barcode', exact: true })).toBeVisible();
   await page.locator('#add-url').fill('888111');
   await page.locator('#add-lookup').click();
   await expect(page.locator('#add-preview')).toContainText('2xVinyl, Album');

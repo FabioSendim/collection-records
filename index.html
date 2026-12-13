@@ -1476,18 +1476,18 @@ dl.facts .p:hover,.a-timeline .p:hover{text-decoration-color:currentColor}
     <div class="form-hero">
       <button type="button" class="x" id="add-close" aria-label="Close">✕</button>
       <h2 id="add-title">Add a record</h2>
-      <p id="add-record-help">Scan the vinyl barcode with your phone or tablet, or type the digits below. Choose your pressing, then preview and confirm. No camera images leave this device. No barcode? Paste a Discogs release URL — for example <code>https://www.discogs.com/release/15796599</code> — or just the numeric ID. The cover, credits, and tracklist are fetched from Discogs.</p>
+      <p id="add-record-help">Scan the vinyl or SACD-only release's barcode with your phone or tablet, or type the digits below. Choose your edition, then preview and confirm. Hybrid SACDs belong in Add CD. No camera images leave this device. No barcode? Paste a Discogs release URL — for example <code>https://www.discogs.com/release/15796599</code> — or just the numeric ID. The cover, credits, and tracklist are fetched from Discogs.</p>
       <p id="add-cd-help" hidden="">Scan the CD's barcode with your phone or tablet, or type the digits below. Barcodes can match several editions: choose the release that matches your CD, then preview and confirm. No camera images leave this device.</p>
     </div>
     <div class="form-body">
       <div id="add-barcode-fields">
         <div class="fld">
-          <label for="add-barcode">Vinyl barcode</label>
+          <label for="add-barcode">Record barcode</label>
           <input id="add-barcode" type="text" inputmode="numeric" autocomplete="off" spellcheck="false" placeholder="8, 12, 13 or 14 digits">
         </div>
         <div class="barcode-tools">
           <button type="button" class="btn" id="add-scan">Scan with camera</button>
-          <button type="button" class="btn" id="add-barcode-search">Find vinyl releases</button>
+          <button type="button" class="btn" id="add-barcode-search">Find record releases</button>
         </div>
         <div class="barcode-camera" id="add-camera" hidden="">
           <video id="add-video" autoplay="" muted="" playsinline="" aria-label="Barcode camera preview"></video>
@@ -1495,9 +1495,9 @@ dl.facts .p:hover,.a-timeline .p:hover{text-decoration-color:currentColor}
           <button type="button" class="btn" id="add-scan-stop">Stop camera</button>
         </div>
         <p class="status" id="add-camera-status" aria-live="polite"></p>
-        <ul class="barcode-results" id="add-barcode-results" aria-label="Matching vinyl releases"></ul>
+        <ul class="barcode-results" id="add-barcode-results" aria-label="Matching record releases"></ul>
         <button type="button" class="btn" id="add-barcode-more" hidden="">More releases</button>
-        <p class="hint" id="add-barcode-help">No match, or no barcode? You can still paste a Discogs vinyl release URL or ID below.</p>
+        <p class="hint" id="add-barcode-help">No match, or no barcode? You can still paste a Discogs vinyl or SACD-only release URL or ID below.</p>
       </div>
       <div class="fld">
         <label for="add-url">Discogs URL or release ID</label>
@@ -2834,8 +2834,11 @@ async function idbDelete(key){
     var format = String(f||'');
     return /(?:^|[,+;])\s*(?:\d+x)?CD(?:-R)?(?=\s*(?:[,;+]|$))/i.test(format) || hasHybridSacd(format);
   }
+  function hasSacdFormat(f){
+    return /(?:^|[,+;])\s*(?:\d+x)?SACD(?=\s*(?:[,;+]|$))/i.test(String(f||''));
+  }
   function hasHybridSacd(f){
-    return /(?:^|[,+;])\s*(?:\d+x)?SACD(?=\s*(?:[,;+]|$))/i.test(String(f||'')) &&
+    return hasSacdFormat(f) &&
       /(?:^|[,+;])\s*Hybrid(?=\s*(?:[,;+]|$))/i.test(String(f||''));
   }
   function hasVinylFormat(f){
@@ -7113,10 +7116,10 @@ async function idbDelete(key){
     var cd = mode === 'cd';
     $('add-title').textContent = cd ? 'Add a CD' : 'Add a record';
     addDlg.setAttribute('aria-label',cd ? 'Add a CD' : 'Add a record');
-    document.querySelector('label[for="add-barcode"]').textContent = cd ? 'CD barcode' : 'Vinyl barcode';
-    $('add-barcode-search').textContent = cd ? 'Find CD releases' : 'Find vinyl releases';
-    barcodeResults.setAttribute('aria-label',cd ? 'Matching CD releases' : 'Matching vinyl releases');
-    $('add-barcode-help').textContent = 'No match, or no barcode? You can still paste a Discogs ' + (cd ? 'CD' : 'vinyl') + ' release URL or ID below.';
+    document.querySelector('label[for="add-barcode"]').textContent = cd ? 'CD barcode' : 'Record barcode';
+    $('add-barcode-search').textContent = cd ? 'Find CD releases' : 'Find record releases';
+    barcodeResults.setAttribute('aria-label',cd ? 'Matching CD releases' : 'Matching record releases');
+    $('add-barcode-help').textContent = 'No match, or no barcode? You can still paste a Discogs ' + (cd ? 'CD' : 'vinyl or SACD-only') + ' release URL or ID below.';
     $('add-cd-help').hidden = !cd; $('add-record-help').hidden = cd;
     $('add-keep-label').hidden = !cd;
     addPrice.disabled = cloud.enabled && !privatePrices.ready;
@@ -7127,7 +7130,7 @@ async function idbDelete(key){
     requestAnimationFrame(function(){ addBarcode.focus(); });
   }
   function matchesAddFormat(format){
-    return addMode === 'cd' ? isCdFormat(format) : hasVinylFormat(format) && !isCdFormat(format);
+    return addMode === 'cd' ? isCdFormat(format) : (hasVinylFormat(format) || hasSacdFormat(format)) && !isCdFormat(format);
   }
   function normalizedBarcode(value){
     var barcode = String(value||'').replace(/[\s-]/g,'');
@@ -7235,12 +7238,12 @@ async function idbDelete(key){
     var barcode = normalizedBarcode(addBarcode.value);
     if(!barcode){ setAddStatus('Enter an 8, 12, 13 or 14 digit barcode. Spaces and hyphens are allowed.','err'); return; }
     var continuing = more && barcode === searchedBarcode;
-    var formats = addMode === 'cd' ? ['CD','SACD'] : ['Vinyl'];
+    var formats = addMode === 'cd' ? ['CD','SACD'] : ['Vinyl','SACD'];
     if(!continuing){ barcodeResults.textContent = ''; barcodeMore.hidden = true; barcodePages = {}; searchedBarcode = ''; }
     var pending = formats.filter(function(format){
       return !continuing || (barcodePages[format] && barcodePages[format].page < barcodePages[format].pages && barcodePages[format].page < 1000);
     });
-    var epoch = addEpoch, medium = addMode === 'cd' ? 'CD' : 'vinyl';
+    var epoch = addEpoch, medium = addMode === 'cd' ? 'CD' : 'vinyl or SACD-only';
     setAddBusy(true); setAddStatus('Looking up ' + medium + ' releases for ' + barcode + '...',null,true);
     try {
       var results = await Promise.all(pending.map(async function(format){
@@ -7360,8 +7363,8 @@ async function idbDelete(key){
       if(addMode === 'cd' && !isCdFormat(discogsReleaseFormat(release.formats))){
         throw new Error('This release is not a CD by its main format. Choose a CD edition, or use Add record for a vinyl set with a bonus CD.');
       }
-      if(fromBarcode && addMode === 'record' && !matchesAddFormat((release.formats||[]).map(function(f){ return f.name; }).join(', '))){
-        throw new Error('This release is not a vinyl record in Records. Choose a vinyl pressing, or use Add CD for a CD-led set.');
+      if(fromBarcode && addMode === 'record' && !matchesAddFormat(discogsReleaseFormat(release.formats))){
+        throw new Error('This release is not a vinyl record or SACD-only edition in Records. Choose a matching edition, or use Add CD for a CD-led set or hybrid SACD.');
       }
       var r = discogsReleaseToRecord(release), coverWarning = '', sourceHasCover = !!r.img;
       if(r.img){
