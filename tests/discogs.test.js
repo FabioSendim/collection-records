@@ -9,11 +9,15 @@ const html = readFileSync(join(__dirname, '..', 'index.html'), 'utf8');
 const formats = html.slice(html.indexOf('  function hasCdFormat('), html.indexOf('  function scoreLetter('));
 const barcode = html.slice(html.indexOf('  function normalizedBarcode('), html.indexOf('  function stopBarcodeCamera('));
 
-function proxy(token = 'test-token', logs = []) {
+function proxy(token = 'test-token', logs = [], quotaError) {
   const requests = [];
   const context = {
     exports: {}, process: { env: { DISCOGS_TOKEN: token } }, URL, Buffer,
     require: name => {
+      if (name === '../lib/server-limits.js') return {
+        ...require('../netlify/lib/server-limits.js'),
+        consumeQuota: async () => { if (quotaError) throw quotaError; }
+      };
       assert.equal(name, '../lib/owner-auth.js');
       return { authorizeOwner: async () => null };
     },
@@ -24,8 +28,29 @@ function proxy(token = 'test-token', logs = []) {
     }
   };
   runInNewContext(source, context);
-  return { handler: context.exports.handler, requests };
+  return { handler: context.exports.handler, requests, context };
 }
+
+test('Discogs quota denial prevents upstream work and supplies a retry time', async () => {
+  const { handler, requests } = proxy('test-token', [], Object.assign(new Error('Daily quota reached'), { status: 429, retryAfter: 3600 }));
+  const result = await handler({ queryStringParameters: { id: '123' } });
+  assert.equal(result.statusCode, 429);
+  assert.equal(result.headers['Retry-After'], '3600');
+  assert.equal(requests.length, 0);
+});
+
+test('Discogs and image deadline failures return an explicit timeout', async () => {
+  const { handler, context } = proxy();
+  context.fetch = async (url, options) => {
+    assert.ok(options.signal);
+    throw new DOMException('Timed out', 'TimeoutError');
+  };
+  for (const query of [{ id: '123' }, { img: 'https://i.discogs.com/cover.jpg' }]) {
+    const result = await handler({ queryStringParameters: query });
+    assert.equal(result.statusCode, 504);
+    assert.match(JSON.parse(result.body).error, /timed out/);
+  }
+});
 
 test('Discogs function logs failed requests without request data', async () => {
   const logs = [];

@@ -25,4 +25,4 @@ async function authorizeOwner(headers) {
   }
 }
 
-module.exports = { authorizeOwner };
+module.exports = { authorizeOwner, SUPABASE_URL, PUBLISHABLE_KEY };

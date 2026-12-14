@@ -13,7 +13,7 @@ const albums = Array.from({ length: 12 }, (_, i) => ({ artist: 'Artist ' + i, ti
 const generated = (body, statusCode = 200) => ({ statusCode, body: JSON.stringify(body) });
 
 function fixture() {
-  const entries = new Map(), requests = [], writes = [], errors = [];
+  const entries = new Map(), requests = [], writes = [], errors = [], quotas = [];
   let now = Date.now(), generations = 0;
   const clone = (value) => JSON.parse(JSON.stringify(value));
   const store = {
@@ -44,6 +44,10 @@ function fixture() {
     process: { env: { GEMINI_API_KEY: 'test-key', URL: 'https://crate.netlify.app' } },
     Date: class extends Date { static now() { return now; } },
     URL, AbortSignal,
+    limits: { consumeQuota: async (headers, service) => {
+      quotas.push(service);
+      if (context.quotaError) throw context.quotaError;
+    } },
     console: { error: (...args) => errors.push(args) },
     fetch: async (url, options) => {
       requests.push({ url: String(url), options });
@@ -57,7 +61,7 @@ function fixture() {
     "const { discover } = require('../functions/summary');" + jobLogic +
     'module.exports = { start, status, run, cleanup, validJobId };', context);
   return {
-    jobs: module.exports, entries, store, context, requests, writes, errors,
+    jobs: module.exports, entries, store, context, requests, writes, errors, quotas,
     advance(ms) { now += ms; },
     get generations() { return generations; }
   };
@@ -85,6 +89,25 @@ test('submission queues work without generating and status exposes no clues', as
   assert.equal(completed.status, 'complete');
   assert.equal(completed.recommendations.length, 12);
   assert.equal(f.entries.get(job.jobId).data.keys, undefined);
+  assert.deepEqual(f.quotas, ['ai'], 'submission reserves quota; the worker does not charge it twice');
+});
+
+test('Discovery quota denial creates neither a job nor a background invocation', async () => {
+  const f = fixture();
+  f.context.quotaError = Object.assign(new Error('AI daily quota reached'), { status: 429, retryAfter: 600 });
+  await assert.rejects(f.jobs.start(['jazz']), error => error.status === 429);
+  assert.equal(f.entries.size, 0);
+  assert.equal(f.requests.length, 0);
+});
+
+test('legacy queued jobs surface quota denial before calling Gemini', async () => {
+  const f = fixture(), jobId = (Date.now() + 600000) + '-' + 'd'.repeat(48);
+  f.entries.set(jobId, { data: { status: 'queued', keys: ['jazz'], createdAt: Date.now() } });
+  f.context.quotaError = Object.assign(new Error('AI quota reached. Retry in 600 seconds.'), { status: 429 });
+  await f.jobs.run(jobId);
+  assert.equal(f.generations, 0);
+  assert.deepEqual(f.quotas, ['ai']);
+  assert.equal((await f.jobs.status(jobId)).error, 'AI quota reached. Retry in 600 seconds.');
 });
 
 test('favourites reach generation and are removed from completed jobs', async () => {
@@ -199,6 +222,11 @@ test('public endpoint validates input, protects origin, and reports storage fail
   const failure = await handler(request({ keys: ['jazz'] }));
   assert.equal(failure.status, 503);
   assert.match((await failure.json()).error, /Could not start background/);
+  jobs.start.mock.mockImplementation(async () => { throw Object.assign(new Error('AI quota reached'), { status: 429, retryAfter: 600 }); });
+  const limited = await handler(request({ keys: ['jazz'] }));
+  assert.equal(limited.status, 429);
+  assert.equal(limited.headers.get('retry-after'), '600');
+  assert.match((await limited.json()).error, /AI quota/);
   jobs.status.mock.mockImplementation(async () => { throw new Error('Blobs unavailable'); });
   const unavailable = await handler(new Request('https://crate.test/.netlify/functions/discovery?job=' + jobId));
   assert.equal(unavailable.status, 503);
@@ -211,6 +239,7 @@ test('submission, worker and polling integrate with the real local Netlify Blobs
     assert.equal(new Headers(headers).get('authorization'), 'Bearer test-owner');
     return null;
   });
+  t.mock.method(require('../netlify/lib/server-limits.js'), 'consumeQuota', async () => {});
   const { mkdtemp, rm } = require('node:fs/promises');
   const { tmpdir } = require('node:os');
   const { BlobsServer } = require('@netlify/blobs/server');

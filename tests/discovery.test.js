@@ -5,6 +5,7 @@ const { join } = require('node:path');
 const { Script, runInNewContext } = require('node:vm');
 const { handler, discover } = require('../netlify/functions/summary');
 const auth = require('../netlify/lib/owner-auth.js');
+const limits = require('../netlify/lib/server-limits.js');
 const generate = (keys) => discover(process.env.GEMINI_API_KEY, keys);
 
 const albums = Array.from({ length: 12 }, (_, i) => ({
@@ -25,12 +26,15 @@ const response = (data, status = 200) => ({ ok: status === 200, status, json: as
 async function withAI(run) {
   const originalFetch = global.fetch, originalKey = process.env.GEMINI_API_KEY;
   const originalAuth = auth.authorizeOwner;
+  const originalQuota = limits.consumeQuota;
   auth.authorizeOwner = async () => null;
+  limits.consumeQuota = async () => {};
   process.env.GEMINI_API_KEY = 'test-key';
   global.fetch = async () => response(answer());
   try { await run(); } finally {
     global.fetch = originalFetch;
     auth.authorizeOwner = originalAuth;
+    limits.consumeQuota = originalQuota;
     if (originalKey === undefined) delete process.env.GEMINI_API_KEY;
     else process.env.GEMINI_API_KEY = originalKey;
   }
@@ -219,8 +223,57 @@ test('surfaces network and timeout failures', async () => withAI(async () => {
   for (const name of ['Error', 'TimeoutError']) {
     global.fetch = async () => { const err = new Error('Network unavailable'); err.name = name; throw err; };
     const result = await generate(['jazz']);
-    assert.equal(result.statusCode, 502);
+    assert.equal(result.statusCode, name === 'TimeoutError' ? 504 : 502);
     assert.match(JSON.parse(result.body).error, name === 'TimeoutError' ? /timed out/ : /Network unavailable/);
+  }
+}));
+
+test('summary quota denial prevents upstream requests and preserves the retry deadline', async () => withAI(async () => {
+  limits.consumeQuota = async () => { throw Object.assign(new Error('AI quota reached'), { status: 429, retryAfter: 600 }); };
+  let calls = 0;
+  global.fetch = async () => { calls++; throw new Error('Unexpected request'); };
+  const result = await handler(event({ artist: 'Mock', title: 'Album' }));
+  assert.equal(result.statusCode, 429);
+  assert.equal(result.headers['Retry-After'], '600');
+  assert.equal(calls, 0);
+}));
+
+test('summary aborts exactly at its 45-second request deadline', async (t) => withAI(async () => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  t.mock.method(AbortSignal, 'timeout', ms => {
+    const controller = new AbortController();
+    setTimeout(() => controller.abort(new DOMException('Timed out', 'TimeoutError')), ms);
+    return controller.signal;
+  });
+  global.fetch = async (url, options) => new Promise((resolve, reject) => {
+    options.signal.addEventListener('abort', () => reject(options.signal.reason), { once: true });
+  });
+  let finished = false;
+  const pending = handler(event({ artist: 'Mock', title: 'Album' })).then(result => { finished = true; return result; });
+  await new Promise(setImmediate);
+  t.mock.timers.tick(44999);
+  await Promise.resolve();
+  assert.equal(finished, false);
+  t.mock.timers.tick(1);
+  const result = await pending;
+  assert.equal(result.statusCode, 504);
+  assert.match(JSON.parse(result.body).error, /timed out/);
+}));
+
+test('summary and Discovery preserve upstream quota retry headers', async () => withAI(async () => {
+  global.fetch = async () => ({ ...response({ error: { message: 'Provider quota reached' } }, 429),
+    headers: new Headers({ 'Retry-After': '37' }) });
+  for (const result of [await handler(event({ artist: 'Mock', title: 'Album' })), await generate(['jazz'])]) {
+    assert.equal(result.statusCode, 429);
+    assert.equal(result.headers['Retry-After'], '37');
+  }
+}));
+
+test('deadline failures while reading AI response bodies are not mistaken for incomplete summaries', async () => withAI(async () => {
+  global.fetch = async () => ({ ok: true, status: 200, json: async () => { throw new DOMException('Body timed out', 'AbortError'); } });
+  for (const result of [await handler(event({ artist: 'Mock', title: 'Album' })), await generate(['jazz'])]) {
+    assert.equal(result.statusCode, 504);
+    assert.match(JSON.parse(result.body).error, /timed out/);
   }
 }));
 
@@ -256,8 +309,8 @@ test('background generation still aborts a stalled upstream request', async (t) 
   const pending = generate(['jazz']);
   t.mock.timers.tick(120000);
   const result = await pending;
-  assert.equal(result.statusCode, 502);
-  assert.match(JSON.parse(result.body).error, /Discovery timed out/);
+  assert.equal(result.statusCode, 504);
+  assert.match(JSON.parse(result.body).error, /timed out/);
 }));
 
 const jobId = '1999999999999-' + 'a'.repeat(48);

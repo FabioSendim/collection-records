@@ -1604,7 +1604,7 @@ body.collection-locked > .wrap{display:none}
     <div class="form-hero">
       <button type="button" class="x" id="export-close" aria-label="Close">✕</button>
       <h2>Export as CSV</h2>
-      <p>The CSV follows the Discogs collection export columns and carries your edits and an <code>App Last Modified</code> column. Owner exports also contain private purchase prices: keep backups private. Restore prices separately under Private prices below. CSV exports do not include the wishlist; owner HTML backups do.</p>
+      <p>The CSV follows the Discogs collection export columns and carries your edits and an <code>App Last Modified</code> column. Owner exports also contain private purchase prices: keep backups private. Collection imports save included prices together with the records; Private prices below imports only prices. CSV exports do not include the wishlist; owner HTML backups do.</p>
     </div>
     <div class="form-body">
       <p class="status" id="export-status" aria-live="polite"></p>
@@ -2672,7 +2672,7 @@ async function idbDelete(key){
         rows = await cloudRequest('/rest/v1/collection_state?id=eq.true&select=version,payload',{},true);
         await Promise.all(Object.keys(privateRestore).map(async function(key){
           privateRows[key] = key === 'journal' ? [await cloudRequest('/rest/v1/rpc/export_collection_journal',{method:'POST',body:'{}'},true)] :
-            await cloudRequest('/rest/v1/collection_'+key+'?id=eq.true&select=version,items',{},true);
+            await cloudRequest('/rest/v1/collection_'+key+'?id=eq.true&select=version,'+(key === 'prices' ? 'prices' : 'items'),{},true);
         }));
       } catch(checkError){
         throw new Error('Restore status could not be verified. Reload before retrying: '+checkError.message);
@@ -2683,7 +2683,9 @@ async function idbDelete(key){
         var saved = privateRows[key], wanted = privateRestore[key];
         matches = matches && Array.isArray(saved) && saved.length === 1 &&
           saved[0].version === wanted.expected_version + 1 &&
-          (key === 'journal' ? journalJSON(saved[0].items) === journalJSON(wanted.items) : stableCloudJSON(saved[0].items) === stableCloudJSON(wanted.items));
+          (key === 'journal' ? journalJSON(saved[0].items) === journalJSON(wanted.items) :
+            key === 'prices' ? stableCloudJSON(saved[0].prices) === stableCloudJSON(wanted.prices) :
+            stableCloudJSON(saved[0].items) === stableCloudJSON(wanted.items));
       });
       if(matches) return rows[0];
       if(rows[0].version === expectedVersion) throw err;
@@ -2691,12 +2693,25 @@ async function idbDelete(key){
       conflict.code = '40001'; throw conflict;
     }
   }
-  async function cloudRestore(data){
+  async function cloudRestore(data, priceRestore){
     if(cloud.saving || privatePrices.busy || wishlistBusy || favouritesBusy || journalBusy)
       throw new Error('Wait for the current save before importing.');
-    wishlistBusy = favouritesBusy = journalBusy = true;
+    privatePrices.busy = wishlistBusy = favouritesBusy = journalBusy = true;
     try {
       var replacement = JSON.parse(JSON.stringify(data)), privateRestore = {};
+      if(priceRestore === undefined){
+        var prices = backupPrices(replacement.CSV);
+        priceRestore = prices === null ? null : {prices:prices};
+      }
+      if(priceRestore){
+        privateRestore.prices = JSON.parse(JSON.stringify(priceRestore));
+        if(privateRestore.prices.expected_version === undefined){
+          var priceRows = await cloudRequest('/rest/v1/collection_prices?id=eq.true&select=version',{},true);
+          if(!Array.isArray(priceRows) || priceRows.length !== 1 || !Number.isInteger(priceRows[0].version) || priceRows[0].version < 0)
+            throw new Error('Private prices storage is unavailable. Run the updated Supabase setup SQL.');
+          privateRestore.prices.expected_version = priceRows[0].version;
+        }
+      }
       await Promise.all(['wishlist','favourites','journal'].map(async function(key){
         var field = 'private'+key[0].toUpperCase()+key.slice(1);
         if(!Object.prototype.hasOwnProperty.call(replacement.META,field)) return;
@@ -2707,7 +2722,7 @@ async function idbDelete(key){
         delete replacement.META[field];
       }));
       await cloudSave(replacement,privateRestore);
-    } finally { wishlistBusy = favouritesBusy = journalBusy = false; }
+    } finally { privatePrices.busy = wishlistBusy = favouritesBusy = journalBusy = false; }
   }
   async function restoreAutomaticBackup(id){
     if(!cloudCanEdit() || cloud.dirty || cloud.saving || privatePrices.busy || wishlistBusy || favouritesBusy || journalBusy)
@@ -2817,6 +2832,11 @@ async function idbDelete(key){
       if(Array.isArray(row)) row = row[0];
       if(!row || row.version !== cloud.version + 1) throw new Error('Cloud save returned an invalid version.');
       cloud.version = row.version; cloud.published = true; cloud.baseline = written.payload;
+      if(privateRestore && privateRestore.prices){
+        privatePrices.version = privateRestore.prices.expected_version + 1;
+        privatePrices.values = privateRestore.prices.prices;
+        recs.forEach(function(r){ r.buy = privatePrices.values[mediaStorageKey(r)] || ''; });
+      }
       if(generation === cloud.generation){
         await htmlBackupStore('delete',null,cloud.pendingKey);
         if(generation === cloud.generation){
@@ -8020,6 +8040,25 @@ async function idbDelete(key){
     });
     return {candidates:candidates,invalid:invalid,unmatched:unmatched,duplicate:duplicate,existing:existing,issues:issues};
   }
+  function backupPrices(text){
+    var header = parseCSV(text)[0] || [];
+    var columns = header.filter(function(h){ return /^collection buy value/i.test(trim(h)); }).length;
+    if(!columns) return null;
+    if(columns !== 1) throw new Error('The backup must have exactly one Collection Buy Value column.');
+    var values = {};
+    parseTable(text).rows.forEach(function(row){
+      if(!trim(row.buy)) return;
+      if(!trim(row.a) || !trim(row.t)) throw new Error('A priced backup row has no artist or title.');
+      var id = trim(row.id) || manualId(row.xc);
+      if(!/^(?:[1-9]\d{0,9}|manual-[0-9a-f]{32})$/.test(id))
+        throw new Error('A purchase price has no valid release or manual ID.');
+      var value = normalizePrice(row.buy);
+      if(Object.prototype.hasOwnProperty.call(values,id) && values[id] !== value)
+        throw new Error('Conflicting purchase prices for release ' + id + '. No changes were imported.');
+      values[id] = value;
+    });
+    return values;
+  }
   function pricePreviewMessage(preview){
     var message = Object.keys(preview.candidates).length + ' prices ready to import.\n' +
       preview.existing + ' already have a price.\n' +
@@ -8115,7 +8154,8 @@ async function idbDelete(key){
     if(!cloudCanEdit()) return;
     var parsed;
     var rows;
-    try { parsed = parseTable(text); rows = parsed.rows.map(makeRecord).filter(Boolean); }
+    var importedPrices;
+    try { parsed = parseTable(text); rows = parsed.rows.map(makeRecord).filter(Boolean); importedPrices = cloud.enabled ? backupPrices(text) : null; }
     catch(e){ notify('That CSV could not be imported: ' + e.message, null, true); return; }
     if(!rows.length){ notify('No records found in ' + name + '.', null, true); return; }
     var hasMt = rows.some(function(r){ return r.mt; });
@@ -8131,31 +8171,44 @@ async function idbDelete(key){
       }
     });
     var msg = 'Import ' + collectionSummary(rows) + ' from "' + name + '"?\n\n';
-    if(cloud.enabled && rows.some(function(row){ return !!trim(row.buy); })){
-      msg += '• Purchase prices are not imported here. Use Export CSV → Private prices → Import purchase prices separately.\n';
+    if(importedPrices && Object.keys(importedPrices).length){
+      msg += '• ' + Object.keys(importedPrices).length + ' purchase prices will be imported privately with the collection. Blank prices keep existing values.\n';
     }
     if(added) msg += '• ' + added + ' not in this browser yet will be added\n';
     if(hasMt) msg += '• ' + newer + ' changed more recently in the file will update this browser\n';
     else msg += '• This file has no "App Last Modified" column, so it is treated as newer than the built-in data\n';
     if(!confirm(msg)) return;
+    var useFileEdits = false;
     if(conflicts.length){
       var keep = confirm(conflicts.length + ' record' + (conflicts.length === 1 ? ' has' : 's have') +
         ' a folder, score, note, play count, recording date or jazz classification edited in this browser that differs from the file.\n\n' +
         'OK = keep this browser\'s edits\nCancel = use the values from the file');
-      if(!keep) conflicts.forEach(function(k){ delete edits[k]; });
+      useFileEdits = !keep;
+      if(useFileEdits && !cloud.enabled) conflicts.forEach(function(k){ delete edits[k]; });
     }
     if(cloud.enabled){
       if(cloud.saving){ notify('Wait for the current cloud save before importing.',null,true); return; }
+      var priceRestore = null;
+      if(importedPrices && Object.keys(importedPrices).length){
+        if(!privatePrices.ready){ notify('Private prices are unavailable. No records were imported.',null,true); return; }
+        var existingPrices = Object.keys(importedPrices).filter(function(id){ return Object.prototype.hasOwnProperty.call(privatePrices.values,id); });
+        if(existingPrices.length && !confirm(existingPrices.length + ' matching releases already have a purchase price.\n\nOK = replace those prices from the file.\nCancel = keep existing prices.')){
+          existingPrices.forEach(function(id){ delete importedPrices[id]; });
+        }
+        if(Object.keys(importedPrices).length) priceRestore = {
+          expected_version:privatePrices.version,prices:Object.assign({},privatePrices.values,importedPrices)
+        };
+      }
       var merged = new Map(recs.map(function(record){ return [record.key,record]; }));
       rows.forEach(function(row){
-        var current = merged.get(row.key), localEdit = edits[editKey(row)];
+        var current = merged.get(row.key), localEdit = useFileEdits && conflicts.indexOf(editKey(row)) >= 0 ? null : edits[editKey(row)];
         if(localEdit && !(row.mt && row.mt >= localEdit.t)) return;
         if(!current || (row.mt || '') >= (current.mt || '') || !hasMt) merged.set(row.key,row);
       });
       var snapshot = cloudSnapshot();
       snapshot.CSV = recordsToCSV(Array.from(merged.values()));
       snapshot.USER_KEYS = Array.from(new Set(snapshot.USER_KEYS.concat(rows.filter(function(row){ return !byKey[row.key]; }).map(function(row){ return row.key; }))));
-      try { await cloudSave(snapshot); location.reload(); }
+      try { if(priceRestore) await cloudRestore(snapshot,priceRestore); else await cloudSave(snapshot); location.reload(); }
       catch(err){ console.error('Cloud CSV import failed:',err); }
       return;
     }
@@ -8273,7 +8326,7 @@ async function idbDelete(key){
     });
     var rows = parseTable(backup.CSV).rows.map(makeRecord).filter(Boolean);
     if(!rows.length) throw new Error('No records found in this HTML backup.');
-    return {data:backup,count:rows.length};
+    return {data:backup,count:rows.length,prices:backupPrices(backup.CSV)};
   }
   var importHTMLFile = $('import-html-file');
   $('import-html-btn').addEventListener('click',function(){ flushNotes(); importHTMLFile.value = ''; importHTMLFile.click(); });
@@ -8289,11 +8342,12 @@ async function idbDelete(key){
         (hasWishlist ? '\n\nThis also replaces your ' + (cloud.enabled ? 'private cloud' : 'local') + ' wishlist with the one in the backup.' : '\n\nThis older backup does not contain a wishlist; your wishlist will not be changed.') +
         (hasFavourites ? '\n\nThis also replaces your ' + (cloud.enabled ? 'private cloud' : 'local') + ' favourites with the ones in the backup.' : '\n\nThis backup does not contain favourites; your favourites will not be changed.') +
         (hasJournal ? '\n\nThis also replaces your ' + (cloud.enabled ? 'private cloud' : 'local') + ' listening journal with the one in the backup.' : '\n\nThis backup does not contain a listening journal; your journal will not be changed.') +
-        (cloud.enabled ? '\n\nPrivate prices in this HTML backup are not restored automatically. Select this file separately under Export CSV → Private prices → Import purchase prices.' : '') +
+        (cloud.enabled ? parsed.prices === null ? '\n\nThis older backup has no purchase-price column; private prices will not be changed.' :
+          '\n\nThis also replaces your private purchase prices with the backup values, including clearing prices absent from the backup.' : '') +
         '\n\nSave an HTML backup first if you want to keep your current collection.')) return;
       if(cloud.enabled){
         if(!confirm('This will also REPLACE your private cloud collection for every device. Continue?')) return;
-        await cloudRestore(parsed.data);
+        await cloudRestore(parsed.data,parsed.prices === null ? null : {prices:parsed.prices});
         location.reload();
         return;
       }

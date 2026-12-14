@@ -11,6 +11,7 @@ const DEFAULT_MODEL = 'gemini-3.5-flash-lite';
 const DEFAULT_DISCOVERY_MODEL = 'gemini-3.8-flash';
 const UA = 'RecordsCollection/2.0';
 const auth = require('../lib/owner-auth.js');
+const limits = require('../lib/server-limits.js');
 
 async function handleSummary(event) {
   if (event.httpMethod !== 'POST') return json(405, { error: 'Method not allowed' });
@@ -28,6 +29,9 @@ async function handleSummary(event) {
   const artist = clip(req.artist, 200), title = clip(req.title, 200), year = clip(req.year, 10);
   const id = /^\d{1,10}$/.test(String(req.id || '')) ? String(req.id) : '';
   if (!artist || !title) return json(400, { error: 'artist and title are required' });
+  const deadline = limits.requestSignal(45000);
+  try { await limits.consumeQuota(event.headers, 'ai', deadline); }
+  catch (err) { return limits.errorResponse(err); }
 
   const validYear = value => Number.isInteger(value) && value >= 1900 && value <= new Date().getFullYear();
   const date = req.recordingYears;
@@ -49,7 +53,10 @@ async function handleSummary(event) {
     try {
       const headers = { 'User-Agent': UA, Accept: 'application/json' };
       if (process.env.DISCOGS_TOKEN) headers.Authorization = 'Discogs token=' + process.env.DISCOGS_TOKEN;
-      const r = await fetch('https://api.discogs.com/releases/' + id, { headers });
+      await limits.consumeQuota(event.headers, 'discogs', deadline);
+      const r = await fetch('https://api.discogs.com/releases/' + id, {
+        headers, signal: limits.requestSignal(8000, deadline)
+      });
       if (r.ok) {
         const release = await r.json();
         genres = (Array.isArray(release.genres) ? release.genres : []).slice(0, 8)
@@ -86,8 +93,9 @@ async function handleSummary(event) {
         addCredits(release.extraartists);
         addTracks(release.tracklist, '', 0);
         if (/^\d{1,10}$/.test(String(release.master_id || ''))) {
+          await limits.consumeQuota(event.headers, 'discogs', deadline);
           const master = await fetch('https://api.discogs.com/masters/' + release.master_id, {
-            headers, signal: AbortSignal.timeout(4000)
+            headers, signal: limits.requestSignal(4000, deadline)
           });
           if (master.ok) {
             const data = await master.json();
@@ -122,6 +130,7 @@ ${JSON.stringify(albumData)}`;
   try {
     const res = await fetch('https://generativelanguage.googleapis.com/v1beta/models/' + model + ':generateContent', {
       method: 'POST',
+      signal: deadline,
       headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key },
       body: JSON.stringify({
         contents: [{ parts: [{ text: prompt }] }],
@@ -134,10 +143,15 @@ ${JSON.stringify(albumData)}`;
         }
       })
     });
-    const data = await res.json().catch(() => ({}));
+    let data;
+    try { data = await res.json(); }
+    catch (err) {
+      if (res.ok || err.name === 'TimeoutError' || err.name === 'AbortError') throw err;
+      return limits.upstreamErrorResponse(res, 'Gemini HTTP ' + res.status);
+    }
     if (!res.ok || data.error) {
       const msg = (data.error && data.error.message) || 'Gemini HTTP ' + res.status;
-      return json(res.status === 429 ? 429 : 502, { error: msg });
+      return limits.upstreamErrorResponse(res, msg);
     }
     const candidate = data.candidates && data.candidates[0];
     if (!candidate || (candidate.finishReason && candidate.finishReason !== 'STOP')) {
@@ -154,7 +168,7 @@ ${JSON.stringify(albumData)}`;
       paragraph.replace(/\*+([^*\n]+)\*+/g, '$1').replace(/\s*\n+\s*/g, ' ').trim()).join('\n\n');
     return json(200, { text, styles });
   } catch (err) {
-    return json(502, { error: String((err && err.message) || err) });
+    return limits.errorResponse(err);
   }
 }
 
@@ -218,9 +232,7 @@ async function discover(key, keys, favourites) {
     });
     const data = await res.json();
     if (!res.ok || data.error) {
-      return json(res.status === 429 ? 429 : 502, {
-        error: (data.error && data.error.message) || 'Gemini HTTP ' + res.status
-      });
+      return limits.upstreamErrorResponse(res, (data.error && data.error.message) || 'Gemini HTTP ' + res.status);
     }
     const candidate = data.candidates && data.candidates[0];
     if (!candidate || candidate.finishReason !== 'STOP') return json(502, { error: 'Discovery returned an incomplete answer. Please try again.' });
@@ -238,7 +250,7 @@ async function discover(key, keys, favourites) {
     if (new Set(recommendations.map(identity)).size !== 12) return json(502, { error: 'Discovery returned duplicate albums. Please try again.' });
     return json(200, { recommendations });
   } catch (err) {
-    return json(502, { error: err && err.name === 'TimeoutError' ? 'Discovery timed out. Please try again.' : String((err && err.message) || err) });
+    return limits.errorResponse(err);
   }
 }
 

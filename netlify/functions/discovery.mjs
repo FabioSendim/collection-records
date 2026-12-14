@@ -1,6 +1,7 @@
 import jobs from '../lib/discovery-jobs.mjs';
 import summary from './summary.js';
 import auth from '../lib/owner-auth.js';
+import limits from '../lib/server-limits.js';
 
 function json(status, body) {
   return Response.json(body, { status, headers: { 'Cache-Control': 'no-store' } });
@@ -40,6 +41,10 @@ async function handleRequest(request) {
     return json(202, await jobs.start(body.keys, body.favourites, request.headers.get('authorization')));
   } catch (err) {
     console.error('Could not queue Discovery:', err);
+    if (err.status) {
+      const failure = limits.errorResponse(err);
+      return new Response(failure.body, { status: failure.statusCode, headers: failure.headers });
+    }
     return json(503, { error: 'Could not start background Discovery. Check the Netlify function logs and Blobs configuration.' });
   }
 }

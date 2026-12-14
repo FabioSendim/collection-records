@@ -21,7 +21,7 @@ export default async function (request) {
     return;
   }
   const startedAt = Date.now();
-  await jobs.run(body.jobId);
+  await jobs.run(body.jobId, request.headers);
   console.info(JSON.stringify({
     event: 'netlify_function_complete',
     function: 'discovery-background',

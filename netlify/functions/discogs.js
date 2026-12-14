@@ -9,6 +9,7 @@
 
 const UA = 'RecordsCollection/2.0';
 const auth = require('../lib/owner-auth.js');
+const limits = require('../lib/server-limits.js');
 const IMG_HOSTS = /^(i\.discogs\.com|img\.discogs\.com|upload\.wikimedia\.org|(www\.|r2\.)?theaudiodb\.com)$/i;
 
 async function handleRequest(event) {
@@ -21,7 +22,7 @@ async function handleRequest(event) {
   const token = process.env.DISCOGS_TOKEN || '';
 
   if (p.status) return json(200, { discogsToken: !!token, ai: !!process.env.GEMINI_API_KEY });
-  if (p.img) return proxyImage(p.img);
+  if (p.img) return proxyImage(p.img, event.headers);
 
   let path;
   if (p.id) {
@@ -58,13 +59,14 @@ async function handleRequest(event) {
   if (token) headers.Authorization = 'Discogs token=' + token;
 
   try {
-    const res = await fetch('https://api.discogs.com' + path, { headers });
+    await limits.consumeQuota(event.headers, 'discogs');
+    const res = await fetch('https://api.discogs.com' + path, { headers, signal: limits.requestSignal(10000) });
     const out = { 'Content-Type': 'application/json', 'Cache-Control': res.ok ? 'public, max-age=86400' : 'no-store' };
     const ra = res.headers.get('retry-after');
     if (ra) out['Retry-After'] = ra;
     return { statusCode: res.status, headers: out, body: await res.text() };
   } catch (err) {
-    return json(502, { error: String((err && err.message) || err) });
+    return limits.errorResponse(err);
   }
 }
 
@@ -88,13 +90,18 @@ exports.handler = async function (event) {
   }
 };
 
-async function proxyImage(raw) {
+async function proxyImage(raw, headers) {
   let u;
   try { u = new URL(raw); } catch (e) { return json(400, { error: 'Bad image URL' }); }
   if (u.protocol !== 'https:' || !IMG_HOSTS.test(u.hostname)) return json(400, { error: 'Image host not allowed' });
   try {
-    const res = await fetch(u.toString(), { headers: { 'User-Agent': UA } });
-    if (!res.ok) return json(res.status, { error: 'Upstream HTTP ' + res.status });
+    await limits.consumeQuota(headers, 'images');
+    const res = await fetch(u.toString(), { headers: { 'User-Agent': UA }, signal: limits.requestSignal(15000) });
+    if (!res.ok) {
+      const result = limits.upstreamErrorResponse(res, 'Upstream HTTP ' + res.status);
+      result.statusCode = res.status;
+      return result;
+    }
     const ct = res.headers.get('content-type') || 'image/jpeg';
     if (!/^image\//i.test(ct)) return json(415, { error: 'Not an image' });
     const buf = Buffer.from(await res.arrayBuffer());
@@ -106,7 +113,7 @@ async function proxyImage(raw) {
       isBase64Encoded: true
     };
   } catch (err) {
-    return json(502, { error: String((err && err.message) || err) });
+    return limits.errorResponse(err);
   }
 }
 

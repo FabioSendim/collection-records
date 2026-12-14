@@ -194,6 +194,21 @@ test('an ambiguous atomic restore verifies every restored category', async () =>
   await assert.rejects(context.cloudRestoreCommit({ CSV: 'restored' }, 7, restore), err => err.code === '40001');
 });
 
+test('lost complete-import responses require private price confirmation too', async () => {
+  let prices = { 123: '0.00' };
+  const context = { cloudRequest: async path => {
+    if (path.includes('/rpc/')) throw new Error('response lost');
+    if (path.includes('collection_state')) return [{ version: 8, payload: { CSV: 'restored' } }];
+    assert.ok(path.includes('select=version,prices'));
+    return [{ version: 3, prices }];
+  } };
+  runInNewContext(commitCode, context);
+  const restore = { prices: { expected_version: 2, prices: { 123: '0.00' } } };
+  assert.equal((await context.cloudRestoreCommit({ CSV: 'restored' }, 7, restore)).version, 8);
+  prices = { 123: '9.00' };
+  await assert.rejects(context.cloudRestoreCommit({ CSV: 'restored' }, 7, restore), error => error.code === '40001');
+});
+
 test('retrying a failed restore keeps its original collection and transaction data', async () => {
   const attempts = [];
   const context = {
@@ -201,6 +216,7 @@ test('retrying a failed restore keeps its original collection and transaction da
     cloudCanEdit: () => true, cloudSnapshot: () => ({ CSV: 'old displayed collection' }),
     cloudStatus() {}, cloudSaveError() {}, cloudPersist: async () => {}, htmlBackupStore: async () => {},
     $: () => ({}), clearTimeout() {}, setTimeout: () => 1,
+    privatePrices: { version: 0, values: {} }, recs: [],
     cloudWrite: async (data, version, restore) => {
       attempts.push({ data, restore });
       if (attempts.length === 1) throw new Error('offline');
@@ -208,12 +224,16 @@ test('retrying a failed restore keeps its original collection and transaction da
     }
   };
   runInNewContext(html.slice(html.indexOf('  async function cloudSave('), html.indexOf('  function $(id)')), context);
-  const backup = { CSV: 'restored collection' }, restore = { journal: { expected_version: 0, items: [] } };
+  const backup = { CSV: 'restored collection' }, restore = {
+    journal: { expected_version: 0, items: [] }, prices: { expected_version: 0, prices: { 123: '0.00' } }
+  };
   await assert.rejects(context.cloudSave(backup, restore), /offline/);
   await context.cloudSave();
   assert.equal(attempts[1].data, backup);
   assert.equal(attempts[1].restore, restore);
   assert.equal(context.cloud.pendingRestore, null);
+  assert.equal(context.privatePrices.version, 1);
+  assert.deepEqual(context.privatePrices.values, { 123: '0.00' });
 });
 
 test('atomic play saves retain the small metadata-delta upload', async () => {

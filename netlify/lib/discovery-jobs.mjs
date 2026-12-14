@@ -1,6 +1,7 @@
 import { randomBytes } from 'node:crypto';
 import { getStore } from '@netlify/blobs';
 import summary from '../functions/summary.js';
+import limits from './server-limits.js';
 
 const { discover } = summary;
 
@@ -19,12 +20,13 @@ async function start(keys, favourites, authorization) {
   if (!process.env.GEMINI_API_KEY) throw new Error('GEMINI_API_KEY is not set on the server');
   if (!process.env.URL) throw new Error('Background Discovery requires the Netlify runtime URL.');
   const endpoint = new URL('/.netlify/functions/discovery-background', process.env.URL);
+  await limits.consumeQuota({ Authorization: authorization }, 'ai');
   const store = getJobs(), now = Date.now();
   const jobId = (now + RETENTION_MS) + '-' + randomBytes(24).toString('hex');
   const source = favourites === undefined
     ? { keys: keys.map((x) => x.trim()) }
     : { favourites: favourites.map(({ artist, title }) => ({ artist: artist.trim(), title: title.trim() })) };
-  await store.setJSON(jobId, { status: 'queued', ...source, createdAt: now });
+  await store.setJSON(jobId, { status: 'queued', ...source, quotaReserved: true, createdAt: now });
   try {
     const response = await fetch(endpoint, {
       method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: authorization },
@@ -54,7 +56,7 @@ async function status(jobId) {
   return { status: job.status };
 }
 
-async function run(jobId) {
+async function run(jobId, headers) {
   const store = getJobs();
   const job = await store.get(jobId, { type: 'json' });
   if (!job || job.status !== 'queued' || Number(jobId.slice(0, 13)) <= Date.now()) return;
@@ -65,6 +67,7 @@ async function run(jobId) {
   let result;
   try {
     if (!process.env.GEMINI_API_KEY) throw new Error('GEMINI_API_KEY is not set on the server');
+    if (!job.quotaReserved) await limits.consumeQuota(headers, 'ai');
     const response = await discover(process.env.GEMINI_API_KEY, job.keys, job.favourites);
     const data = JSON.parse(response.body);
     result = response.statusCode === 200
@@ -72,7 +75,7 @@ async function run(jobId) {
       : { status: 'failed', error: data.error };
   } catch (err) {
     console.error('Background Discovery failed:', err);
-    result = { status: 'failed', error: 'Background Discovery failed. Please try again.' };
+    result = { status: 'failed', error: err.status ? err.message : 'Background Discovery failed. Please try again.' };
   }
   await store.setJSON(jobId, { ...result, createdAt: job.createdAt });
 }

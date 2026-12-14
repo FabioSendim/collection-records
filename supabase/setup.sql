@@ -411,7 +411,7 @@ begin
   end if;
   if private_restore is null or pg_catalog.jsonb_typeof(private_restore) <> 'object'
     or exists (select 1 from pg_catalog.jsonb_object_keys(private_restore) as field(key)
-      where field.key not in ('wishlist', 'favourites', 'journal')) then
+      where field.key not in ('wishlist', 'favourites', 'journal', 'prices')) then
     raise exception 'Invalid private restore data.' using errcode = '22023';
   end if;
   saved := public.save_collection(expected_version, new_payload);
@@ -431,6 +431,11 @@ begin
       (private_restore->'journal'->>'expected_version')::bigint,
       private_restore->'journal'->'items');
     perform set_config('collection.journal_restore','no',true);
+  end if;
+  if private_restore ? 'prices' then
+    perform public.save_collection_prices(
+      (private_restore->'prices'->>'expected_version')::bigint,
+      private_restore->'prices'->'prices');
   end if;
   return saved;
 end;
@@ -719,12 +724,69 @@ begin
   saved := public.restore_collection((expected_versions->>'collection')::bigint, backup->'collection', jsonb_build_object(
     'wishlist', jsonb_build_object('expected_version',expected_versions->'wishlist','items',backup->'wishlist'),
     'favourites', jsonb_build_object('expected_version',expected_versions->'favourites','items',backup->'favourites'),
-    'journal', jsonb_build_object('expected_version',expected_versions->'journal','items',backup->'journal')));
-  perform public.save_collection_prices((expected_versions->>'prices')::bigint,backup->'prices');
+    'journal', jsonb_build_object('expected_version',expected_versions->'journal','items',backup->'journal'),
+    'prices', jsonb_build_object('expected_version',expected_versions->'prices','prices',backup->'prices')));
   return saved;
 end;
 $$;
 revoke all on function public.restore_collection_backup(bigint,jsonb) from public, anon;
 grant execute on function public.restore_collection_backup(bigint,jsonb) to authenticated;
+
+create table if not exists public.collection_service_usage (
+  service text primary key check (service in ('discogs', 'images', 'ai')),
+  minute_start timestamptz not null,
+  minute_used integer not null check (minute_used >= 0),
+  day_start timestamptz not null,
+  day_used integer not null check (day_used >= 0)
+);
+alter table public.collection_service_usage enable row level security;
+revoke all on public.collection_service_usage from public, anon, authenticated;
+grant select on public.collection_service_usage to authenticated;
+drop policy if exists collection_service_usage_owner on public.collection_service_usage;
+create policy collection_service_usage_owner on public.collection_service_usage for select to authenticated
+  using (auth.uid() = 'e585fe35-5450-4588-b33a-0098fbf93415'::uuid);
+
+create or replace function public.consume_collection_quota(service_name text)
+returns jsonb language plpgsql security definer set search_path = ''
+as $$
+declare
+  usage public.collection_service_usage;
+  minute_limit integer;
+  day_limit integer;
+  minute_window timestamptz := date_trunc('minute', now());
+  day_window timestamptz := date_trunc('day', now() at time zone 'UTC') at time zone 'UTC';
+  retry_after integer := 0;
+begin
+  if auth.uid() is distinct from 'e585fe35-5450-4588-b33a-0098fbf93415'::uuid then
+    raise exception 'Only the collection owner can use server services.' using errcode = '42501';
+  end if;
+  case service_name
+    when 'discogs' then minute_limit := 45; day_limit := 5000;
+    when 'images' then minute_limit := 120; day_limit := 5000;
+    when 'ai' then minute_limit := 10; day_limit := 200;
+    else raise exception 'Unknown server service.' using errcode = '22023';
+  end case;
+  perform pg_catalog.pg_advisory_xact_lock(610205);
+  insert into public.collection_service_usage values (service_name,minute_window,0,day_window,0)
+    on conflict (service) do nothing;
+  select * into usage from public.collection_service_usage where service = service_name;
+  if usage.minute_start <> minute_window then usage.minute_used := 0; end if;
+  if usage.day_start <> day_window then usage.day_used := 0; end if;
+  if usage.minute_used >= minute_limit then
+    retry_after := greatest(1,ceil(extract(epoch from minute_window + interval '1 minute' - now()))::integer);
+  end if;
+  if usage.day_used >= day_limit then
+    retry_after := greatest(retry_after,ceil(extract(epoch from day_window + interval '24 hours' - now()))::integer);
+  end if;
+  if retry_after > 0 then return jsonb_build_object('allowed',false,'retry_after',retry_after); end if;
+  update public.collection_service_usage set
+    minute_start = minute_window, minute_used = usage.minute_used + 1,
+    day_start = day_window, day_used = usage.day_used + 1
+    where service = service_name;
+  return jsonb_build_object('allowed',true,'retry_after',0);
+end;
+$$;
+revoke all on function public.consume_collection_quota(text) from public, anon;
+grant execute on function public.consume_collection_quota(text) to authenticated;
 
 commit;

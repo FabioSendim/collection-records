@@ -46,12 +46,15 @@ test('authenticated Discogs requests preserve owner authorization and proxy resp
   t.mock.method(global, 'fetch', async (url, options) => {
     requests.push({ url, options });
     return new URL(url).pathname === '/auth/v1/user'
-      ? Response.json({ id: owner }) : Response.json({ title: 'Mock Album' });
+      ? Response.json({ id: owner }) : String(url).includes('consume_collection_quota')
+        ? Response.json({ allowed: true, retry_after: 0 }) : Response.json({ title: 'Mock Album' });
   });
   const result = await require('../netlify/functions/discogs.js').handler({
     httpMethod: 'GET', headers: { authorization: 'Bearer test-owner' }, queryStringParameters: { id: '123' }
   });
   assert.equal(result.statusCode, 200);
   assert.equal(JSON.parse(result.body).title, 'Mock Album');
-  assert.equal(requests.length, 2);
+  assert.equal(requests.length, 3);
+  assert.equal(requests[1].options.headers.Authorization, 'Bearer test-owner');
+  assert.notEqual(requests[2].options.headers.Authorization, 'Bearer test-owner');
 });

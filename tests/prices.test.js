@@ -24,6 +24,17 @@ test('euro prices accept comma, point and zero without confusing missing or inva
   for (const input of ['-1', '1,234', '€2', '1.2.3']) assert.throws(() => context.normalizePrice(input));
 });
 
+test('complete backup prices preserve zero and manual IDs and distinguish absent columns from empty snapshots', () => {
+  const id = 'manual-' + 'b'.repeat(32);
+  const csv = 'Artist,Title,release_id,App Manual ID,Collection Buy Value EUR\n' +
+    'A,One,1,,0\nA,Manual,,' + id + ',"7,50"\n';
+  assert.deepEqual(JSON.parse(JSON.stringify(context.backupPrices(csv))), { '1': '0.00', [id]: '7.50' });
+  assert.equal(context.backupPrices('Artist,Title,release_id\nA,One,1\n'), null);
+  assert.deepEqual(JSON.parse(JSON.stringify(context.backupPrices('Artist,Title,release_id,Collection Buy Value\nA,One,1,\n'))), {});
+  assert.throws(() => context.backupPrices(csv + 'A,Other copy,1,,5\n'), /Conflicting purchase prices/);
+  assert.throws(() => context.backupPrices('Artist,Title,release_id,Collection Buy Value\nA,One,1,-2\n'));
+});
+
 test('public CSV removes every buy value column while preserving quoted newlines', () => {
   const csv = 'Artist,Title,release_id,Collection Buy Value €,Collection Buy Value extra,Notes\n' +
     'Artist,"Album,\nPart",1,"12,34",secret,"A note"\n';

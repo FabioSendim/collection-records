@@ -210,11 +210,22 @@ async function mockCloud(page, { status = 200, published = true, payload = colle
         if (operation.add || operation.remove) journalState.version++;
       }
       if (url.pathname.endsWith('/restore_collection')) {
+        const restoredPrices = request.private_restore.prices;
+        if (restoredPrices && (restoredPrices.expected_version !== priceVersion || (priceSaveFailure && priceSaveFailure()))) {
+          await route.fulfill({ status: 409, headers: { 'access-control-allow-origin': '*', 'content-type': 'application/json' },
+            body: JSON.stringify({ code: '40001', message: 'Prices changed on another device.' }) });
+          return;
+        }
         for (const [name, value] of Object.entries(request.private_restore)) {
+          if (name === 'prices') continue;
           const state = { wishlist: wishlistState, favourites: favouritesState, journal: journalState }[name];
           expect(value.expected_version).toBe(state.version);
           state.items = value.items;
           state.version++;
+        }
+        if (restoredPrices) {
+          prices = restoredPrices.prices; priceVersion++;
+          if (onPriceSave) onPriceSave(prices);
         }
       }
       if (url.pathname.endsWith('_delta')) {
@@ -1157,6 +1168,118 @@ test('purchase prices are private, editable and included in owner backups', asyn
   const backup = readFileSync(await download.path(), 'utf8');
   expect(backup).toContain('Collection Buy Value');
   expect(backup).toContain('0.00');
+});
+
+function importBackupFile(data) {
+  const names = { CSV: 'CSV', META: 'DATA_META', EXTRA: 'EXTRA', COVERS: 'EMBEDDED_COVERS', PORTRAITS: 'EMBEDDED_PORTRAITS' };
+  const html = Object.entries(data).map(([key, value]) => `/*<DATA:${key}>*/var ${names[key]}=${JSON.stringify(value)};/*</DATA:${key}>*/`).join('\n');
+  return { name: 'collection-backup.html', mimeType: 'text/html', buffer: Buffer.from(html) };
+}
+
+test('complete HTML import restores private prices and all included categories together', async ({ page }) => {
+  const manual = 'manual-' + 'b'.repeat(32);
+  const desired = { '1234': '0.00', [manual]: '7.50' };
+  const wishlistState = { version: 0, items: [{ artist: 'Old', title: 'Wish' }] };
+  const favouritesState = { version: 0, items: ['id:999123'] };
+  let savedPrices, savedCollection;
+  await mockCloud(page, { prices: { '999123': '9.00' }, wishlistState, favouritesState, allowAssetRehash: true,
+    onPriceSave: value => { savedPrices = value; }, onSave: value => { savedCollection = value; } });
+  await page.goto('/hosted.html');
+  const data = {
+    CSV: 'Artist,Title,release_id,Format,App Manual ID,Collection Buy Value EUR\nNew,Record,1234,LP,,0\nNew,CD,,CD,' + manual + ',7.50\n',
+    META: { privateWishlist: [], privateFavourites: [], privateJournal: [] }, EXTRA: {}, COVERS: {}, PORTRAITS: {}
+  };
+  page.on('dialog', dialog => dialog.accept());
+  await Promise.all([page.waitForEvent('load'), page.locator('#import-html-file').setInputFiles(importBackupFile(data))]);
+  expect(savedPrices).toEqual(desired);
+  expect(wishlistState.items).toEqual([]);
+  expect(favouritesState.items).toEqual([]);
+  expect(savedCollection.CSV).not.toContain('Collection Buy Value');
+  expect(savedCollection.META.privateJournal).toBeUndefined();
+  await page.locator('#out .tile').click();
+  await page.locator('#dlg summary').filter({ hasText: 'Release details' }).click();
+  await expect(page.locator('#purchase-price')).toHaveValue('0.00');
+});
+
+test('complete CSV import merges prices with records while preserving blank and unrelated prices', async ({ page }) => {
+  const manual = 'manual-' + 'c'.repeat(32);
+  let savedPrices, savedCollection, path;
+  await mockCloud(page, { prices: { '999123': '9.00', '777': '2.00' },
+    onPriceSave: value => { savedPrices = value; }, onSave: value => { savedCollection = value; },
+    onCollectionRequest: value => { path = value; } });
+  await page.goto('/hosted.html');
+  page.on('dialog', dialog => dialog.accept());
+  await Promise.all([page.waitForEvent('load'), page.locator('#import-file').setInputFiles({
+    name: 'complete.csv', mimeType: 'text/csv', buffer: Buffer.from(
+      'Artist,Title,release_id,Format,App Manual ID,Collection Buy Value EUR\nCloud Test Artist,Cloud Test Album,999123,LP,,\nNew,Record,1234,LP,,0\nNew,CD,,CD,' + manual + ',7.50\n')
+  })]);
+  expect(path).toBe('/rest/v1/rpc/restore_collection');
+  expect(savedPrices).toEqual({ '999123': '9.00', '777': '2.00', '1234': '0.00', [manual]: '7.50' });
+  expect(savedCollection.CSV).toContain('New');
+  expect(savedCollection.CSV).not.toContain('Collection Buy Value');
+  await expect(page.locator('#out .tile')).toHaveCount(2);
+});
+
+test('a private-price conflict rolls back a complete CSV import', async ({ page }) => {
+  let writes = 0, priceWrites = 0;
+  await mockCloud(page, { priceSaveFailure: () => true,
+    onSave: () => { writes++; }, onPriceSave: () => { priceWrites++; } });
+  await page.goto('/hosted.html');
+  page.on('dialog', dialog => dialog.accept());
+  await page.locator('#import-file').setInputFiles({
+    name: 'conflict.csv', mimeType: 'text/csv',
+    buffer: Buffer.from('Artist,Title,release_id,Format,Collection Buy Value EUR\nNew,Record,1234,LP,7.50\n')
+  });
+  await expect(page.locator('#cloud-status')).toContainText('Prices changed on another device');
+  expect(writes).toBe(0);
+  expect(priceWrites).toBe(0);
+  await expect(page.locator('#out .tile')).toHaveCount(1);
+});
+
+test('legacy HTML imports without a price column leave private prices unchanged', async ({ page }) => {
+  let priceWrites = 0;
+  await mockCloud(page, { prices: { '999123': '9.00' }, allowAssetRehash: true, onPriceSave: () => { priceWrites++; } });
+  await page.goto('/hosted.html');
+  const data = { CSV: 'Artist,Title,release_id,Format\nLegacy,Record,999123,LP\n', META: {}, EXTRA: {}, COVERS: {}, PORTRAITS: {} };
+  page.on('dialog', dialog => dialog.accept());
+  await Promise.all([page.waitForEvent('load'), page.locator('#import-html-file').setInputFiles(importBackupFile(data))]);
+  expect(priceWrites).toBe(0);
+  await page.locator('#out .tile').click();
+  await page.locator('#dlg summary').filter({ hasText: 'Release details' }).click();
+  await expect(page.locator('#purchase-price')).toHaveValue('9.00');
+});
+
+test('complete HTML imports explicitly confirm clearing an empty price snapshot', async ({ page }) => {
+  let savedPrices;
+  await mockCloud(page, { prices: { '999123': '9.00' }, allowAssetRehash: true, onPriceSave: value => { savedPrices = value; } });
+  await page.goto('/hosted.html');
+  await expect(page.locator('#out .tile')).toHaveCount(1);
+  const messages = [];
+  page.on('dialog', async dialog => { messages.push(dialog.message()); await dialog.accept(); });
+  const file = importBackupFile({
+    CSV: 'Artist,Title,release_id,Format,Collection Buy Value EUR\nCloud Test Artist,Cloud Test Album,999123,LP,\n',
+    META: {}, EXTRA: {}, COVERS: {}, PORTRAITS: {}
+  });
+  await Promise.all([page.waitForEvent('load'), page.locator('#import-html-file').setInputFiles(file)]);
+  expect(messages[0]).toContain('clearing prices absent from the backup');
+  expect(savedPrices).toEqual({});
+});
+
+test('complete CSV imports honor keeping existing prices without discarding new ones', async ({ page }) => {
+  let savedPrices;
+  await mockCloud(page, { prices: { '999123': '9.00' }, onPriceSave: value => { savedPrices = value; } });
+  await page.goto('/hosted.html');
+  await expect(page.locator('#out .tile')).toHaveCount(1);
+  page.on('dialog', async dialog => {
+    if (dialog.message().includes('already have a purchase price')) await dialog.dismiss();
+    else await dialog.accept();
+  });
+  await Promise.all([page.waitForEvent('load'), page.locator('#import-file').setInputFiles({
+    name: 'keep-prices.csv', mimeType: 'text/csv',
+    buffer: Buffer.from('Artist,Title,release_id,Format,Collection Buy Value EUR\nCloud Test Artist,Cloud Test Album,999123,LP,7.50\nNew,Record,1234,LP,0\n')
+  })]);
+  expect(savedPrices).toEqual({ '999123': '9.00', '1234': '0.00' });
+  await expect(page.locator('#out .tile')).toHaveCount(2);
 });
 
 test('one-time price import previews matches and does not replace existing prices by default', async ({ page }) => {

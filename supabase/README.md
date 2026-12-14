@@ -19,10 +19,9 @@ cannot be revoked by this change and must be kept private.
 
 Deploy this update after rerunning [setup.sql](./setup.sql), which adds the
 transactional `restore_collection` RPC. Hosted HTML restores replace the collection
-and any included wishlist, favourites and journal in one transaction. A validation
+and any included wishlist, favourites, journal and purchase prices in one transaction. A validation
 failure or version conflict rolls back every replacement. Artwork is uploaded
-first; unused uploads can remain after a failed restore. Purchase prices still
-require the separate private-price import. Lost responses are verified against
+first; unused uploads can remain after a failed restore. Lost responses are verified against
 all restored categories; pending restores retain their original collection and
 transaction data for retry. Editing is blocked until that restore is resolved.
 
@@ -31,6 +30,41 @@ verify the owner bearer token with Supabase before doing work. The browser attac
 the token to every helper request, including image previews; tokens are not put
 in image URLs or stored in Discovery jobs. The server authentication configuration
 in `netlify/lib/owner-auth.js` must match the app and SQL owner configuration.
+
+### Server deadlines and quotas
+
+Run the complete updated [setup.sql](./setup.sql) before deploying. Owner-only
+`consume_collection_quota` atomically checks shared counters in Supabase, so caps
+apply across tabs, devices and function instances; restarting a function cannot
+reset them. Quota counters are not included in collection backups.
+
+| Service | Per minute | Per UTC day |
+| --- | ---: | ---: |
+| Discogs API, including summary metadata lookups | 45 | 5,000 |
+| External image proxy | 120 | 5,000 |
+| AI summaries and Discovery submissions combined | 10 | 200 |
+
+Each accepted attempt counts even if the upstream request or Discovery queueing
+fails. Invalid requests and configuration checks do not consume quota. Discovery
+reserves one AI attempt at submission; its claimed worker does not count it again.
+Existing queued jobs without a reservation are checked before generation.
+Caps use fixed calendar-minute and UTC-day windows, not rolling intervals.
+They limit requests, not token charges; configure provider billing budgets too.
+
+Quota denial returns HTTP 429 with an explicit retry time and `Retry-After`.
+Unavailable or malformed quota storage fails closed with HTTP 503, before calling
+the provider. Optional Discogs summary enrichment may fail with a logged warning
+and use existing metadata, but the AI quota must always succeed.
+Upstream 429 responses retain their retry headers.
+
+Authentication has a 10-second deadline and quota checks have 5 seconds.
+Discogs API reads have 10 seconds, image downloads 15 seconds, and summary work
+has one shared 45-second deadline after authentication, including metadata and
+response-body reads. Summary metadata calls are additionally limited to 8 seconds
+for a release and 4 seconds for its master. Background Discovery generation keeps
+its 120-second deadline; background dispatch has 10 seconds.
+Upstream deadline failures return HTTP 504. AI calls are not automatically retried,
+avoiding duplicate paid attempts.
 
 Concurrent requests share one token refresh. Browsers supporting Web Locks also
 serialize refreshes across tabs. Remembered-token updates are synchronized, and
@@ -159,10 +193,23 @@ cannot revoke old downloads, deployments, Git history or other copies. The SQL
 update alone does not remove existing values from the public snapshot.
 
 Owner CSV and HTML backups contain private prices and should not be shared.
-Backups created while signed out do not include private prices. After restoring
-a hosted CSV or HTML collection backup, restore its prices separately using
-**Export CSV → Private prices → Import purchase prices** and selecting the
-same backup. Regular collection imports do not overwrite private prices.
+Backups created while signed out do not include private prices.
+Hosted HTML restoration replaces prices from an included Collection Buy Value
+column together with the collection, wishlist, favourites and journal in one
+transaction. A present but empty price column clears prices; an older backup
+without that column leaves them unchanged. The confirmation explains replacement.
+
+Hosted CSV collection imports remain merged imports. Valid nonblank prices are
+merged in the same transaction as the records; blank and unrelated prices are
+preserved. The importer asks before replacing existing prices. Invalid amounts,
+invalid price IDs or conflicting prices for duplicate IDs reject the import,
+not just the price portion. A private-price version conflict rolls back the
+collection too. Lost responses verify both the collection and included prices,
+and pending imports preserve their original data for retry.
+
+**Export CSV → Private prices → Import purchase prices** remains available for
+price-only imports without changing records; its preview still identifies skipped
+or unmatched rows.
 Offline HTML backups contain their prices locally and must also be kept
 private. If private storage is unavailable, owner backup export is blocked
 rather than silently omitting prices.
