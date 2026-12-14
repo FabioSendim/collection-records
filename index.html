@@ -968,14 +968,14 @@ dl.facts .p:hover,.a-timeline .p:hover{text-decoration-color:currentColor}
   .record-shop .eyebrow{font-size:10px}
 }
 @media(max-width:600px){
-  .record-shop .eyebrow{max-width:calc(100% - var(--mobile-shelf-width) - 12px);font-size:clamp(7px,2.4vw,9px);letter-spacing:.08em}
+  .record-shop .eyebrow{grid-area:eyebrow;max-width:calc(100% - 52px);font-size:clamp(7px,2.4vw,9px);letter-spacing:.08em}
   .record-shop .themebtn{flex-shrink:0;border:0}
   .record-shop .themebtn svg{width:18px;height:18px}
-  .record-shop-hero{--mobile-shelf-width:clamp(72px,23vw,115px);position:relative;grid-template-columns:1fr;gap:4px;padding:36px 0 10px}
-  .record-shop-main{padding:6px 0 0}
-  .record-shop h1{max-width:calc(100% - var(--mobile-shelf-width) - 12px);margin-top:12px;font-size:clamp(30px,9vw,52px);font-stretch:62%;line-height:.95}
-  .record-shop-tagline{margin-top:6px;font-size:11px;line-height:1.5}
-  .record-shop-shelf{position:absolute;z-index:2;display:block;right:0;top:38px;width:var(--mobile-shelf-width)}
+  .record-shop-hero{--mobile-shelf-width:clamp(88px,28vw,140px);grid-template-columns:minmax(0,1fr) var(--mobile-shelf-width);grid-template-areas:"eyebrow eyebrow" "title shelf" "tagline tagline";gap:0 12px;padding:42px 0 10px}
+  .record-shop-main,.record-shop-brand{display:contents}
+  .record-shop h1{grid-area:title;max-width:none;margin-top:12px;font-size:clamp(30px,9vw,52px);font-stretch:62%;line-height:.95}
+  .record-shop-tagline{grid-area:tagline;margin-top:6px;font-size:11px;line-height:1.5}
+  .record-shop-shelf{grid-area:shelf;position:static;width:100%;margin-top:12px}
   .stats-strip{padding:8px clamp(16px,3vw,48px)}
   .media-totals>div{gap:9px}
   .media-totals dt{font-size:11px;white-space:nowrap}

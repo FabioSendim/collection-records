@@ -679,6 +679,16 @@ test('mobile artwork opens the private journal and tools remain directly accessi
   await expect(more).toHaveText('⋯');
   for (const width of [320, 390, 600]) {
     await page.setViewportSize({ width, height: 844 });
+    const titleBounds = await page.locator('#fact-toggle').boundingBox();
+    const shelfBounds = await page.locator('#shelf-journal').boundingBox();
+    const taglineBounds = await page.locator('.record-shop-tagline').boundingBox();
+    expect(shelfBounds.width).toBeGreaterThan(Math.min(115, width * 0.23) + 10);
+    expect(Math.abs(shelfBounds.y + shelfBounds.height / 2 - titleBounds.y - titleBounds.height / 2)).toBeLessThan(1);
+    expect(shelfBounds.x).toBeGreaterThanOrEqual(titleBounds.x + titleBounds.width + 8);
+    expect(taglineBounds.y).toBeGreaterThanOrEqual(shelfBounds.y + shelfBounds.height);
+    await page.locator('#shelf-journal').click();
+    await expect(page.locator('#journal-dlg')).toBeVisible();
+    await page.locator('#journal-close').click();
     const searchBounds = await page.locator('.bar .search').boundingBox();
     const filterBounds = await page.locator('#filters-btn').boundingBox();
     const favouriteBounds = await page.locator('#vfavourites').boundingBox();
