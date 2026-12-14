@@ -629,6 +629,114 @@ test('mobile artwork opens the private journal and tools remain directly accessi
   await expect(page.locator('#journal-btn')).toBeVisible();
 });
 
+test('journal uses compact searchable pages without losing older plays', async ({ page }) => {
+  const journalState = {
+    version: 0,
+    items: Array.from({ length: 45 }, (_, index) => ({
+      id: index.toString(16).padStart(32, '0'), key: 'id:999123',
+      artist: index === 44 ? 'Á very long artist name with several collaborators and a long credit' : 'Journal Artist',
+      title: 'Album ' + String(index).padStart(2, '0'),
+      at: new Date(Date.UTC(2026, 0, 1, 0, index)).toISOString()
+    }))
+  };
+  await mockCloud(page, { journalState });
+  await page.goto('/hosted.html');
+  await page.locator('#out .tile').click();
+  const plays = await page.locator('#dlg [data-plays]').textContent();
+  await page.keyboard.press('Escape');
+  await page.locator('#shelf-journal').click();
+  const rows = page.locator('#journal-list .journal-row');
+  await expect(rows).toHaveCount(20);
+  await expect(rows.first().locator('.journal-title')).toHaveText('Album 44');
+  await expect(page.locator('#journal-page-status')).toContainText('Page 1 of 3');
+  await expect(page.locator('#journal-prev')).toBeDisabled();
+  for (const width of [320, 390, 1280]) {
+    await page.setViewportSize({ width, height: 844 });
+    expect((await rows.first().boundingBox()).height).toBeLessThanOrEqual(70);
+    expect(await page.locator('#journal-dlg').evaluate(node => node.scrollWidth <= node.clientWidth)).toBe(true);
+    expect(await page.locator('#journal-list').evaluate(node => node.clientHeight <= 400)).toBe(true);
+  }
+  await page.locator('#journal-next').click();
+  await expect(rows.first().locator('.journal-title')).toHaveText('Album 24');
+  await expect(page.locator('#journal-page-status')).toContainText('21-40 of 45');
+  await page.locator('#journal-next').click();
+  await expect(rows).toHaveCount(5);
+  await expect(rows.first().locator('.journal-title')).toHaveText('Album 04');
+  await expect(page.locator('#journal-next')).toBeDisabled();
+  await page.locator('#journal-prev').click();
+  await expect(rows).toHaveCount(20);
+  await page.getByRole('searchbox', { name: 'Search listening journal' }).fill('a very long');
+  await expect(rows).toHaveCount(1);
+  await expect(rows.first().locator('.journal-title')).toHaveText('Album 44');
+  await expect(page.locator('#journal-status')).toContainText('1 match.');
+  await expect(page.locator('#journal-pagination')).toBeHidden();
+  await page.locator('#journal-search').fill('ALBUM 00');
+  await expect(rows).toHaveCount(1);
+  page.once('dialog', dialog => dialog.accept());
+  await rows.first().getByRole('button', { name: /^Remove journal date:/ }).click();
+  await expect(page.locator('#journal-list')).toHaveText('No plays match your search.');
+  expect(journalState.items).toHaveLength(44);
+  await page.locator('#journal-search').fill('');
+  await expect(rows).toHaveCount(20);
+  await expect(page.locator('#journal-page-status')).toContainText('Page 1 of 3');
+  await page.locator('#journal-close').click();
+  await page.locator('#out .tile').click();
+  await expect(page.locator('#dlg [data-plays]')).toHaveText(plays);
+});
+
+test('removing the only entry on the last journal page returns to the previous page', async ({ page }) => {
+  const journalState = {
+    version: 0,
+    items: Array.from({ length: 21 }, (_, index) => ({
+      id: index.toString(16).padStart(32, '0'), key: 'id:999123',
+      artist: 'Journal Artist', title: 'Album ' + index,
+      at: new Date(Date.UTC(2026, 0, 1, 0, index)).toISOString()
+    }))
+  };
+  await mockCloud(page, { journalState });
+  await page.goto('/hosted.html');
+  await page.locator('#shelf-journal').click();
+  await expect(page.locator('#journal-next')).toBeEnabled();
+  await page.locator('#journal-next').click();
+  await expect(page.locator('#journal-list .journal-row')).toHaveCount(1);
+  page.once('dialog', dialog => dialog.accept());
+  await page.locator('#journal-list').getByRole('button', { name: /^Remove journal date:/ }).click();
+  await expect(page.locator('#journal-list .journal-row')).toHaveCount(20);
+  await expect(page.locator('#journal-pagination')).toBeHidden();
+  expect(journalState.items).toHaveLength(20);
+});
+
+test('play confirmations expire, clear on leaving the record and still support Undo', async ({ page }) => {
+  await page.clock.install({ time: new Date('2026-12-14T09:00:00Z') });
+  await page.clock.pauseAt(new Date('2026-12-14T09:00:00Z'));
+  await page.goto(pathToFileURL(join(__dirname, '..', '..', 'index.html')).href);
+  const record = page.locator('#out .tile').first();
+  await record.click();
+  const count = Number(await page.locator('#dlg [data-plays]').textContent());
+  await page.locator('#dlg [data-play="1"]').click();
+  await expect(page.locator('#dlg [data-plays]')).toHaveText(String(count + 1));
+  await expect(page.locator('#notice-undo')).toBeVisible();
+  await page.clock.fastForward(7999);
+  await expect(page.locator('#notice')).toBeVisible();
+  await page.clock.fastForward(1);
+  await expect(page.locator('#notice')).toBeHidden();
+  await page.locator('#dlg [data-play="1"]').click();
+  await expect(page.locator('#dlg [data-plays]')).toHaveText(String(count + 2));
+  await page.keyboard.press('ArrowRight');
+  await expect(page.locator('#notice')).toBeHidden();
+  await page.keyboard.press('ArrowLeft');
+  await expect(page.locator('#dlg [data-plays]')).toHaveText(String(count + 2));
+  await page.locator('#dlg [data-play="1"]').click();
+  await expect(page.locator('#dlg [data-plays]')).toHaveText(String(count + 3));
+  await page.keyboard.press('Escape');
+  await expect(page.locator('#notice')).toBeHidden();
+  await record.click();
+  await page.locator('#dlg [data-play="1"]').click();
+  await expect(page.locator('#dlg [data-plays]')).toHaveText(String(count + 4));
+  await page.locator('#notice-undo').click();
+  await expect(page.locator('#dlg [data-plays]')).toHaveText(String(count + 3));
+});
+
 test('journal conflicts do not change play counts and reopening reloads the latest dates', async ({ page }) => {
   const journalState = { version: 0, items: [] };
   await seedOwner(page);
@@ -699,7 +807,7 @@ test('private journal is included in owner HTML backups and restored separately'
   if (!await page.locator('#collection-tools').evaluate(node => node.open)) await page.locator('#collection-tools summary').click();
   await page.locator('#journal-btn').click();
   page.once('dialog', dialog => dialog.accept());
-  await page.locator('#journal-list button').filter({ hasText: 'Remove date' }).click();
+  await page.locator('#journal-list').getByRole('button', { name: /^Remove journal date:/ }).click();
   await expect(page.locator('#journal-status')).toContainText('0 dated plays');
   await page.locator('#journal-close').click();
   page.on('dialog', dialog => dialog.accept());

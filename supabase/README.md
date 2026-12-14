@@ -18,7 +18,9 @@ Previously downloaded copies, browser caches, offline backups and old deployment
 cannot be revoked by this change and must be kept private.
 
 Notes/comment save confirmations disappear after four seconds or when leaving
-the record dialog. Errors and notifications offering Undo remain until dismissed.
+the record dialog. Play confirmations offer Undo for eight seconds and disappear
+after that or when leaving the record. Errors and other notifications offering
+Undo remain until dismissed.
 
 ## Hosted build and offline backups
 
@@ -190,7 +192,7 @@ favourites.
 ## Private listening journal
 
 Run the updated [setup.sql](./setup.sql) before deploying this version. The
-owner-only journal is stored separately from the public collection and is
+owner-only journal is stored separately from the collection snapshot and is
 loaded only when logging a play, opening the journal, or exporting/restoring
 an owner HTML backup. If journal storage is unavailable or the SQL has not
 been applied, logging a new play is blocked with an error; existing counts are
@@ -199,13 +201,19 @@ not changed. Visitors cannot read the journal.
 Logging a record play records its date and time; existing counts cannot be
 backdated, and CDs remain catalogue-only. Select the record-shelf artwork at
 the top of the page to open the journal; on desktop, it is also available under
-**Collection tools → Listening journal**. It shows dated plays and the current
-month's total. Undo removes the
+**Collection tools → Listening journal**. Compact rows show the listening date,
+time, artist and album, with the latest plays first. Search by artist or album;
+search ignores accents and case. Previous/Next browse 20 matching entries per
+page, without discarding older history. The list scrolls within the dialog;
+long names stay compact and their full text is available on hover. A trash
+button removes a date after confirmation.
+
+The journal shows dated plays and the current month's total. Undo removes the
 date created by that play and restores its count and queue position. The
 minus button only corrects the count; it does not delete a dated entry.
 Individual journal dates can be removed without changing play counts.
 
-The private journal and public play counts are saved separately. If a cloud
+The private journal and collection play counts are saved separately. If a cloud
 collection save fails or conflicts after the journal is saved, follow the
 collection status to resolve the pending count; check the journal before
 retrying. A journal version conflict prevents the play from being logged:
@@ -214,7 +222,7 @@ is lost and cannot be confirmed, check the journal before retrying; remove an
 unwanted date there if necessary.
 
 Owner HTML backups include the journal and must remain private. Restoring a
-backup containing it replaces the private journal separately from the public
+backup containing it replaces the private journal separately from the
 collection; older backups without it leave the journal unchanged. A failure to
 load the journal blocks an owner backup rather than omitting it. CSV exports
 and signed-out HTML backups do not include journal entries. Standalone HTML

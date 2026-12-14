@@ -24,7 +24,7 @@ test('hosted build removes collection snapshots and images while preserving expo
   assert.equal(block(html, 'COVERS'), 'var EMBEDDED_COVERS={};');
   assert.equal(block(html, 'PORTRAITS'), 'var EMBEDDED_PORTRAITS={};');
   assert.ok(Buffer.byteLength(html) < 533_036);
-  assert.ok(gzipSync(html).length < 142_500);
+  assert.ok(gzipSync(html).length < 144_000);
   assert.ok(Buffer.byteLength(html) < Buffer.byteLength(source) / 10);
   for (const match of html.matchAll(/<script\b[^>]*>([\s\S]*?)<\/script>/gi)) {
     assert.doesNotThrow(() => new Script(match[1]));

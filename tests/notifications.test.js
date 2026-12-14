@@ -58,3 +58,28 @@ test('leaving a dialog clears confirmations but preserves errors and Undo', () =
     assert.equal(timers.size, 0);
   }
 });
+
+test('play confirmations offer Undo for eight seconds and clear when leaving a record', () => {
+  const { context, timers } = app();
+  const undo = () => {};
+  context.notify('Play logged', undo, false, true);
+  assert.equal(context.noticeUndo, undo);
+  assert.equal([...timers.values()][0].delay, 8000);
+  [...timers.values()][0].callback();
+  assert.equal(context.$('notice').hidden, true);
+  assert.equal(context.noticeUndo, null);
+  context.notify('Play logged', undo, false, true);
+  context.$('notice').parentElement = { tagName: 'DIALOG', open: false };
+  context.moveNotice();
+  assert.equal(context.$('notice').hidden, true);
+  assert.equal(timers.size, 0);
+});
+
+test('an error replacing a timed play confirmation stays visible', () => {
+  const { context, timers } = app();
+  context.notify('Play logged', () => {}, false, true);
+  context.notify('Could not undo', () => {}, true);
+  assert.equal(timers.size, 0);
+  context.dismissConfirmation();
+  assert.equal(context.$('notice').hidden, false);
+});

@@ -461,6 +461,19 @@ dialog.form-dlg{width:min(560px,calc(100% - 24px));max-height:min(92vh,760px)}
 .insight-card li{overflow-wrap:anywhere}
 .session-list{display:grid;gap:8px;padding-left:24px}
 .session-list button{white-space:normal;text-align:left;height:auto;min-height:40px}
+.journal-list{list-style:none;margin:0;padding:0;max-height:min(48vh,400px);overflow-y:auto}
+.journal-row{display:grid;grid-template-columns:84px minmax(0,1fr) 44px;gap:8px;align-items:center;padding:6px 0;border-bottom:1px solid var(--line)}
+.journal-date{display:grid;gap:2px;font:400 11px/1.4 var(--font-mono);color:var(--ink-2)}
+.journal-record{display:grid;gap:2px;min-width:0;min-height:44px;align-content:center;padding:0;border:0;background:transparent;text-align:left}
+button.journal-record:hover .journal-title{text-decoration:underline}
+.journal-artist,.journal-title{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.journal-artist{font-size:12px;color:var(--ink-2)}
+.journal-title{font-size:14px;font-weight:600}
+.journal-remove{width:44px;height:44px;padding:10px}
+.journal-remove svg{display:block;width:20px;height:20px}
+.journal-pagination{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.journal-pagination .btn{min-height:44px}
+.journal-pagination .status{margin:0;text-align:center}
 #discovery-add-clue{justify-self:start}
 #discovery-add-clue:disabled{opacity:.5;cursor:not-allowed}
 #discovery-clues{display:grid;gap:12px}
@@ -1390,12 +1403,17 @@ body.collection-locked > .wrap{display:none}
   <div class="form-hero">
     <button type="button" class="x" id="journal-close" aria-label="Close listening journal">✕</button>
     <h2 id="journal-title">Listening journal</h2>
-    <p>Private listening dates for plays logged from now on. Earlier play counts have no dates; CDs remain catalogue-only.</p>
+    <p>Your private listening history, newest plays first.</p>
   </div>
   <div class="form-body">
     <p class="status" id="journal-status" role="status" aria-live="polite"></p>
-    <p class="status">Removing a dated entry does not change the play count. The minus button only corrects the count; it does not remove a journal entry.</p>
-    <ol class="session-list" id="journal-list"></ol>
+    <label class="search"><span class="sr">Search listening journal</span><input id="journal-search" type="search" placeholder="Search artist or album" autocomplete="off"></label>
+    <ol class="journal-list" id="journal-list" aria-label="Dated plays"></ol>
+    <nav class="journal-pagination" id="journal-pagination" aria-label="Listening journal pages" hidden>
+      <button type="button" class="btn ghost" id="journal-prev" aria-label="Previous journal page" disabled>Previous</button>
+      <p class="status" id="journal-page-status" role="status" aria-live="polite"></p>
+      <button type="button" class="btn ghost" id="journal-next" aria-label="Next journal page" disabled>Next</button>
+    </nav>
   </div>
 </dialog>
 <dialog id="insights-dlg" class="form-dlg" aria-labelledby="insights-title">
@@ -2593,16 +2611,17 @@ async function idbDelete(key){
   function lsSet(k, v){ try { localStorage.setItem(k, typeof v === 'string' ? v : JSON.stringify(v)); return true; } catch(e){ return false; } }
   function lsDel(k){ try { localStorage.removeItem(k); } catch(e){} }
 
-  var noticeUndo = null, noticeTimer = null;
+  var noticeUndo = null, noticeTimer = null, noticeTransient = false;
   function dismissNotice(){
     clearTimeout(noticeTimer);
     $('notice').hidden = true;
     noticeUndo = null;
+    noticeTransient = false;
   }
   function dismissConfirmation(){
-    if(!noticeUndo && !$('notice').classList.contains('error')) dismissNotice();
+    if((!noticeUndo || noticeTransient) && !$('notice').classList.contains('error')) dismissNotice();
   }
-  function notify(message, undo, error){
+  function notify(message, undo, error, transient){
     clearTimeout(noticeTimer);
     var host = Array.from(document.querySelectorAll('dialog[open]')).pop() || document.body;
     host.append($('notice'));
@@ -2611,7 +2630,8 @@ async function idbDelete(key){
     $('notice-message').textContent = message;
     $('notice-undo').hidden = !undo;
     noticeUndo = undo || null;
-    if(!undo && !error) noticeTimer = setTimeout(dismissNotice,4000);
+    noticeTransient = !error && (!undo || transient === true);
+    if(noticeTransient) noticeTimer = setTimeout(dismissNotice,undo ? 8000 : 4000);
   }
   function inlineError(container, message){
     var status = container.querySelector('.inline-feedback');
@@ -4805,6 +4825,7 @@ async function idbDelete(key){
     var r = byKey[key]; if(!r) return;
     var cd = isCdCatalogue(r), bonus = cd && !isCdFormat(r.f);
     flushNotes();
+    if(dlg.dataset.key && dlg.dataset.key !== key) dismissConfirmation();
     var keepScroll = opts && opts.keepScroll ? dlg.scrollTop : 0;
     var keepSummaryOpen = opts && opts.keepScroll && dlg.dataset.key === key &&
       dlg.querySelector('.about') && dlg.querySelector('.about').open;
@@ -4959,7 +4980,8 @@ async function idbDelete(key){
     var j = idx+n; if(idx<0 || j<0 || j>=current.length) return;
     go({ t:'rec', k:current[j].key }, { noPush:true });
   }
-  var journal = [], journalReady = false, journalBusy = false, journalVersion = 0;
+  var journal = [], journalReady = false, journalBusy = false, journalVersion = 0, journalPage = 0;
+  var JOURNAL_PAGE_SIZE = 20;
   function validateJournal(items){
     if(!Array.isArray(items) || items.some(function(item){
       return !item || typeof item !== 'object' || Array.isArray(item) ||
@@ -5037,18 +5059,43 @@ async function idbDelete(key){
       var date = new Date(entry.at);
       return date.getFullYear() === now.getFullYear() && date.getMonth() === now.getMonth();
     }).length;
-    $('journal-status').textContent = plural(journal.length,'dated play') + ' · ' + plural(thisMonth,'play') + ' this month.';
-    if(!journal.length){ list.append(el('li','','No dated plays yet. Log a record play to start your journal.')); return; }
-    journal.slice().sort(function(a,b){ return b.at.localeCompare(a.at) || b.id.localeCompare(a.id); }).forEach(function(entry){
-      var item = el('li'), record = byKey[entry.key];
-      item.append(el('span','status',new Date(entry.at).toLocaleString() + ' · '));
+    var query = foldAccents($('journal-search').value).toLowerCase().trim();
+    var matches = journal.filter(function(entry){
+      return foldAccents(entry.artist + ' ' + entry.title).toLowerCase().includes(query);
+    }).sort(function(a,b){ return b.at.localeCompare(a.at) || b.id.localeCompare(a.id); });
+    var pages = Math.max(1,Math.ceil(matches.length / JOURNAL_PAGE_SIZE));
+    journalPage = Math.min(journalPage,pages - 1);
+    var start = journalPage * JOURNAL_PAGE_SIZE;
+    $('journal-status').textContent = plural(journal.length,'dated play') + ' · ' + plural(thisMonth,'play') + ' this month.' +
+      (query ? ' ' + matches.length + (matches.length === 1 ? ' match.' : ' matches.') : '');
+    $('journal-pagination').hidden = matches.length <= JOURNAL_PAGE_SIZE;
+    $('journal-prev').disabled = journalPage === 0;
+    $('journal-next').disabled = journalPage === pages - 1;
+    $('journal-page-status').textContent = 'Page ' + (journalPage + 1) + ' of ' + pages + ' · ' +
+      (matches.length ? start + 1 : 0) + '-' + Math.min(start + JOURNAL_PAGE_SIZE,matches.length) + ' of ' + matches.length;
+    if(!matches.length){
+      list.append(el('li','status',journal.length ? 'No plays match your search.' : 'No dated plays yet. Log a record play to start your journal.'));
+      return;
+    }
+    matches.slice(start,start + JOURNAL_PAGE_SIZE).forEach(function(entry){
+      var item = el('li','journal-row'), record = byKey[entry.key], date = new Date(entry.at);
+      var timestamp = el('time','journal-date');
+      timestamp.dateTime = entry.at; timestamp.title = date.toLocaleString();
+      timestamp.append(el('span','',date.toLocaleDateString(undefined,{day:'numeric',month:'short',year:'numeric'})),
+        el('span','',date.toLocaleTimeString(undefined,{hour:'2-digit',minute:'2-digit'})));
+      item.append(timestamp);
+      var open = el(record ? 'button' : 'span','journal-record');
+      open.title = entry.artist + ' — ' + entry.title + (record ? '' : ' (not in collection)');
+      open.append(el('span','journal-artist',entry.artist),el('span','journal-title',entry.title + (record ? '' : ' (not in collection)')));
       if(record){
-        var open = el('button','btn ghost',entry.artist + ' — ' + entry.title);
         open.type = 'button';
+        open.setAttribute('aria-label',entry.artist + ' — ' + entry.title);
         open.addEventListener('click',function(){ $('journal-dlg').close(); openRecord(record.i,true); });
-        item.append(open);
-      } else item.append(document.createTextNode(entry.artist + ' — ' + entry.title + ' (not in collection)'));
-      var remove = el('button','btn ghost','Remove date');
+      }
+      item.append(open);
+      var remove = el('button','btn ghost journal-remove');
+      remove.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18M9 6V3h6v3M5 6l1 15h12l1-15M10 10v7m4-7v7"/></svg>';
+      remove.title = 'Remove date (keeps the play count)';
       remove.type = 'button'; remove.setAttribute('aria-label','Remove journal date: ' + entry.artist + ' — ' + entry.title + ', ' + new Date(entry.at).toLocaleString());
       remove.addEventListener('click',async function(){
         if(journalBusy){ notify('Wait for the listening journal operation to finish.',null,true); return; }
@@ -5127,7 +5174,7 @@ async function idbDelete(key){
         } catch(err){ notify('Could not undo the play: ' + err.message,undo,true); }
         finally { journalBusy = false; }
       }
-      notify('"' + r.t + '": ' + plural(next,'play') + (queueIndex >= 0 ? ' · completed in Play next.' : ' · saved on this device.'), undo);
+      notify('"' + r.t + '": ' + plural(next,'play') + (queueIndex >= 0 ? ' · completed in Play next.' : ' · saved on this device.'), undo, false, true);
       return true;
     } catch(err){
       notify('Could not log the play or confirm the journal update: ' + err.message + ' Open Listening journal to check before retrying.',null,true);
@@ -8042,6 +8089,13 @@ async function idbDelete(key){
       root.querySelector('#enrichment-start').disabled = false;
       root.querySelector('#enrichment-stop').disabled = true;
       root.querySelector('#sessions-queue').disabled = true;
+      root.querySelector('#journal-search').value = '';
+      root.querySelector('#journal-search').removeAttribute('value');
+      root.querySelector('#journal-search').disabled = false;
+      root.querySelector('#journal-pagination').hidden = true;
+      root.querySelector('#journal-page-status').textContent = '';
+      root.querySelector('#journal-prev').disabled = true;
+      root.querySelector('#journal-next').disabled = true;
       root.querySelector('#jazz-fetch-progress').value = 0;
       root.querySelector('#jazz-fetch-start').disabled = false;
       root.querySelector('#jazz-fetch-stop').disabled = true;
@@ -8323,15 +8377,21 @@ async function idbDelete(key){
   wireDialogClose($('journal-dlg'),['journal-close']);
   $('shelf-journal').addEventListener('click',function(){ $('journal-btn').click(); });
   $('journal-btn').addEventListener('click',async function(){
+    journalPage = 0;
+    $('journal-search').value = ''; $('journal-search').disabled = true;
+    $('journal-pagination').hidden = true;
     $('journal-list').textContent = '';
     $('journal-status').textContent = 'Loading private journal…';
     $('journal-dlg').showModal(); moveNotice();
     if(journalBusy){ $('journal-status').textContent = 'Wait for the current journal operation to finish, then reopen the journal.'; return; }
     journalBusy = true;
-    try { await loadJournal(true); renderJournal(); }
+    try { await loadJournal(true); $('journal-search').disabled = false; renderJournal(); }
     catch(err){ $('journal-status').textContent = 'Could not load the listening journal: ' + err.message; }
     finally { journalBusy = false; }
   });
+  $('journal-search').addEventListener('input',function(){ journalPage = 0; renderJournal(); });
+  $('journal-prev').addEventListener('click',function(){ if(journalPage > 0){ journalPage--; renderJournal(); } });
+  $('journal-next').addEventListener('click',function(){ journalPage++; renderJournal(); });
   wireDialogClose($('health-dlg'),['health-close']);
   $('health-btn').addEventListener('click',function(){ buildHealth(); $('health-dlg').showModal(); moveNotice(); });
   $('queue-btn').addEventListener('click', function(){ buildQueue(); $('queue-dlg').showModal(); moveNotice(); });
