@@ -281,6 +281,35 @@ async function seedOwner(page) {
   });
 }
 
+async function openBrowseControls(page) {
+  await expect(page.locator('.bar')).toBeVisible();
+  const options = page.locator('#browse-options');
+  if (await options.isVisible() && !await options.evaluate(node => node.open)) {
+    await options.locator('summary').click();
+  }
+}
+
+test('desktop header displays live collection statistics in one strip', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await mockCloud(page);
+  await page.goto('/hosted.html');
+  await expect(page.locator('#record-count')).toHaveText('1');
+  await expect(page.locator('#cd-count')).toHaveText('0');
+  await expect(page.locator('#stats li')).toHaveCount(5);
+  const positions = await page.locator('.stats-strip .media-totals > div, .stats-strip li').evaluateAll(items =>
+    items.map(item => {
+      const rect = item.getBoundingClientRect();
+      return { top: rect.top, bottom: rect.bottom, left: rect.left, right: rect.right };
+    })
+  );
+  expect(positions).toHaveLength(7);
+  for (let i = 1; i < positions.length; i++) {
+    expect(positions[i].left).toBeGreaterThanOrEqual(positions[i - 1].right);
+    expect(positions[i].top).toBeLessThan(positions[0].bottom);
+    expect(positions[i].bottom).toBeGreaterThan(positions[0].top);
+  }
+});
+
 test('classic collection header remains usable even with a saved modern preference', async ({ page }) => {
   await page.addInitScript(() => localStorage.setItem('rcAppearance_v1', 'modern'));
   await mockCloud(page);
@@ -323,7 +352,7 @@ test('mobile shelf illustration does not overlap the collection tagline', async 
 test.describe('daily music fact', () => {
   test.use({ timezoneId: 'Europe/Lisbon' });
 
-  test('changes at local midnight, survives reloads and keeps the listening button working', async ({ page }) => {
+  test('changes at local midnight and survives reloads', async ({ page }) => {
     await page.clock.install({ time: new Date('2026-03-28T23:59:50Z') });
     await mockCloud(page);
     await page.goto('/hosted.html');
@@ -353,9 +382,7 @@ test.describe('daily music fact', () => {
     await page.setViewportSize({ width: 320, height: 800 });
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
     await toggle.click();
-    await page.locator('#fact-session').click();
-    await expect(page.locator('#sessions-dlg')).toBeVisible();
-    await page.locator('#sessions-close').click();
+    await expect(page.locator('#daily-fact-source')).toBeVisible();
   });
 
   test('shows a fact in the standalone file while offline', async ({ page }) => {
@@ -367,7 +394,7 @@ test.describe('daily music fact', () => {
     await expect(page.locator('#daily-fact')).not.toHaveText('Rediscover an old favourite, or find something new to fall in love with.');
   });
 
-  test('keeps the banner compact and its actions visible on desktop and mobile', async ({ page }) => {
+  test('keeps the banner compact and its source visible on desktop and mobile', async ({ page }) => {
     await mockCloud(page);
     await page.goto('/hosted.html');
     await page.locator('#fact-toggle').click();
@@ -375,16 +402,11 @@ test.describe('daily music fact', () => {
     await page.locator('#daily-fact').evaluate(el => {
       el.textContent = 'The first Columbia LP featured Nathan Milstein playing Mendelssohn’s Violin Concerto with the New York Philharmonic.';
     });
-    for (const [width, maxHeight, maxButtonHeight] of [[1280, 200, 36], [320, 185, 44]]) {
+    for (const [width, maxHeight] of [[1280, 200], [320, 185]]) {
       await page.setViewportSize({ width, height: 800 });
       const banner = await page.locator('.daily-fact-panel').boundingBox();
       expect(banner.height).toBeLessThanOrEqual(maxHeight);
       expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
-      await expect(page.locator('#fact-session')).toBeVisible();
-      const button = await page.locator('#fact-session').boundingBox();
-      expect(button.height).toBeGreaterThanOrEqual(36);
-      expect(button.height).toBeLessThanOrEqual(maxButtonHeight);
-      expect(button.width).toBeLessThan(180);
       await expect(page.locator('#daily-fact-source')).toBeVisible();
     }
     await page.locator('#theme').click();
@@ -921,6 +943,7 @@ test('private journal is included in owner HTML backups and restored atomically'
     await offline.locator('#out .tile').click();
     await offline.locator('#dlg [data-queue-add]').click();
     await offline.locator('#dlg .x').click();
+    await openBrowseControls(offline);
     await offline.locator('#queue-btn').click();
     await offline.locator('#queue-list [data-queue-action="complete"]').click();
     await expect.poll(() => offline.evaluate(() => JSON.parse(localStorage.getItem('rcListeningJournal_v1')).length)).toBe(2);
@@ -992,7 +1015,7 @@ test('musician connections show shared saved credits across records and CDs', as
   await expect(page.locator('#dlg')).toContainText('Second Album');
 });
 
-test('listening sessions and insights use collection counts without including CDs', async ({ page }) => {
+test('insights use collection counts without including CDs', async ({ page }) => {
   const payload = {
     CSV: 'Artist,Title,release_id,Format,Label,Released,CollectionFolder,Collection Personal Score,Collection # of Auditions\n' +
       'Session Artist,Unplayed,991101,LP,Example Label,1965,Jazz,S-Tier,0\n' +
@@ -1010,27 +1033,6 @@ test('listening sessions and insights use collection counts without including CD
   await expect(page.locator('#insights-grid')).toContainText('1960s: 1');
   await expect(page.locator('#insights-grid')).toContainText('Example Label: 2');
   await page.locator('#insights-close').click();
-  await page.locator('#collection-tools > summary').click();
-  await page.locator('#sessions-btn').click();
-  await page.locator('#sessions-pick').click();
-  await expect(page.locator('#sessions-list li')).toHaveCount(1);
-  await expect(page.locator('#sessions-list')).toContainText('Unplayed');
-  await expect(page.locator('#sessions-list')).not.toContainText('CD only');
-  await page.locator('#sessions-queue').click();
-  await expect(page.locator('#sessions-status')).toContainText('1 record added');
-  await page.locator('#sessions-queue').click();
-  await expect(page.locator('#sessions-status')).toContainText('already queued');
-  await page.locator('#sessions-mode').selectOption('favourites');
-  await page.locator('#sessions-pick').click();
-  await expect(page.locator('#sessions-list li')).toHaveCount(2);
-  await page.locator('#sessions-mode').selectOption('genre');
-  await page.locator('#sessions-genre').selectOption('Jazz');
-  await page.locator('#sessions-pick').click();
-  await expect(page.locator('#sessions-list li')).toHaveCount(2);
-  await page.locator('#sessions-close').click();
-  await page.locator('#queue-btn').click();
-  await expect(page.locator('#queue-list')).toContainText('Unplayed');
-  await page.locator('#queue-close').click();
   await page.setViewportSize({ width: 320, height: 800 });
   await page.locator('#collection-tools > summary').click();
   await page.locator('#insights-btn').click();
@@ -1955,6 +1957,7 @@ test('Discovery uses all favourite records and CDs without sending the rest of t
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto('/hosted.html');
   await page.locator('#mobile-more > summary').click();
+  await openBrowseControls(page);
   await page.locator('#discovery-btn').click();
   await page.locator('#discovery-source').selectOption('favourites');
   await expect(page.locator('#discovery-clues')).toBeHidden();
@@ -1976,6 +1979,7 @@ test('Discovery reports empty or unavailable favourites without submitting', asy
   await mockCloud(page, { owner: true });
   await page.route('**/.netlify/functions/discovery**', async route => { submissions++; await route.abort(); });
   await page.goto('/hosted.html');
+  await openBrowseControls(page);
   await page.locator('#discovery-btn').click();
   await page.locator('#discovery-source').selectOption('favourites');
   await page.locator('#discovery-submit').click();
@@ -1983,6 +1987,7 @@ test('Discovery reports empty or unavailable favourites without submitting', asy
   expect(submissions).toBe(0);
   await mockCloud(page, { owner: true, favouritesState: { version: 0, items: ['id:999999'] } });
   await page.reload();
+  await openBrowseControls(page);
   await page.locator('#discovery-btn').click();
   await page.locator('#discovery-source').selectOption('favourites');
   await page.locator('#discovery-submit').click();
@@ -2016,6 +2021,7 @@ test('Discovery reveals optional clues one at a time and submits them', async ({
   });
   await page.goto('/hosted.html');
   await page.locator('#mobile-more > summary').click();
+  await openBrowseControls(page);
   await page.locator('#discovery-btn').click();
   const add = page.getByRole('button', { name: 'Add another clue' });
   await expect(page.locator('#discovery-key-1')).toBeVisible();
@@ -2037,6 +2043,7 @@ test('Discovery reveals optional clues one at a time and submits them', async ({
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
   await page.locator('#discovery-close').click();
   if (!(await page.locator('#discovery-btn').isVisible())) await page.locator('#mobile-more > summary').click();
+  await openBrowseControls(page);
   await page.locator('#discovery-btn').click();
   await expect(page.locator('#discovery-key-2')).toHaveValue('Bill Evans');
   await expect(page.locator('#discovery-key-3')).toHaveValue('modal jazz');
@@ -2067,20 +2074,25 @@ test('Discovery continues while closed and retains earlier results after a faile
     await route.fulfill({ contentType: 'application/json', body: JSON.stringify(body) });
   });
   await page.goto('/hosted.html');
+  await openBrowseControls(page);
   await page.locator('#discovery-btn').click();
   const dialog = page.locator('#discovery-dlg'), results = page.locator('#discovery-results');
   await page.locator('#discovery-key-1').fill('jazz');
   await page.locator('#discovery-submit').click();
   await page.locator('#discovery-close').click();
   await expect(page.locator('#discovery-btn')).toHaveText('Discovery · Searching');
+  await expect(page.locator('#browse-status')).toHaveText('Discovery · Searching');
   await page.locator('#q').fill('Cloud');
   await expect(page.locator('#out')).toContainText('Cloud Test Album');
+  await openBrowseControls(page);
   await page.locator('#discovery-btn').click();
   await expect(page.locator('#discovery-submit')).toBeDisabled();
   await page.keyboard.press('Escape');
   await expect(dialog).toBeHidden();
   releaseFirst();
   await expect(page.locator('#discovery-btn')).toHaveText('Discovery · Ready');
+  await expect(page.locator('#browse-status')).toHaveText('Discovery · Ready');
+  await openBrowseControls(page);
   await page.locator('#discovery-btn').click();
   await expect(results.locator('li')).toHaveCount(3);
   await expect(results).toContainText('First Album 1');
@@ -2094,6 +2106,7 @@ test('Discovery continues while closed and retains earlier results after a faile
   await page.locator('#discovery-close').click();
   releaseFailure();
   await expect(page.locator('#discovery-btn')).toHaveText('Discovery · Check');
+  await openBrowseControls(page);
   await page.locator('#discovery-btn').click();
   await expect(page.locator('#discovery-status')).toContainText('Test discovery failure');
   await expect(results).toContainText('First Album 1');
@@ -2254,6 +2267,7 @@ test('missing-information collections update, compose with filters and include C
     ['credits', 'No credits or year'],
     ['recording', 'No credits or year']
   ]) {
+    await openBrowseControls(page);
     await missing.selectOption(value);
     await expect(page.locator('#out .tile')).toHaveCount(1);
     await expect(page.locator('#out .tile')).toContainText(title);
@@ -2261,6 +2275,7 @@ test('missing-information collections update, compose with filters and include C
   await expect(page.locator('[data-clear-filter="missing"]')).toHaveText('Missing recording year ✕');
   await expect(page).toHaveURL(/missing=recording/);
   await page.reload();
+  await openBrowseControls(page);
   await expect(missing).toHaveValue('recording');
   await page.locator('#out .tile').click();
   await page.locator('#dlg .recording-fold summary').click();
@@ -2271,6 +2286,7 @@ test('missing-information collections update, compose with filters and include C
   await page.locator('[data-clear-filter="missing"]').click();
   await expect(page.locator('#out .tile')).toHaveCount(3);
 
+  await openBrowseControls(page);
   await missing.selectOption('cover');
   const placeholder = page.locator('#out .tile .cover-placeholder');
   await expect(placeholder).toHaveAttribute('aria-hidden', 'true');
@@ -2284,6 +2300,7 @@ test('missing-information collections update, compose with filters and include C
   await page.locator('#vcd').click();
   await expect(page.locator('#out .cd-item')).toHaveCount(1);
   await expect(page.locator('#out .cd-item')).toContainText('Incomplete CD');
+  await openBrowseControls(page);
   await page.locator('#reset-filters-btn').click();
   await expect(missing).toHaveValue('any');
   await expect(page.locator('[data-clear-filter="missing"]')).toHaveCount(0);
@@ -2467,6 +2484,7 @@ test('offline uploaded cover survives reload and restoring an older HTML backup'
   await page.addInitScript(() => { window.showSaveFilePicker = undefined; });
   await page.goto(localFile);
   await expect(page.locator('#collection-status')).toBeHidden();
+  await openBrowseControls(page);
   await page.locator('#discovery-btn').click();
   await page.locator('#discovery-add-clue').click();
   await page.locator('#discovery-add-clue').click();
@@ -2514,6 +2532,7 @@ test('offline uploaded cover survives reload and restoring an older HTML backup'
   await expect(page.locator('#out .tile').first()).toHaveAttribute('aria-label', label);
   await expect(page.locator('#out .tile').first().locator('img.cover')).toHaveAttribute('src', chosen);
 
+  await openBrowseControls(page);
   await page.locator('#discovery-btn').click();
   await page.locator('#discovery-source').selectOption('favourites');
   await page.locator('#discovery-close').click();
@@ -2527,6 +2546,7 @@ test('offline uploaded cover survives reload and restoring an older HTML backup'
     const freshPage = await freshContext.newPage();
     await freshPage.goto(pathToFileURL(updatedBackup).href);
     await expect(freshPage.locator('#out .tile').first().locator('img.cover')).toHaveAttribute('src', chosen);
+    await openBrowseControls(freshPage);
     await freshPage.locator('#discovery-btn').click();
     await expect(freshPage.locator('#discovery-source')).toHaveValue('clues');
     await expect(freshPage.locator('#discovery-key-1')).toBeVisible();
@@ -3588,6 +3608,7 @@ test('mixed releases share both views without duplicating saves or exposing viny
   await expect(page.locator('#out .tile')).toHaveCount(2);
   await expect(page.locator('#out')).not.toContainText('CD with bonus DVD');
   await expect(page.locator('#queue-btn')).toHaveText('Play next (2)');
+  await openBrowseControls(page);
   await page.locator('#queue-btn').click();
   await expect(page.locator('#queue-list .queue-item')).toHaveCount(2);
   await expect(page.locator('#queue-list')).not.toContainText('CD with bonus DVD');
@@ -3597,7 +3618,9 @@ test('mixed releases share both views without duplicating saves or exposing viny
   await page.locator('#queue-close').click();
   await page.locator('#vtable').click();
   await expect(page.locator('#out tbody tr')).toHaveCount(2);
+  await openBrowseControls(page);
   await page.locator('#tier').selectOption('B');
+  await openBrowseControls(page);
   await page.locator('#fmt').selectOption('2xLP');
   await page.locator('#vcd').click();
   await expect(page.locator('#out .cd-item')).toHaveCount(4);
@@ -3674,6 +3697,7 @@ test('mixed releases share both views without duplicating saves or exposing viny
   await expect(page.locator('#tier')).toHaveValue('B');
   await expect(page.locator('#fmt')).toHaveValue('2xLP');
   await expect(page.locator('#out .tile')).toHaveCount(0);
+  await openBrowseControls(page);
   await page.locator('#reset-filters-btn').click();
   await expect(page.locator('#out .tile')).toHaveCount(2);
   await page.locator('#out .tile').filter({ hasText: 'Vinyl with bonus CD' }).click();
@@ -3712,6 +3736,7 @@ test('CD-specific comments persist offline and survive an HTML backup', async ({
   await expect(page.locator('#out .cd-item')).toHaveCount(1);
   expect(await chips.evaluate(node => node.isConnected)).toBe(true);
   expect(await queue.evaluate(node => node.isConnected)).toBe(true);
+  await openBrowseControls(page);
   await page.locator('#reset-filters-btn').click();
   await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem('fs-state-v4')).q)).toBe('');
   await expect(page).not.toHaveURL(/q=/);
@@ -4938,6 +4963,7 @@ test('HTML exported from the hosted shell contains current data and opens offlin
   await expect(page.locator('.bar > #chips')).toBeVisible();
   await expect(page.locator('.seg #vjazz')).toBeVisible();
   await expect(page.locator('.seg #vwishlist')).toBeVisible();
+  await openBrowseControls(page);
   await expect(page.locator('.listening-row #random')).toBeVisible();
   await expect(page.locator('#mobile-more')).toBeHidden();
 });

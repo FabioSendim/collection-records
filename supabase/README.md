@@ -371,12 +371,9 @@ all devices. The Phono stage disclosure has been removed from Records details.
   through the normal collection workflow. Album details and credits are sent to
   Gemini, whose usage may be billed separately from Netlify. Saved summaries
   are part of the public collection.
-- **Listening sessions** suggest records with no logged plays, infrequently
-  played S/A favourites, or records in a selected genre. Suggestions use the
-  whole collection, not the current filters. Add them to the existing
-  device-local Play next queue; no audio is played. **Collection insights**
-  summarizes artists, labels, release decades, scores, and play counts. Wishlist cards link to exact artist or clue
-  matches in the collection; the wishlist remains private.
+- **Collection insights** summarizes artists, labels, release decades, scores,
+  and play counts. Wishlist cards link to exact artist or clue matches in the
+  collection; the wishlist remains private.
 - **Collection health** calculates missing covers, tracklists, credits and
   recording years from saved data when opened. Expand a category to see its
   releases; it does not fetch external information.

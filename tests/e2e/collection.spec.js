@@ -71,6 +71,7 @@ test('search and reset update the visible collection', async ({ page }) => {
   await expect(page.locator('#out .empty')).toBeVisible();
   await expect(page.locator('#count')).toContainText('Showing 0 of');
 
+  await page.locator('#browse-options > summary').click();
   await page.locator('#reset-filters-btn').click();
   await expect(page.locator('#out .tile')).toHaveCount(initialCount);
 });
@@ -207,10 +208,12 @@ test('newer local CD comments win duplicate merging without clearing legacy fiel
 test('Records and CDs retain independent sorting across switches, reloads and URL navigation', async ({ page }) => {
   await mockCloud(page);
   await openCollection(page);
+  await page.locator('#browse-options > summary').click();
   await page.locator('#sort').selectOption('score');
   await page.locator('#dir').click();
   await page.locator('#vcd').click();
   await expect(page.locator('#sort')).toHaveValue('added');
+  await page.locator('#browse-options > summary').click();
   await page.locator('#sort').selectOption('title');
   await page.locator('#dir').click();
   await page.locator('#vgrid').click();
@@ -221,7 +224,7 @@ test('Records and CDs retain independent sorting across switches, reloads and UR
   await page.locator('#vcd').click();
   await expect(page.locator('#sort')).toHaveValue('title');
   await expect(page.locator('#dir')).toHaveAttribute('aria-label', 'Sort direction: descending');
-  await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem('fs-state-v4')).mediaSort.cd.sort)).toBe('title');
+  await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem('fs-state-v4') || '{}').mediaSort?.cd?.sort)).toBe('title');
   await expect(page).toHaveURL(/view=cd/);
   await page.reload();
   await expect(page.locator('#sort')).toHaveValue('title');
@@ -318,11 +321,86 @@ test('CD view includes shared releases in its total without adding duplicate rec
   await page.locator('#q').fill('e2e-no-matching-cd-91827');
   await expect(page.locator('#out .cd-item')).toHaveCount(0);
   await expect(page.locator('#out .empty')).toContainText(cdCount ? 'No CDs match' : 'No CDs in your collection yet');
+  await page.locator('#browse-options > summary').click();
   await page.locator('#reset-filters-btn').click();
   await expect(page.locator('#out .cd-item')).toHaveCount(cdCount);
 
   await page.locator('#vgrid').click();
   await expect(page.locator('#out .tile')).toHaveCount(initialCount);
+});
+
+test('desktop toolbar uses a full-width search and keeps browsing controls accessible', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await mockCloud(page);
+  await openCollection(page);
+  const search = await page.locator('.bar .search').boundingBox();
+  const bar = await page.locator('.bar').boundingBox();
+  expect(Math.abs(search.x - bar.x)).toBeLessThan(1);
+  expect(Math.abs(search.width - bar.width)).toBeLessThan(1);
+  await expect(page.locator('.search-icon')).toBeVisible();
+  const theme = await page.locator('#theme').boundingBox();
+  const tools = await page.locator('#collection-tools > summary').boundingBox();
+  expect(Math.abs(theme.y - tools.y)).toBeLessThan(1);
+  await expect(page.locator('.tools-desktop-icon')).toBeVisible();
+
+  const more = page.locator('#genres-more');
+  await more.click();
+  await expect(more).toHaveAttribute('aria-expanded', 'true');
+  await expect(page.locator('#chips')).toHaveClass(/expanded/);
+  await more.click();
+  await expect(more).toHaveAttribute('aria-expanded', 'false');
+
+  await page.locator('#browse-options > summary').click();
+  await page.locator('#tier').selectOption('S');
+  await expect(page.locator('#browse-count')).toHaveText('1');
+  await page.locator('#browse-options > summary').click();
+  await expect(page.locator('#browse-count')).toBeVisible();
+  await page.locator('#browse-options > summary').click();
+  await page.locator('#reset-filters-btn').click();
+  await expect(page.locator('#browse-count')).toBeHidden();
+  await page.locator('#random').click();
+  await expect(page.locator('#random-dlg')).toBeVisible();
+  await page.locator('#random-close').click();
+  await page.setViewportSize({ width: 601, height: 900 });
+  await page.locator('#browse-options > summary').click();
+  const panel = await page.locator('.browse-options-panel').boundingBox();
+  expect(panel.x).toBeGreaterThanOrEqual(0);
+  expect(panel.x + panel.width).toBeLessThanOrEqual(601);
+  await expect(page.locator('#sort')).toBeVisible();
+});
+
+test('collection tools are grouped by type with exports last', async ({ page }) => {
+  await mockCloud(page);
+  await openCollection(page);
+  for (const width of [1280, 390]) {
+    await page.setViewportSize({ width, height: 900 });
+    await page.locator('#collection-tools > summary').click();
+    const groups = await page.locator('.tools-panel').evaluate(panel => {
+      const result = [];
+      for (const item of panel.children) {
+        if (item.tagName === 'H3') result.push({ label: item.textContent, buttons: [] });
+        else if (item.tagName === 'BUTTON') result[result.length - 1].buttons.push(item.id);
+      }
+      return result;
+    });
+    expect(groups.map(group => group.label)).toEqual([
+      'Collection', 'Listening', 'Account & help', 'Import & recovery', 'Export & downloads'
+    ]);
+    expect(groups[0].buttons).toEqual(['covers-btn', 'photos-btn', 'details-btn', 'enrichment-btn', 'insights-btn', 'health-btn']);
+    expect(groups[1].buttons).toEqual(['journal-btn']);
+    expect(groups[3].buttons).toContain('import-csv-btn');
+    expect(groups[3].buttons).toContain('import-html-btn');
+    expect(groups[4].buttons).toEqual(['export-btn', 'save-html-to-btn', 'backup-public-prices-btn', 'recover-import-btn']);
+    await expect(page.locator('#sessions-btn, #sessions-dlg, #fact-session')).toHaveCount(0);
+    if (width < 768) await expect(page.locator('#tools-listening-heading')).toBeHidden();
+    await page.locator('#covers-btn').click();
+    await expect(page.locator('#covers-dlg')).toBeVisible();
+    await page.locator('#covers-close').click();
+    await page.locator('#collection-tools > summary').click();
+    await page.locator('#export-btn').click();
+    await expect(page.locator('#export-dlg')).toBeVisible();
+    await page.locator('#export-close').click();
+  }
 });
 
 test('mobile browsing uses two rows, More actions and removable genre filters', async ({ page }) => {
@@ -430,16 +508,50 @@ test('mobile queue badge reflects additions, reloads and removal of the final it
   expect(await page.evaluate(() => JSON.parse(localStorage.getItem('rcQueue_v1')))).toEqual([]);
 });
 
+test('record sleeves use a denser grid with aligned card bottoms', async ({ page }) => {
+  await mockCloud(page);
+  await openCollection(page);
+  async function firstRow() {
+    return page.locator('#out .record-card > .tile').evaluateAll(tiles => {
+      const bounds = tiles.map(tile => tile.getBoundingClientRect());
+      return bounds.filter(rect => Math.abs(rect.top - bounds[0].top) < 1)
+        .map(rect => ({ top: rect.top, bottom: rect.bottom }));
+    });
+  }
+  await page.locator('#out .tile .artist').nth(0).evaluate(node => {
+    node.textContent = 'A very long artist name that wraps across multiple lines';
+  });
+  for (const [width, columns] of [[1024, 6], [1280, 7], [1440, 7], [390, 3]]) {
+    await page.setViewportSize({ width, height: 900 });
+    await page.locator('#out .tile').first().scrollIntoViewIfNeeded();
+    const row = await firstRow();
+    expect(row, `columns at ${width}px`).toHaveLength(columns);
+    for (const card of row) expect(Math.abs(card.bottom - row[0].bottom)).toBeLessThan(1);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+  }
+  await page.setViewportSize({ width: 1024, height: 900 });
+  await page.locator('#vcd').click();
+  await page.locator('#out .tile').first().scrollIntoViewIfNeeded();
+  const cdRow = await firstRow();
+  expect(cdRow).toHaveLength(6);
+  for (const card of cdRow) expect(Math.abs(card.bottom - cdRow[0].bottom)).toBeLessThan(1);
+});
+
 test('responsive header stays compact with visible artwork and restores desktop controls', async ({ page }) => {
   await mockCloud(page);
   await openCollection(page);
-  for (const width of [320, 390, 600, 601, 768, 900, 1152, 390]) {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  expect((await page.locator('#subtitle').boundingBox()).y).toBeLessThan(80);
+  for (const width of [294, 320, 390, 600, 601, 768, 900, 1152, 390]) {
     await page.setViewportSize({ width, height: 844 });
     await expect.poll(() => page.locator('#mobile-more').evaluate(el => el.hidden)).toBe(width > 600);
     const layout = await page.evaluate(() => {
       const title = document.querySelector('.record-shop h1'), range = document.createRange();
       const theme = document.querySelector('#theme'), themeIcon = theme.querySelector('svg');
       range.selectNodeContents(title);
+      const eyebrowRange = document.createRange();
+      eyebrowRange.selectNodeContents(document.querySelector('#subtitle'));
+      const heading = document.querySelector('.record-collection .collection-intro h2');
       return {
         overflow: document.documentElement.scrollWidth > innerWidth,
         headerHeight: document.querySelector('.record-shop').offsetHeight,
@@ -450,15 +562,24 @@ test('responsive header stays compact with visible artwork and restores desktop 
         themeHeight: theme.getBoundingClientRect().height,
         themeBorder: parseFloat(getComputedStyle(theme).borderTopWidth),
         themeIconWidth: themeIcon.getBoundingClientRect().width,
-        themeIconHeight: themeIcon.getBoundingClientRect().height
+        themeIconHeight: themeIcon.getBoundingClientRect().height,
+        eyebrowLeft: document.querySelector('#subtitle').getBoundingClientRect().left,
+        eyebrowRight: eyebrowRange.getBoundingClientRect().right,
+        eyebrowBottom: eyebrowRange.getBoundingClientRect().bottom,
+        artTop: document.querySelector('.record-shop-shelf svg').getBoundingClientRect().top,
+        recordsLeft: document.querySelector('#record-count').getBoundingClientRect().left,
+        headingOverflow: heading.scrollWidth > heading.clientWidth
       };
     });
     expect(layout.overflow).toBe(false);
     await expect(page.locator('.record-shop-shelf svg')).toBeVisible();
     if (width <= 600) {
       expect(layout.headerHeight).toBeLessThanOrEqual(230);
+      expect(Math.abs(layout.recordsLeft - layout.eyebrowLeft)).toBeLessThan(1);
       expect(layout.toolbarHeight).toBeLessThanOrEqual(135);
       expect(layout.titleRight).toBeLessThanOrEqual(layout.artLeft);
+      expect(layout.eyebrowRight <= layout.artLeft || layout.eyebrowBottom <= layout.artTop).toBe(true);
+      expect(layout.headingOverflow).toBe(false);
       expect(layout.themeIconWidth).toBeLessThanOrEqual(18);
       expect(layout.themeIconHeight).toBeLessThanOrEqual(18);
       expect(layout.themeBorder).toBe(0);
@@ -472,7 +593,9 @@ test('responsive header stays compact with visible artwork and restores desktop 
       await expect(page.locator('.bar > #chips')).toBeVisible();
       await expect(page.locator('.seg #vjazz')).toBeVisible();
       await expect(page.locator('.seg button:visible')).toHaveText(['Records', 'CDs', 'Favourites♥', 'Artists', 'Labels', 'Jazz styles', 'Wishlist', 'Table']);
+      await page.locator('#browse-options > summary').click();
       await expect(page.locator('.listening-row #queue-btn')).toBeVisible();
+      await page.locator('#browse-options > summary').click();
     }
   }
   await page.locator('#theme').click();

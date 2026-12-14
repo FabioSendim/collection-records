@@ -40,6 +40,7 @@ dialog:not([open]) {
   --font-display:"Archivo","Helvetica Neue",Arial,sans-serif;
   --font-body:"Archivo",system-ui,-apple-system,"Segoe UI",sans-serif;
   --font-mono:"IBM Plex Mono",ui-monospace,"SF Mono",Menlo,Consolas,monospace;
+  --paper-grain:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180'%3E%3Cfilter id='grain'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.8' numOctaves='3' stitchTiles='stitch'/%3E%3CfeColorMatrix type='saturate' values='0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23grain)' opacity='.09'/%3E%3C/svg%3E");
 }
 :root[data-theme="dark"]{
   --bg:#181512; --surface:#251f1b; --surface-2:#302822; --ink:#f0e5d3; --ink-2:#c0af97; --ink-3:#a5927c;
@@ -61,10 +62,11 @@ dialog:not([open]) {
 html{-webkit-text-size-adjust:100%}
 body{
   margin:0; background:var(--bg); color:var(--ink); font-family:var(--font-body); font-size:14px; line-height:1.45;
-  padding:22px max(16px,env(safe-area-inset-right,0px)) 64px max(16px,env(safe-area-inset-left,0px));
+  background-image:var(--paper-grain);
+  padding:22px max(clamp(16px,3vw,48px),env(safe-area-inset-right,0px)) 64px max(clamp(16px,3vw,48px),env(safe-area-inset-left,0px));
   -webkit-font-smoothing:antialiased;
 }
-.wrap{max-width:1240px;margin:0 auto;display:grid;gap:20px}
+.wrap{max-width:1600px;margin:0 auto;display:grid;gap:20px}
 button,input,select,textarea{font:inherit;color:inherit}
 button{cursor:pointer}
 :focus-visible{outline:2px solid var(--accent);outline-offset:2px;border-radius:2px}
@@ -627,7 +629,9 @@ dl.facts .p:hover,.a-timeline .p:hover{text-decoration-color:currentColor}
 .tools{position:relative}
 .tools > summary{list-style:none}
 .tools > summary::-webkit-details-marker{display:none}
-.tools-panel{position:absolute;right:0;top:calc(100% + 8px);z-index:5;width:260px;padding:12px;display:grid;gap:8px;background:var(--surface-2);border:1px solid var(--line);border-radius:var(--radius);box-shadow:var(--shadow-2)}
+.tools-panel{position:absolute;right:0;top:calc(100% + 8px);z-index:5;width:260px;max-height:min(65dvh,640px);overflow-y:auto;overscroll-behavior:contain;padding:12px;display:grid;gap:6px;background:var(--surface-2);border:1px solid var(--line);border-radius:var(--radius);box-shadow:var(--shadow-2)}
+.tools-panel h3{margin:0;color:var(--ink-2);font:500 10px/1.4 var(--font-mono);letter-spacing:.08em;text-transform:uppercase}
+.tools-panel h3:not(:first-child){border-top:1px solid var(--line);margin-top:4px;padding-top:10px}
 .tools-panel .btn{width:100%;justify-content:flex-start}
 .tools-panel p{margin:0;color:var(--ink-2);font-size:12px}
 .mobile-only{display:none}
@@ -834,61 +838,76 @@ dl.facts .p:hover,.a-timeline .p:hover{text-decoration-color:currentColor}
 }
 /* Record-shop layout */
 .record-shop{
-  display:block;position:relative;overflow:hidden;padding:10px 24px 0;
-  background:radial-gradient(ellipse at 75% 55%,color-mix(in srgb,var(--accent) 8%,transparent),transparent 65%),color-mix(in srgb,var(--bg) 75%,var(--surface));
-  border:1px solid color-mix(in srgb,var(--accent) 65%,var(--line));border-radius:14px;
+  display:block;position:relative;
 }
-.record-shop .mast-top{position:relative;z-index:2;align-items:center}
+.record-shop .mast-top{position:absolute;z-index:2;top:0;right:0}
 .record-shop .eyebrow{font-size:14px;letter-spacing:.14em}
-.record-shop .themebtn{width:44px;height:40px;padding:0;justify-content:center;border-color:var(--accent);border-radius:10px;color:var(--accent)}
-.record-shop-hero{display:grid;grid-template-columns:max-content minmax(180px,1fr);align-items:center;gap:clamp(16px,2vw,28px);min-height:0}
-.record-shop-main{position:relative;width:max-content;max-width:100%;padding:2px 0 4px}
+.themebtn{width:44px;height:44px;padding:0;justify-content:center;border-radius:5px;color:var(--accent)}
+.record-shop-hero{display:grid;grid-template-columns:minmax(0,1fr) minmax(180px,35%);align-items:center;gap:clamp(16px,2vw,28px);padding:8px 0 12px}
+.record-shop-main{position:relative;min-width:0}
 .record-shop-brand{position:relative;z-index:1}
-.record-shop h1{font-family:"Archivo",Impact,"Arial Narrow",sans-serif;font-size:clamp(48px,6.4vw,92px);font-stretch:118%;letter-spacing:-.03em;line-height:.88;color:color-mix(in srgb,var(--ink) 88%,var(--accent))}
+.record-shop h1{margin-top:12px;font-family:"Archivo",Impact,"Arial Narrow",sans-serif;font-size:clamp(48px,6.4vw,100px);font-stretch:118%;letter-spacing:-.03em;line-height:.88;color:color-mix(in srgb,var(--ink) 88%,var(--accent))}
 .record-shop h1 button{padding:0;border:0;background:transparent;font:inherit;letter-spacing:inherit;line-height:inherit;text-align:left;text-transform:inherit}
-.record-shop-tagline{margin:6px 0 0;font:400 15px/1.45 var(--font-mono);color:var(--ink-2)}
-.record-shop-shelf{position:relative;align-self:center;width:100%;max-width:520px;justify-self:start;padding-bottom:0}
+.record-shop-tagline{margin:14px 0 0;font:400 15px/1.45 var(--font-mono);color:var(--ink-2)}
+.record-shop-shelf{position:relative;align-self:center;width:100%;max-width:420px;justify-self:end}
 .shelf-journal{display:block;width:100%;padding:0;border:0;background:transparent;cursor:pointer}
 .record-shop-shelf svg{display:block;width:100%;height:auto;overflow:visible}
 .tools-icon{display:none}
-.media-totals{position:relative;z-index:1;display:flex;gap:16px;margin:8px 0 0}
-.media-totals>div{display:flex;align-items:baseline;gap:10px;min-width:0;padding:0}
-.media-totals>div+div{padding-left:16px;border-left:1px solid var(--accent)}
-.media-totals dt{order:1;font:400 11px var(--font-mono);color:var(--ink-2)}
-.media-totals dd{margin:0;font:700 28px/1 var(--font-display);letter-spacing:-.04em}
-.record-shop .stats{position:relative;justify-content:space-between;margin:0;padding:8px 0;border-top:1px solid var(--accent);gap:10px 18px;font-size:13px}
-.record-shop .stats li+li::before{content:"\00b7";color:var(--accent);margin-right:12px}
-.record-shop .stats b{font-weight:600;font-size:14px}
+.stats-strip{display:flex;align-items:center;gap:0;border-block:1px solid var(--line);margin-inline:calc(-1 * clamp(16px,3vw,48px));padding:12px clamp(16px,3vw,48px)}
+.media-totals{display:flex;flex:none;margin:0}
+.media-totals>div{display:flex;align-items:baseline;gap:8px;padding:0 20px}
+.media-totals>div:first-child{padding-left:0}
+.media-totals>div+div{border-left:1px solid var(--line)}
+.media-totals dt{order:1;font:400 12px var(--font-mono);color:var(--ink-2)}
+.media-totals dd{margin:0;font:700 20px/1 var(--font-display);font-variant-numeric:tabular-nums}
+.record-shop .stats{flex:1;justify-content:space-between;margin:0;gap:8px 0;font-size:12px}
+.record-shop .stats li{padding:0 16px;border-left:1px solid var(--line);white-space:nowrap}
+.record-shop .stats b{font:700 20px/1 var(--font-display)}
 .bar{
-  grid-template-columns:minmax(0,1fr) auto;
-  grid-template-areas:"views tools" "search listening" "chips chips" "filters filters";
-  gap:14px 24px;padding:18px 22px;background:var(--surface);border:1px solid var(--line);border-radius:var(--radius);
+  grid-template-columns:minmax(0,1fr) auto auto auto;
+  grid-template-areas:"views options theme tools" "search search search search" "chips chips chips chips";
+  gap:18px 16px;padding:0;background:transparent;border:0;
 }
 .bar .row1{display:contents}
 .bar .row1 .seg{grid-area:views;justify-self:start;gap:4px;border:0;background:transparent;overflow:visible}
-.bar .seg button{border-radius:4px;color:var(--ink-2);font-weight:500}
+.bar .seg button{height:44px;border-radius:5px;color:var(--ink-2);font-weight:500}
 .bar .seg button[aria-pressed="true"]{background:var(--accent);color:var(--on-accent);font-weight:700}
+.bar .themebtn{grid-area:theme}
 .bar .tools{grid-area:tools;justify-self:end}
+.bar .tools>summary{height:44px;background:transparent}
+.tools-desktop-icon,.tools-chevron{display:block;width:17px;height:17px;flex:none}
+.tools-chevron{width:13px;height:13px}
 .bar .row1 .search{grid-area:search}
-.bar .listening-row{grid-area:listening}
+.bar .search input{height:52px;padding-left:52px;background:transparent;border-radius:7px}
+.search-icon{position:absolute;left:17px;top:50%;width:21px;height:21px;transform:translateY(-50%);color:var(--accent);pointer-events:none}
+.browse-options{grid-area:options;position:relative;justify-self:end}
+.browse-options>summary{list-style:none;height:44px;background:transparent}
+.browse-options>summary::-webkit-details-marker{display:none}
+.browse-options-panel{position:absolute;right:0;top:calc(100% + 8px);z-index:20;width:min(760px,calc(100vw - 280px));max-height:70dvh;overflow:auto;padding:16px;background:var(--surface-2);border:1px solid var(--line);border-radius:var(--radius);box-shadow:var(--shadow-2)}
+.browse-options-panel .listening-row{display:flex;justify-content:flex-start;margin-bottom:12px}
+.browse-count{min-width:18px;padding:2px 5px;border-radius:999px;background:var(--accent);color:var(--on-accent);font:700 10px var(--font-body);text-align:center}
+.browse-status{color:var(--accent);font-size:11px}
 .bar .listening-label{display:none}
 .bar .listening-row .btn{font-size:12px;background:transparent;border-color:transparent;padding:0 10px;color:var(--ink-2)}
 .bar .listening-row .btn:hover{border-color:var(--line);color:var(--ink)}
-.bar .chips{grid-area:chips;scrollbar-color:var(--line) transparent;padding-bottom:9px}
-.bar .chip{border-color:transparent;background:var(--surface-2);font-size:12px}
+.bar .chips{grid-area:chips;scrollbar-width:none;margin-right:78px;padding:0}
+.bar .chips::-webkit-scrollbar{display:none}
+.bar .chips.expanded{flex-wrap:wrap;overflow:visible}
+.bar .chip{height:40px;padding:0 16px;border-color:transparent;background:var(--surface-2);font-size:12px}
 .bar .chip[aria-pressed="true"]{background:var(--accent);color:var(--on-accent)}
 .bar .chip:hover{border-color:var(--accent)}
-.bar #filter-home{grid-area:filters;border-top:1px solid var(--line-2);padding-top:14px}
+.genres-more{grid-area:chips;justify-self:end;align-self:start;height:40px;padding:0 14px;border:0;border-radius:999px;background:var(--surface-2);color:var(--ink-2);font-size:12px;white-space:nowrap}
+.genres-more:hover{color:var(--ink)}
+.bar #filter-home{border-top:1px solid var(--line);padding-top:14px}
 .bar .filter-controls{gap:8px 14px;font-size:12px}
 .bar .filter-controls select,.bar .filter-controls .dir{height:34px;font-size:12px}
 .bar #reset-filters-btn,.bar #less{height:34px;font-size:12px}
 .bar #reset-filters-btn{margin-left:auto;font-weight:400;color:var(--ink-2)}
-.search input{background:var(--surface-2)}
 .chip,.btn,.lessbtn,.themebtn{box-shadow:none}
-.grid{grid-template-columns:repeat(auto-fill,minmax(min(100%,180px),1fr));gap:22px 18px}
+.grid{grid-template-columns:repeat(7,minmax(0,1fr));gap:20px 16px}
 .tile,.tile.has-cover{
   aspect-ratio:auto;background:var(--surface);color:var(--ink);
-  display:flex;flex-direction:column;border:1px solid var(--line-2);border-radius:6px;
+  display:flex;flex-direction:column;border:1px solid color-mix(in srgb,var(--accent) 45%,var(--line));border-radius:6px;
   contain-intrinsic-size:auto 310px;
 }
 .tile .cover{position:relative;width:100%;height:auto;aspect-ratio:1;object-fit:cover}
@@ -896,7 +915,13 @@ dl.facts .p:hover,.a-timeline .p:hover{text-decoration-color:currentColor}
 .tile .cover-placeholder{display:flex;flex-direction:column;justify-content:center;align-items:center;gap:8px;width:100%;aspect-ratio:1;background:var(--tb);color:var(--tile-ink);flex-shrink:0}
 .tile .cover-placeholder-disc{width:38%;aspect-ratio:1;border:2px solid currentColor;border-radius:50%;opacity:.55;background:radial-gradient(circle,currentColor 0 5%,transparent 6% 25%,currentColor 26% 27%,transparent 28% 48%,currentColor 49% 50%,transparent 51%)}
 .tile .cover-placeholder-label{font:500 10px/1.2 var(--font-mono);opacity:.8}
-.tile .veil,.tile .cat{display:none}
+.tile .veil{
+  display:block;top:0;left:0;right:auto;bottom:auto;width:100%;height:auto;aspect-ratio:1;z-index:1;
+  background-image:var(--paper-grain),radial-gradient(ellipse at 18% 12%,rgb(255 235 194/.1),transparent 40%),repeating-linear-gradient(110deg,transparent 0 3px,rgb(55 36 20/.025) 4px 5px);
+  background-size:180px 180px,auto,auto;
+  box-shadow:inset 0 0 0 1px rgb(224 191 139/.3),inset 0 0 18px rgb(48 29 15/.18);
+}
+.tile .cat{display:none}
 .tile .content{height:auto;flex:1;padding:13px;gap:7px}
 .tile .artist{font-size:19px;line-height:1.1;text-shadow:none;-webkit-line-clamp:2}
 .tile .ttl{font-size:12px;line-height:1.4;color:var(--ink-2);text-shadow:none;-webkit-line-clamp:2}
@@ -906,7 +931,7 @@ dl.facts .p:hover,.a-timeline .p:hover{text-decoration-color:currentColor}
 .tile.is-user::before{content:none}
 .collection-section{gap:24px}
 .collection-intro{grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:7px 20px}
-.collection-intro h2{font-size:26px}
+.collection-intro h2{min-width:0;overflow-wrap:anywhere;font-size:26px}
 .collection-intro .btn{grid-column:2;grid-row:1}
 .count{padding:0 2px;font-size:11px;line-height:1.6}
 .count>span:not(:first-child):not(.flag){display:none}
@@ -926,37 +951,37 @@ dl.facts .p:hover,.a-timeline .p:hover{text-decoration-color:currentColor}
 .genre-filters{margin-bottom:20px}
 .genre-filters label{display:block;margin:0 0 8px;font:600 13px var(--font-body)}
 #filters-body .genre-filters select{width:100%;max-width:none;min-height:44px;padding:0 12px;background:var(--surface);color:var(--ink);border:1px solid var(--line);border-radius:var(--radius-s);font-size:16px}
+@media(max-width:1199px){.grid{grid-template-columns:repeat(6,minmax(0,1fr))}}
+@media(max-width:900px){.grid{grid-template-columns:repeat(5,minmax(0,1fr))}}
 @media(min-width:601px) and (max-width:900px){
   .record-shop h1{font-size:clamp(54px,8.2vw,74px)}
   .record-shop-tagline{font-size:12px}
+  .stats-strip{flex-wrap:wrap;gap:10px 0}
+  .record-shop .stats{flex:1 1 100%}
+  .record-shop .stats li:first-child{border-left:0;padding-left:0}
+  .bar #filter-home{display:block}
 }
 @media(max-width:768px){
-  .bar{padding:16px;gap:12px}
-  .record-shop{padding:22px 22px 0}
+  .bar{gap:12px}
+  .grid{grid-template-columns:repeat(4,minmax(0,1fr))}
   .record-shop-hero{gap:16px;min-height:0}
   .record-shop .eyebrow{font-size:10px}
-  .media-totals{gap:18px}
-  .media-totals>div+div{padding-left:18px}
-  .media-totals dd{font-size:38px}
-  .record-shop .stats{gap:7px 18px}
-  .record-shop .stats li::before{display:none}
 }
 @media(max-width:600px){
-  .record-shop{padding:10px 16px 0}
-  .record-shop .mast-top{flex-wrap:nowrap}
-  .record-shop .eyebrow{flex:1;min-width:0;font-size:9px}
+  .record-shop .eyebrow{max-width:calc(100% - var(--mobile-shelf-width) - 12px);font-size:clamp(7px,2.4vw,9px);letter-spacing:.08em}
   .record-shop .themebtn{flex-shrink:0;border:0}
   .record-shop .themebtn svg{width:18px;height:18px}
-  .record-shop-hero{--mobile-shelf-width:clamp(72px,23vw,115px);position:relative;grid-template-columns:1fr;gap:4px;min-height:0}
-  .record-shop-main{width:auto;padding:6px 0 10px}
-  .record-shop h1{max-width:calc(100% - var(--mobile-shelf-width) - 12px);font-size:clamp(30px,9vw,52px);font-stretch:62%;line-height:.95}
+  .record-shop-hero{--mobile-shelf-width:clamp(72px,23vw,115px);position:relative;grid-template-columns:1fr;gap:4px;padding:36px 0 10px}
+  .record-shop-main{padding:6px 0 0}
+  .record-shop h1{max-width:calc(100% - var(--mobile-shelf-width) - 12px);margin-top:12px;font-size:clamp(30px,9vw,52px);font-stretch:62%;line-height:.95}
   .record-shop-tagline{margin-top:6px;font-size:11px;line-height:1.5}
-  .record-shop-shelf{position:absolute;z-index:2;display:block;right:0;top:-9px;width:var(--mobile-shelf-width);padding:0}
-  .media-totals{margin-top:10px}
+  .record-shop-shelf{position:absolute;z-index:2;display:block;right:0;top:38px;width:var(--mobile-shelf-width)}
+  .stats-strip{padding:8px clamp(16px,3vw,48px)}
   .media-totals>div{gap:9px}
   .media-totals dt{font-size:11px;white-space:nowrap}
-  .media-totals dd{font-size:30px}
+  .media-totals dd{font-size:24px}
   .bar{position:relative;grid-template-columns:minmax(0,1fr) auto auto auto;grid-template-areas:"views views views more" "search filters favourite tools";column-gap:8px}
+  .bar .browse-options,.bar .genres-more{display:none}
   .bar .row1 .seg{justify-self:stretch}
   .bar .seg button{flex:1;font-size:12px}
   .bar .mobile-more{grid-area:more;min-width:0}
@@ -969,10 +994,12 @@ dl.facts .p:hover,.a-timeline .p:hover{text-decoration-color:currentColor}
   .bar .tools>summary{width:44px;height:44px;padding:0}
   .tools-label{display:none}
   .tools-icon{display:block;width:20px;height:20px}
+  .tools-desktop-icon,.tools-chevron{display:none}
   .bar .tools-panel{top:100%;right:12px;max-height:65dvh;overflow-y:auto}
-  #journal-btn{display:none}
+  #journal-btn,#tools-listening-heading{display:none}
   .bar .search kbd{display:none}
-  .bar .search input{padding-right:12px}
+  .bar .search input{height:44px;padding-right:12px;padding-left:42px}
+  .bar .search-icon{left:12px;width:18px;height:18px}
   .bar .listening-row{display:none}
   .results-row{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
   .results-row .count{flex:1;min-width:0}
@@ -982,7 +1009,8 @@ dl.facts .p:hover,.a-timeline .p:hover{text-decoration-color:currentColor}
   .grid{grid-template-columns:repeat(3,minmax(0,1fr));gap:18px 8px}
   .tile .content{padding:10px}
   .tile .artist{font-size:17px}
-  .collection-intro h2{font-size:24px}
+  .collection-intro{column-gap:10px}
+  .collection-intro h2{font-size:clamp(16px,5vw,20px)}
   .collection-intro .btn{font-size:12px}
   .record-shop .stats{display:none}
   .bar:not([data-controls-ready]){height:122px;position:relative;overflow:hidden}
@@ -1001,12 +1029,17 @@ dl.facts .p:hover,.a-timeline .p:hover{text-decoration-color:currentColor}
 @media(max-width:480px){
   body{padding-top:max(15px,env(safe-area-inset-top,0px))}
   .wrap{gap:15px}
-  .bar{padding:12px}
 }
-.bar:is([data-view="artists"],[data-view="labels"],[data-view="jazz"],[data-view="wishlist"],[data-view="favourites"]){grid-template-areas:"views tools"}
+.bar:is([data-view="artists"],[data-view="labels"],[data-view="jazz"],[data-view="wishlist"],[data-view="favourites"]){grid-template-areas:"views options theme tools"}
 .bar:is([data-view="artists"],[data-view="labels"],[data-view="jazz"],[data-view="wishlist"],[data-view="favourites"]) .search,.bar:is([data-view="artists"],[data-view="labels"],[data-view="jazz"],[data-view="wishlist"],[data-view="favourites"]) .listening-row,
 .bar:is([data-view="artists"],[data-view="labels"],[data-view="jazz"],[data-view="wishlist"],[data-view="favourites"]) #chips,.bar:is([data-view="artists"],[data-view="labels"],[data-view="jazz"],[data-view="wishlist"],[data-view="favourites"]) #filter-home,
-.bar:is([data-view="artists"],[data-view="labels"],[data-view="jazz"],[data-view="wishlist"],[data-view="favourites"]) #filters-btn{display:none}
+.bar:is([data-view="artists"],[data-view="labels"],[data-view="jazz"],[data-view="wishlist"],[data-view="favourites"]) #filters-btn,
+.bar:is([data-view="artists"],[data-view="labels"],[data-view="jazz"],[data-view="wishlist"],[data-view="favourites"]) .browse-options,
+.bar:is([data-view="artists"],[data-view="labels"],[data-view="jazz"],[data-view="wishlist"],[data-view="favourites"]) .genres-more{display:none}
+@media(min-width:601px) and (max-width:1100px){
+  .bar{grid-template-areas:"views views views views" ". options theme tools" "search search search search" "chips chips chips chips"}
+  .bar:is([data-view="artists"],[data-view="labels"],[data-view="jazz"],[data-view="wishlist"],[data-view="favourites"]){grid-template-areas:"views views views views" ". options theme tools"}
+}
 #vfavourites .favourites-heart{display:none}
 @media(max-width:600px){
   .bar:is([data-view="artists"],[data-view="labels"],[data-view="jazz"],[data-view="wishlist"],[data-view="favourites"]){grid-template-areas:"views views views more" ". . favourite tools"}
@@ -1020,7 +1053,7 @@ dl.facts .p:hover,.a-timeline .p:hover{text-decoration-color:currentColor}
   .bar:is([data-view="artists"],[data-view="labels"],[data-view="jazz"],[data-view="wishlist"],[data-view="favourites"]) .seg{gap:0}
 }
 .record-card{position:relative;min-width:0}
-.record-card>.tile{width:100%}
+.record-card>.tile{width:100%;height:100%}
 .record-card .tile.is-user::before{right:auto;left:8px}
 .daily-fact-panel{display:flex;align-items:center;justify-content:space-between;gap:12px 24px;padding:14px 20px;background:var(--surface);border:1px solid var(--line);border-radius:var(--radius)}
 .daily-fact-copy{min-width:0}
@@ -1029,8 +1062,7 @@ dl.facts .p:hover,.a-timeline .p:hover{text-decoration-color:currentColor}
 .daily-fact-actions{display:flex;align-items:center;flex-wrap:wrap;gap:8px 14px}
 .daily-fact-actions a{font-size:12px;color:var(--ink-2);text-underline-offset:3px}
 .daily-fact-actions a:hover{color:var(--accent)}
-.daily-fact-actions .btn{height:36px;padding:0 10px;font-size:12px}
-@media(max-width:600px){.daily-fact-panel{align-items:flex-start;flex-direction:column;gap:8px;padding:9px 14px}.daily-fact-actions .btn{height:44px}}
+@media(max-width:600px){.daily-fact-panel{align-items:flex-start;flex-direction:column;gap:8px;padding:9px 14px}}
 body.collection-locked > .wrap{display:none}
 #collection-login{max-width:520px;margin:48px auto;padding:24px}
 .backup-row{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px 0;border-bottom:1px solid var(--line)}
@@ -1054,27 +1086,15 @@ body.collection-locked > .wrap{display:none}
   </div>
 
   <header class="mast record-shop">
-    <div class="mast-top">
-      <p class="eyebrow" id="subtitle">Fabio's collection / On the shelf</p>
-      <button type="button" class="themebtn" id="theme" aria-label="Switch theme">
-        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.3" aria-hidden="true" focusable="false">
-          <circle cx="12" cy="12" r="4"></circle>
-          <path d="M12 1v3m0 16v3M1 12h3m16 0h3M4.2 4.2l2.1 2.1m11.4 11.4 2.1 2.1M4.2 19.8l2.1-2.1M17.7 6.3l2.1-2.1"></path>
-        </svg>
-        <span class="sr" id="theme-label">Auto</span>
-      </button>
-    </div>
+    <div class="mast-top"></div>
     <div class="record-shop-hero">
       <div class="record-shop-main">
+        <p class="eyebrow" id="subtitle">Fabio's collection / On the shelf</p>
         <div class="record-shop-brand">
           <h1><button type="button" id="fact-toggle" aria-expanded="false" aria-controls="daily-fact-panel" aria-describedby="fact-toggle-help">The Crate</button></h1>
           <span class="sr" id="fact-toggle-help">Show or hide today's music fact</span>
           <p class="record-shop-tagline">Good records. Favourite CDs. Your collection.</p>
         </div>
-        <dl class="media-totals" aria-label="Collection by media">
-          <div><dt>Records</dt><dd id="record-count">&ndash;</dd></div>
-          <div><dt>CDs</dt><dd id="cd-count">&ndash;</dd></div>
-        </dl>
       </div>
       <div class="record-shop-shelf">
         <button type="button" class="shelf-journal" id="shelf-journal" aria-label="Open listening journal" aria-haspopup="dialog" aria-controls="journal-dlg">
@@ -1085,9 +1105,6 @@ body.collection-locked > .wrap{display:none}
             </linearGradient>
             <linearGradient id="shelf-blue" x2="1" y2="1">
               <stop stop-color="#647782"></stop><stop offset="1" stop-color="#35464e"></stop>
-            </linearGradient>
-            <linearGradient id="shelf-green" x2="1" y2="1">
-              <stop stop-color="#9ca87f"></stop><stop offset="1" stop-color="#637457"></stop>
             </linearGradient>
             <linearGradient id="shelf-wood" x2="0" y2="1">
               <stop stop-color="#c89150"></stop><stop offset=".35" stop-color="#a8743c"></stop><stop offset="1" stop-color="#54301b"></stop>
@@ -1105,9 +1122,9 @@ body.collection-locked > .wrap{display:none}
               <feTurbulence type="fractalNoise" baseFrequency=".7" numOctaves="3" stitchTiles="stitch"></feTurbulence>
               <feColorMatrix type="saturate" values="0"></feColorMatrix>
             </filter>
+            <clipPath id="shelf-blue-clip"><path d="M33 66h145v196H33z"></path></clipPath>
             <clipPath id="shelf-classical-clip"><path d="M104 54h154v209H104z"></path></clipPath>
-            <clipPath id="shelf-rock-clip"><path d="M185 44h166v220H185z"></path></clipPath>
-            <clipPath id="shelf-jazz-clip"><path d="M273 33h179v232H273z"></path></clipPath>
+            <clipPath id="shelf-jazz-clip"><path d="M235 33h217v232H235z"></path></clipPath>
           </defs>
           <g filter="url(#shelf-shadow)">
             <circle cx="438" cy="155" r="112" fill="url(#shelf-vinyl)" stroke="#726548" stroke-width=".8"></circle>
@@ -1126,57 +1143,54 @@ body.collection-locked > .wrap{display:none}
           </g>
           <g filter="url(#shelf-shadow)">
             <path d="M33 66h145v196H33z" fill="url(#shelf-blue)" stroke="#a9b5b2"></path>
-            <circle cx="104" cy="151" r="48" fill="#ddcda4" opacity=".8"></circle>
-            <path d="M41 207h127m-127 15h127m-127 15h127" stroke="#cfb780" stroke-width="6"></path>
+            <g clip-path="url(#shelf-blue-clip)" stroke="#c3a46b">
+              <circle cx="165" cy="229" r="112" stroke-width="7"></circle>
+              <circle cx="165" cy="229" r="94" stroke-width="7"></circle>
+              <circle cx="165" cy="229" r="76" stroke-width="7"></circle>
+              <path d="M33 66h145v196H33z" filter="url(#shelf-grain)" opacity=".12"></path>
+            </g>
             <path d="M104 54h154v209H104z" fill="url(#shelf-paper)" stroke="#f1dfb8"></path>
-            <g clip-path="url(#shelf-classical-clip)" stroke="#b58743">
-              <circle cx="251" cy="251" r="144" stroke-width="17"></circle>
-              <circle cx="251" cy="251" r="120" stroke-width="17"></circle>
-              <circle cx="251" cy="251" r="96" stroke-width="17"></circle>
-              <circle cx="251" cy="251" r="72" stroke-width="17"></circle>
-              <circle cx="251" cy="251" r="48" stroke-width="17"></circle>
+            <g clip-path="url(#shelf-classical-clip)">
+              <circle cx="232" cy="157" r="90" fill="#29251d"></circle>
+              <path d="M104 192h154v20H104z" fill="#e1c99c"></path>
+              <path d="M104 54h154v209H104z" filter="url(#shelf-grain)" opacity=".1"></path>
             </g>
-            <path d="M185 44h166v220H185z" fill="url(#shelf-green)" stroke="#c3c9a7"></path>
-            <g clip-path="url(#shelf-rock-clip)">
-              <circle cx="346" cy="202" r="109" fill="#334c35"></circle>
-              <path d="M185 196h166v68H185z" fill="#a2ab7b"></path>
-              <circle cx="185" cy="264" r="69" fill="#536546"></circle>
-              <path d="M270 196h81v68z" fill="#768960"></path>
-            </g>
-            <path d="M273 33h179v232H273z" fill="url(#shelf-paper)" stroke="#f4e5c4" stroke-width="2"></path>
+            <path d="M235 33h217v232H235z" fill="url(#shelf-paper)" stroke="#f4e5c4" stroke-width="2"></path>
             <g clip-path="url(#shelf-jazz-clip)">
-              <circle cx="312" cy="101" r="30" fill="#cf8b2f"></circle>
+              <circle cx="276" cy="101" r="30" fill="#cf8b2f"></circle>
               <circle cx="453" cy="270" r="177" fill="#b8652e"></circle>
               <circle cx="453" cy="270" r="111" fill="#382c20"></circle>
               <path d="M397 38v143m12-143v143m12-143v143m12-143v143m12-143v143" stroke="#352a20" stroke-width="6"></path>
-              <path d="M274 34h177v230H274z" filter="url(#shelf-grain)" opacity=".09"></path>
-            </g>
-            <g font-family="monospace" font-size="16" font-weight="700" letter-spacing="1">
-              <text x="44" y="91" fill="#e7d8b8">LIVE</text>
-              <text x="113" y="80" fill="#49371f" font-size="12" letter-spacing=".3">CLASSICAL</text>
-              <text x="198" y="71" fill="#303e29">ROCK</text>
-              <text x="286" y="60" fill="#382a1e">JAZZ</text>
+              <path d="M236 34h215v230H236z" filter="url(#shelf-grain)" opacity=".16"></path>
             </g>
             <path d="M12 271l24-10h491l21 10z" fill="#bd8c53"></path>
             <path d="M12 271h536v13H12z" fill="url(#shelf-wood)"></path>
             <path d="M16 273h528" stroke="#e3b476" stroke-opacity=".6"></path>
+            <path d="M24 277h190m30 3h174m35-3h78" stroke="#e3b476" stroke-width=".7" stroke-opacity=".4"></path>
           </g>
         </svg>
         </button>
       </div>
     </div>
-    <ul class="stats" id="stats"></ul>
+    <div class="stats-strip">
+      <dl class="media-totals" aria-label="Collection by media">
+        <div><dt>Records</dt><dd id="record-count">&ndash;</dd></div>
+        <div><dt>CDs</dt><dd id="cd-count">&ndash;</dd></div>
+      </dl>
+      <ul class="stats" id="stats" aria-label="Collection statistics"></ul>
+    </div>
   </header>
 
   <section class="daily-fact-panel" id="daily-fact-panel" aria-labelledby="daily-fact-heading" hidden>
     <div class="daily-fact-copy"><h2 id="daily-fact-heading">Today's music fact</h2><p id="daily-fact">Rediscover an old favourite, or find something new to fall in love with.</p></div>
-    <div class="daily-fact-actions"><button type="button" class="btn" id="fact-session">Find your next listen</button><a id="daily-fact-source" target="_blank" rel="noopener noreferrer" hidden>Read the source</a></div>
+    <div class="daily-fact-actions"><a id="daily-fact-source" target="_blank" rel="noopener noreferrer" hidden>Read the source</a></div>
   </section>
 
   <section class="bar" aria-label="Find records">
     <div class="row1">
       <label class="search">
         <span class="sr">Search the collection</span>
+        <svg class="search-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true" focusable="false"><circle cx="10.5" cy="10.5" r="7"></circle><path d="m16 16 4.5 4.5"></path></svg>
         <input id="q" type="search" placeholder="Search artist, album or track" autocomplete="off" spellcheck="false">
         <kbd>/</kbd>
       </label>
@@ -1191,33 +1205,44 @@ body.collection-locked > .wrap{display:none}
         <button type="button" id="vtable" aria-pressed="false">Table</button>
       </div>
       <button type="button" class="btn mobile-only" id="filters-btn" aria-label="Filters" aria-haspopup="dialog" aria-controls="filters-dlg"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M3 5h18l-7 8v5l-4 2v-7z"></path></svg><span class="filter-count" id="filter-count" aria-hidden="true" hidden></span></button>
+      <button type="button" class="themebtn" id="theme" aria-label="Switch theme">
+        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.3" aria-hidden="true" focusable="false">
+          <circle cx="12" cy="12" r="4"></circle>
+          <path d="M12 1v3m0 16v3M1 12h3m16 0h3M4.2 4.2l2.1 2.1m11.4 11.4 2.1 2.1M4.2 19.8l2.1-2.1M17.7 6.3l2.1-2.1"></path>
+        </svg>
+        <span class="sr" id="theme-label">Auto</span>
+      </button>
       <details class="tools" id="collection-tools">
-      <summary class="btn" aria-label="Collection tools"><span class="tools-label">Collection tools</span><svg class="tools-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M4 7h16M4 12h16M4 17h16"></path><circle cx="8" cy="7" r="2" fill="var(--surface)"></circle><circle cx="16" cy="12" r="2" fill="var(--surface)"></circle><circle cx="10" cy="17" r="2" fill="var(--surface)"></circle></svg></summary>
+      <summary class="btn" aria-label="Collection tools"><svg class="tools-desktop-icon" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true" focusable="false"><ellipse cx="12" cy="5" rx="8" ry="3"></ellipse><path d="M4 7.5v4c0 1.7 3.6 3 8 3s8-1.3 8-3v-4c-1.6 1.5-4.6 2.2-8 2.2S5.6 9 4 7.5zm0 6v4c0 1.7 3.6 3 8 3s8-1.3 8-3v-4c-1.6 1.5-4.6 2.2-8 2.2s-6.4-.7-8-2.2z"></path></svg><span class="tools-label">Collection tools</span><svg class="tools-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true" focusable="false"><path d="m9 5 7 7-7 7"></path></svg><svg class="tools-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M4 7h16M4 12h16M4 17h16"></path><circle cx="8" cy="7" r="2" fill="var(--surface)"></circle><circle cx="16" cy="12" r="2" fill="var(--surface)"></circle><circle cx="10" cy="17" r="2" fill="var(--surface)"></circle></svg></summary>
       <div class="tools-panel">
+      <h3>Collection</h3>
       <button type="button" class="btn" id="covers-btn" title="Fetch missing covers from Discogs">Fetch covers</button>
+      <button type="button" class="btn" id="photos-btn" title="Fetch missing artist photos (Wikipedia, then Discogs)">Fetch artist photos</button>
       <button type="button" class="btn" id="details-btn">Save release information</button>
       <button type="button" class="btn" id="enrichment-btn">Collection enrichment</button>
-      <button type="button" class="btn" id="sessions-btn">Listening sessions</button>
-      <button type="button" class="btn" id="journal-btn">Listening journal</button>
-      <button type="button" class="btn" id="backups-btn" hidden>Automatic backups</button>
       <button type="button" class="btn" id="insights-btn">Collection insights</button>
       <button type="button" class="btn" id="health-btn">Collection health</button>
-      <button type="button" class="btn" id="photos-btn" title="Fetch missing artist photos (Wikipedia, then Discogs)">Fetch artist photos</button>
-      <button type="button" class="btn ghost" id="export-btn" title="Export collection as CSV">Export CSV</button>
-      <button type="button" class="btn ghost" id="import-csv-btn">Import CSV</button>
-      <button type="button" class="btn ghost" id="move-public-prices-btn" hidden="">Move old public prices</button>
-      <button type="button" class="btn ghost" id="backup-public-prices-btn" hidden="">Download old public CSV</button>
-      <button type="button" class="btn ghost" id="recover-import-btn" hidden="">Download unreadable CSV</button>
-      <input type="file" id="import-file" accept=".csv,text/csv" hidden="">
-      <button type="button" class="btn ghost" id="import-html-btn">Import HTML backup</button>
-      <input type="file" id="import-html-file" accept=".html,text/html" hidden="">
-      <button type="button" class="btn danger" id="reset-data-btn" hidden="">Reset data</button>
-      <button type="button" class="btn ghost" id="save-html-to-btn">Save HTML to...</button>
-      <button type="button" class="btn ghost" id="help-btn">Help &amp; shortcuts</button>
+      <h3 id="tools-listening-heading">Listening</h3>
+      <button type="button" class="btn" id="journal-btn">Listening journal</button>
+      <h3>Account &amp; help</h3>
       <button type="button" class="btn ghost" id="cloud-login-btn" hidden="">Owner sign in</button>
       <button type="button" class="btn ghost" id="cloud-save-btn" hidden="" disabled="">Publish collection</button>
       <button type="button" class="btn ghost" id="cloud-reload-btn" hidden="">Load latest cloud collection</button>
       <button type="button" class="btn ghost" id="cloud-logout-btn" hidden="">Sign out</button>
+      <button type="button" class="btn ghost" id="help-btn">Help &amp; shortcuts</button>
+      <h3>Import &amp; recovery</h3>
+      <button type="button" class="btn ghost" id="import-csv-btn">Import CSV</button>
+      <input type="file" id="import-file" accept=".csv,text/csv" hidden="">
+      <button type="button" class="btn ghost" id="import-html-btn">Import HTML backup</button>
+      <input type="file" id="import-html-file" accept=".html,text/html" hidden="">
+      <button type="button" class="btn" id="backups-btn" hidden>Automatic backups</button>
+      <button type="button" class="btn ghost" id="move-public-prices-btn" hidden="">Move old public prices</button>
+      <button type="button" class="btn danger" id="reset-data-btn" hidden="">Reset data</button>
+      <h3>Export &amp; downloads</h3>
+      <button type="button" class="btn ghost" id="export-btn" title="Export collection as CSV">Export CSV</button>
+      <button type="button" class="btn ghost" id="save-html-to-btn">Save HTML to...</button>
+      <button type="button" class="btn ghost" id="backup-public-prices-btn" hidden="">Download old public CSV</button>
+      <button type="button" class="btn ghost" id="recover-import-btn" hidden="">Download unreadable CSV</button>
       </div>
       </details>
     </div>
@@ -1227,14 +1252,15 @@ body.collection-locked > .wrap{display:none}
       <div class="mobile-more-panel"><div class="mobile-more-actions"></div></div>
     </details>
 
+    <details class="browse-options" id="browse-options">
+    <summary class="btn"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M3 5h18l-7 8v5l-4 2v-7z"></path></svg> Filters &amp; listening <span class="browse-count" id="browse-count" hidden></span><span class="browse-status" id="browse-status" aria-live="polite"></span></summary>
+    <div class="browse-options-panel">
     <div class="listening-row" role="group" aria-labelledby="listening-label">
       <p class="listening-label" id="listening-label">Listening</p>
       <button type="button" class="btn ghost" id="random" title="Random pick (R)" aria-haspopup="dialog" aria-controls="random-dlg">Random</button>
       <button type="button" class="btn ghost" id="discovery-btn" aria-haspopup="dialog" aria-controls="discovery-dlg">Discovery</button>
       <button type="button" class="btn ghost" id="queue-btn" aria-haspopup="dialog" aria-controls="queue-dlg">Play next (0)</button>
     </div>
-
-    <div class="chips" id="chips" role="group" aria-label="Folder"></div>
 
     <div id="filter-home"><div class="filter-controls" id="filter-controls">
       <label for="sort">Sort
@@ -1281,6 +1307,10 @@ body.collection-locked > .wrap{display:none}
       <button type="button" class="lessbtn" id="less" aria-pressed="false" title="Least-played records (L)">Least played <span class="n">1</span></button>
       <button type="button" class="btn ghost" id="reset-filters-btn" title="Clear all filters (X)">Reset filters</button>
     </div></div>
+    </div>
+    </details>
+    <div class="chips" id="chips" role="group" aria-label="Folder"></div>
+    <button type="button" class="genres-more" id="genres-more" aria-controls="chips" aria-expanded="false">More &#8964;</button>
   </section>
 
   <div class="collection-status" id="collection-status" hidden="">
@@ -1382,23 +1412,6 @@ body.collection-locked > .wrap{display:none}
     <p class="status" id="enrichment-status" role="status" aria-live="polite"></p>
     <div class="elog" id="enrichment-log"></div>
     <div class="form-actions"><button type="button" class="btn danger" id="enrichment-stop" disabled="">Stop</button><button type="button" class="btn primary" id="enrichment-start">Generate selected summaries</button></div>
-  </div>
-</dialog>
-<dialog id="sessions-dlg" class="form-dlg" aria-labelledby="sessions-title">
-  <div class="form-hero">
-    <button type="button" class="x" id="sessions-close" aria-label="Close listening sessions">✕</button>
-    <h2 id="sessions-title">Listening sessions</h2>
-    <p>Pick up to three records from your whole collection. Sessions use play counts, not listening dates; CDs are catalogue-only.</p>
-  </div>
-  <div class="form-body">
-    <div class="fld"><label for="sessions-mode">Session</label><select id="sessions-mode">
-      <option value="unplayed">No plays logged</option><option value="favourites">S- or A-tier with at most two plays</option><option value="genre">Explore a genre</option>
-    </select></div>
-    <div class="fld" id="sessions-genre-field" hidden=""><label for="sessions-genre">Genre</label><select id="sessions-genre"></select></div>
-    <button type="button" class="btn" id="sessions-pick">Suggest records</button>
-    <p class="status" id="sessions-status" role="status" aria-live="polite"></p>
-    <ol class="session-list" id="sessions-list"></ol>
-    <button type="button" class="btn primary" id="sessions-queue" disabled="">Add session to Play next</button>
   </div>
 </dialog>
 <dialog id="journal-dlg" class="form-dlg" aria-labelledby="journal-title">
@@ -4531,6 +4544,8 @@ async function idbDelete(key){
     ].forEach(function(pair){ if(pair[1]) countEl.append(filterPill(pair[1], pair[0])); });
     $('filter-count').textContent = activeCount;
     $('filter-count').hidden = !activeCount;
+    $('browse-count').textContent = activeCount;
+    $('browse-count').hidden = !activeCount;
     $('filters-btn').setAttribute('aria-label',activeCount ? 'Filters, ' + plural(activeCount,'active filter') : 'Filters');
     $('filters-show').textContent = 'Show ' + plural(current.length, unit);
     if(state.who){ countEl.append(el('span','sep','·')); countEl.append(filterPill('Artist: ' + artistIndex[state.who].name, 'who')); }
@@ -6020,42 +6035,6 @@ async function idbDelete(key){
     openRecord(pool[Math.floor(Math.random()*pool.length)].i, true);
   }
 
-  var sessionRecords = [];
-  function prepareSessions(){
-    var select = $('sessions-genre'), previous = select.value;
-    var genres = Array.from(new Set(recs.filter(function(r){ return !isCdFormat(r.f); }).map(function(r){ return r.g; }).filter(Boolean)))
-      .sort(function(a,b){ return a.localeCompare(b); });
-    select.textContent = '';
-    genres.forEach(function(genre){ var option = el('option','',genre); option.value = genre; select.append(option); });
-    if(genres.indexOf(previous) >= 0) select.value = previous;
-    sessionRecords = [];
-    $('sessions-list').textContent = '';
-    $('sessions-status').textContent = '';
-    $('sessions-queue').disabled = true;
-    $('sessions-genre-field').hidden = $('sessions-mode').value !== 'genre';
-  }
-  function suggestSession(){
-    var mode = $('sessions-mode').value, genre = $('sessions-genre').value;
-    var pool = recs.filter(function(r){
-      if(isCdFormat(r.f)) return false;
-      if(mode === 'unplayed') return !(r.p > 0);
-      if(mode === 'favourites') return (r.s === 'S' || r.s === 'A') && (r.p || 0) <= 2;
-      return mode === 'genre' && r.g === genre;
-    });
-    for(var i=pool.length-1;i>0;i--){
-      var j = Math.floor(Math.random()*(i+1)), tmp = pool[i]; pool[i] = pool[j]; pool[j] = tmp;
-    }
-    sessionRecords = pool.slice(0,3);
-    var list = $('sessions-list'); list.textContent = '';
-    sessionRecords.forEach(function(r){
-      var item = el('li'), open = el('button','btn ghost',r.a + ' — ' + r.t);
-      open.type = 'button';
-      open.addEventListener('click',function(){ $('sessions-dlg').close(); if(byKey[r.key] === r) openRecord(r.i,true); else notify('This record is no longer available.',null,true); });
-      item.append(open); list.append(item);
-    });
-    $('sessions-status').textContent = sessionRecords.length ? plural(sessionRecords.length,'record') + ' suggested.' : 'No records match this session.';
-    $('sessions-queue').disabled = !sessionRecords.length;
-  }
   function buildInsights(){
     var grid = $('insights-grid'); grid.textContent = '';
     var records = recs.filter(function(r){ return !isCdFormat(r.f); });
@@ -6558,6 +6537,10 @@ async function idbDelete(key){
       if(signal.aborted) cancel();
     });
   }
+  function setDiscoveryButton(text){
+    $('discovery-btn').textContent = text;
+    $('browse-status').textContent = text.indexOf(' · ') < 0 ? '' : text;
+  }
   async function requestDiscovery(e){
     e.preventDefault();
     if(discoveryController) return;
@@ -6586,7 +6569,7 @@ async function idbDelete(key){
     var timer = setTimeout(function(){ timedOut = true; controller.abort(); },180000);
     var startedAt = Date.now();
     btn.disabled = true; source.disabled = true; $('discovery-add-clue').disabled = true; inputs.forEach(function(n){ n.readOnly = true; });
-    $('discovery-btn').textContent = 'Discovery · Searching';
+    setDiscoveryButton('Discovery · Searching');
     results.setAttribute('aria-busy','true');
     status.textContent = 'Submitting background Discovery...';
     try {
@@ -6629,13 +6612,13 @@ async function idbDelete(key){
       if(picks.length !== 3) throw new Error('Not enough new albums matched outside your collection. Try different clues or discover again.');
       discoveryPicks = picks; discoveryKeys = keys.slice(); renderDiscoveryLists();
       status.className = 'status ok'; status.textContent = 'Three albums to explore. Discover again for another set of suggestions.';
-      $('discovery-btn').textContent = $('discovery-dlg').open ? 'Discovery' : 'Discovery · Ready';
+      setDiscoveryButton($('discovery-dlg').open ? 'Discovery' : 'Discovery · Ready');
     } catch(err){
       status.className = 'status err';
       status.textContent = controller.signal.aborted
         ? (timedOut ? 'Discovery timed out. Please try again.' : 'Discovery cancelled.')
         : 'Could not discover albums: ' + fetchError(err);
-      $('discovery-btn').textContent = $('discovery-dlg').open ? 'Discovery' : 'Discovery · Check';
+      setDiscoveryButton($('discovery-dlg').open ? 'Discovery' : 'Discovery · Check');
     } finally {
       clearTimeout(timer); discoveryController = null;
       btn.disabled = onFileProtocol; source.disabled = false; $('discovery-add-clue').disabled = false; inputs.forEach(function(n){ n.readOnly = false; });
@@ -8442,16 +8425,19 @@ async function idbDelete(key){
       var notice = root.querySelector('#notice'); notice.hidden = true;
       root.querySelector('body').insertBefore(notice, root.querySelector('body > script'));
       root.querySelector('#collection-tools').removeAttribute('open');
+      root.querySelector('#browse-options').removeAttribute('open');
+      root.querySelector('#genres-more').setAttribute('aria-expanded','false');
+      root.querySelector('#genres-more').textContent = 'More \u2304';
+      root.querySelector('#chips').classList.remove('expanded');
       var scannerScript = root.querySelector('#barcode-scanner-library'); if(scannerScript) scannerScript.remove();
       root.removeAttribute('data-theme');
       ['out','artists-view-grid','artists-view-total','labels-view-nav','labels-view-list','labels-view-total','wishlist-view-list','wishlist-view-total','stats','chips','genre-select','count','dlg','artist-dlg','artists-list','labels-list','artists-meta','labels-meta','add-preview',
-       'add-barcode-results','add-camera-status','folder-suggest','folder-list-inline','covers-log','photos-log','cover-choices','cover-picker-status','add-status','export-status','queue-list','notice-message','random-status','discovery-results','discovery-status','discovery-wishlist-list','jazz-fetch-log','jazz-fetch-status','enrichment-count','enrichment-preview','enrichment-status','enrichment-log','sessions-status','sessions-list','insights-grid','health-grid','journal-status','journal-list','backups-list','backups-status'].forEach(function(id){
+       'add-barcode-results','add-camera-status','folder-suggest','folder-list-inline','covers-log','photos-log','cover-choices','cover-picker-status','add-status','export-status','queue-list','notice-message','random-status','discovery-results','discovery-status','discovery-wishlist-list','jazz-fetch-log','jazz-fetch-status','enrichment-count','enrichment-preview','enrichment-status','enrichment-log','insights-grid','health-grid','journal-status','journal-list','backups-list','backups-status'].forEach(function(id){
         var n = root.querySelector('#' + id); if(n) n.textContent = '';
       });
       root.querySelector('#enrichment-limit').disabled = false;
       root.querySelector('#enrichment-start').disabled = false;
       root.querySelector('#enrichment-stop').disabled = true;
-      root.querySelector('#sessions-queue').disabled = true;
       root.querySelector('#journal-search').value = '';
       root.querySelector('#journal-search').removeAttribute('value');
       root.querySelector('#journal-search').disabled = false;
@@ -8468,6 +8454,7 @@ async function idbDelete(key){
       root.querySelector('#details-artists').checked = false;
       root.querySelector('#details-artists').removeAttribute('checked');
       root.querySelector('#discovery-btn').textContent = 'Discovery';
+      root.querySelector('#browse-status').textContent = '';
       root.querySelector('#discovery-submit').disabled = false;
       root.querySelector('#discovery-source').value = 'clues';
       root.querySelector('#discovery-source').disabled = false;
@@ -8637,13 +8624,13 @@ async function idbDelete(key){
     var bar = root.querySelector('.bar');
     bar.querySelector('.row1').append(
       root.querySelector('.search'),root.querySelector('.seg'),
-      root.querySelector('#filters-btn'),root.querySelector('#collection-tools')
+      root.querySelector('#filters-btn'),root.querySelector('#theme'),root.querySelector('#collection-tools')
     );
     bar.querySelector('.seg').append(root.querySelector('#vfavourites'),root.querySelector('#vartists'),root.querySelector('#vlabels'),root.querySelector('#vjazz'),root.querySelector('#vwishlist'),root.querySelector('#vtable'));
     bar.querySelector('.listening-row').append(
       root.querySelector('#random'),root.querySelector('#discovery-btn'),root.querySelector('#queue-btn')
     );
-    bar.insertBefore(root.querySelector('#chips'),root.querySelector('#filter-home'));
+    bar.insertBefore(root.querySelector('#chips'),root.querySelector('#genres-more'));
     root.querySelector('#chips').hidden = false;
     bar.append(root.querySelector('#mobile-more'));
     root.querySelector('#filter-home').append(root.querySelector('#filter-controls'));
@@ -8672,9 +8659,11 @@ async function idbDelete(key){
     if(!mobileLayout.matches && $('filters-dlg').open) $('filters-dlg').close();
     moreEl.open = false;
     $('collection-tools').open = false;
+    $('browse-options').open = false;
     moreEl.hidden = !mobileLayout.matches;
     genreFilters.hidden = !mobileLayout.matches;
     if(mobileLayout.matches){
+      document.querySelector('.record-shop .mast-top').append($('theme'));
       document.querySelector('.row1').prepend(segment,moreEl);
       qEl.closest('.search').after($('filters-btn'),vFavourites,$('collection-tools'));
       moreActions.append($('random'),$('discovery-btn'),vJazz,vWishlist);
@@ -8714,6 +8703,18 @@ async function idbDelete(key){
   });
   document.addEventListener('click',function(event){
     if(!moreEl.contains(event.target)) moreEl.open = false;
+    if(!$('browse-options').contains(event.target)) $('browse-options').open = false;
+  });
+  $('browse-options').addEventListener('keydown',function(event){
+    if(event.key === 'Escape'){
+      $('browse-options').open = false;
+      $('browse-options').querySelector('summary').focus();
+    }
+  });
+  $('genres-more').addEventListener('click',function(){
+    var expanded = chipsEl.classList.toggle('expanded');
+    this.setAttribute('aria-expanded',String(expanded));
+    this.textContent = expanded ? 'Less \u2303' : 'More \u2304';
   });
   mobileLayout.addEventListener('change', placeFilters);
   placeFilters();
@@ -8728,25 +8729,6 @@ async function idbDelete(key){
   $('fact-toggle').addEventListener('click',function(){
     var panel = $('daily-fact-panel'); panel.hidden = !panel.hidden;
     this.setAttribute('aria-expanded',String(!panel.hidden));
-  });
-  $('fact-session').addEventListener('click',function(){ $('sessions-btn').click(); });
-  wireDialogClose($('sessions-dlg'),['sessions-close']);
-  $('sessions-btn').addEventListener('click',function(){ prepareSessions(); $('sessions-dlg').showModal(); moveNotice(); });
-  $('sessions-mode').addEventListener('change',function(){
-    $('sessions-genre-field').hidden = this.value !== 'genre';
-    sessionRecords = []; $('sessions-list').textContent = ''; $('sessions-status').textContent = ''; $('sessions-queue').disabled = true;
-  });
-  $('sessions-genre').addEventListener('change',function(){
-    sessionRecords = []; $('sessions-list').textContent = ''; $('sessions-status').textContent = ''; $('sessions-queue').disabled = true;
-  });
-  $('sessions-pick').addEventListener('click',suggestSession);
-  $('sessions-queue').addEventListener('click',function(){
-    var next = listeningQueue.slice(), added = 0;
-    sessionRecords.forEach(function(r){
-      if(byKey[r.key] === r && !isCdFormat(r.f) && next.indexOf(r.key) < 0){ next.push(r.key); added++; }
-    });
-    if(!added){ $('sessions-status').textContent = 'These records are already queued or no longer available.'; return; }
-    if(setQueue(next)) $('sessions-status').textContent = plural(added,'record') + ' added to Play next on this device.';
   });
   wireDialogClose($('insights-dlg'),['insights-close']);
   $('insights-btn').addEventListener('click',function(){ buildInsights(); $('insights-dlg').showModal(); moveNotice(); });
@@ -8870,7 +8852,7 @@ async function idbDelete(key){
   });
   $('discovery-btn').addEventListener('click', function(){
     loadDiscoveryWishlist(); renderDiscoveryLists();
-    $('discovery-btn').textContent = discoveryController ? 'Discovery · Searching' : 'Discovery';
+    setDiscoveryButton(discoveryController ? 'Discovery · Searching' : 'Discovery');
     $('discovery-submit').disabled = onFileProtocol || !!discoveryController;
     if(onFileProtocol){
       $('discovery-status').className = 'status err';
