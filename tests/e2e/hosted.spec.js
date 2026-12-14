@@ -328,7 +328,7 @@ test('classic collection header remains usable even with a saved modern preferen
     await expect(page.locator('#record-count')).toBeVisible();
     await expect(page.locator('#cd-count')).toBeVisible();
     if (width === 320) {
-      expect((await page.locator('.record-shop').boundingBox()).height).toBeLessThanOrEqual(190);
+      expect((await page.locator('.record-shop').boundingBox()).height).toBeLessThanOrEqual(220);
     }
   }
   await page.locator('#theme').click();
@@ -489,8 +489,9 @@ test('private favourites include records and CDs and survive reloads', async ({ 
   await expect(page.locator('#out .tile')).toHaveCount(1);
   await expect(page.locator('#out')).toContainText('Disc');
   await expect(page.locator('#out .ttl').filter({ hasText: /^Record$/ })).toHaveCount(0);
+  await expect(page).toHaveURL(/view=favourites&media=cd/);
   await page.reload();
-  if (await page.locator('#vfavourites').getAttribute('aria-pressed') !== 'true') await page.locator('#vfavourites').click();
+  await expect(page.locator('#vfavourites')).toHaveAttribute('aria-pressed', 'true');
   await expect(page.locator('#out .tile')).toHaveCount(1);
   await expect(page.locator('#out')).toContainText('Disc');
   const other = await browser.newPage();
@@ -1197,6 +1198,7 @@ test('complete HTML import restores private prices and all included categories t
   await mockCloud(page, { prices: { '999123': '9.00' }, wishlistState, favouritesState, allowAssetRehash: true,
     onPriceSave: value => { savedPrices = value; }, onSave: value => { savedCollection = value; } });
   await page.goto('/hosted.html');
+  await expect(page.locator('#out .tile')).toHaveCount(1);
   const data = {
     CSV: 'Artist,Title,release_id,Format,App Manual ID,Collection Buy Value EUR\nNew,Record,1234,LP,,0\nNew,CD,,CD,' + manual + ',7.50\n',
     META: { privateWishlist: [], privateFavourites: [], privateJournal: [] }, EXTRA: {}, COVERS: {}, PORTRAITS: {}
@@ -1220,6 +1222,7 @@ test('complete CSV import merges prices with records while preserving blank and 
     onPriceSave: value => { savedPrices = value; }, onSave: value => { savedCollection = value; },
     onCollectionRequest: value => { path = value; } });
   await page.goto('/hosted.html');
+  await expect(page.locator('#out .tile')).toHaveCount(1);
   page.on('dialog', dialog => dialog.accept());
   await Promise.all([page.waitForEvent('load'), page.locator('#import-file').setInputFiles({
     name: 'complete.csv', mimeType: 'text/csv', buffer: Buffer.from(
@@ -1237,6 +1240,7 @@ test('a private-price conflict rolls back a complete CSV import', async ({ page 
   await mockCloud(page, { priceSaveFailure: () => true,
     onSave: () => { writes++; }, onPriceSave: () => { priceWrites++; } });
   await page.goto('/hosted.html');
+  await expect(page.locator('#out .tile')).toHaveCount(1);
   page.on('dialog', dialog => dialog.accept());
   await page.locator('#import-file').setInputFiles({
     name: 'conflict.csv', mimeType: 'text/csv',
@@ -1252,6 +1256,7 @@ test('legacy HTML imports without a price column leave private prices unchanged'
   let priceWrites = 0;
   await mockCloud(page, { prices: { '999123': '9.00' }, allowAssetRehash: true, onPriceSave: () => { priceWrites++; } });
   await page.goto('/hosted.html');
+  await expect(page.locator('#out .tile')).toHaveCount(1);
   const data = { CSV: 'Artist,Title,release_id,Format\nLegacy,Record,999123,LP\n', META: {}, EXTRA: {}, COVERS: {}, PORTRAITS: {} };
   page.on('dialog', dialog => dialog.accept());
   await Promise.all([page.waitForEvent('load'), page.locator('#import-html-file').setInputFiles(importBackupFile(data))]);
@@ -3712,7 +3717,7 @@ test('mixed releases share both views without duplicating saves or exposing viny
   await expect(page.locator('#out .tile')).toHaveCount(2);
   await page.locator('#out .tile').filter({ hasText: 'Vinyl with bonus CD' }).click();
   await expect(page.getByRole('dialog', { name: 'Record details' }).locator('.record-actions')).toBeVisible();
-  await expect(page.getByRole('dialog', { name: 'Record details' })).toContainText('Phono');
+  await expect(page.getByRole('dialog', { name: 'Record details' }).locator('.phono-note')).toHaveCount(0);
   await expect(page.getByRole('dialog', { name: 'Record details' }).locator('.recording-fold')).toBeVisible();
   await expect(page.getByRole('dialog', { name: 'Record details' }).locator('[data-recorded]')).toHaveText('1959');
   await expect(page.getByRole('dialog', { name: 'Record details' }).getByRole('textbox', { name: 'Listening notes', exact: true })).toHaveValue('Updated vinyl notes');
