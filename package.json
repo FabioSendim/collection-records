@@ -15,6 +15,7 @@
     "@zxing/browser": "^0.1.5"
   },
   "devDependencies": {
+    "@electric-sql/pglite": "^0.6.3",
     "@playwright/test": "^1.56.1"
   }
 }

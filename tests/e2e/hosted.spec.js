@@ -156,11 +156,19 @@ async function mockCloud(page, { status = 200, published = true, payload = colle
       body = {};
     } else if (owner && url.pathname === '/auth/v1/user') {
       body = { id: 'e585fe35-5450-4588-b33a-0098fbf93415' };
-    } else if (owner && ['/rest/v1/rpc/save_collection', '/rest/v1/rpc/save_collection_delta'].includes(url.pathname)) {
+    } else if (owner && ['/rest/v1/rpc/save_collection', '/rest/v1/rpc/save_collection_delta', '/rest/v1/rpc/restore_collection'].includes(url.pathname)) {
       const request = route.request().postDataJSON();
       expect(request.expected_version).toBe(version);
       if (onCollectionRequest) onCollectionRequest(url.pathname, route.request().postData());
       let saved = request.new_payload;
+      if (url.pathname.endsWith('/restore_collection')) {
+        for (const [name, value] of Object.entries(request.private_restore)) {
+          const state = { wishlist: wishlistState, favourites: favouritesState, journal: journalState }[name];
+          expect(value.expected_version).toBe(state.version);
+          state.items = value.items;
+          state.version++;
+        }
+      }
       if (url.pathname.endsWith('_delta')) {
         const extra = structuredClone(serverPayload.EXTRA);
         for (const [kind, change] of Object.entries(request.extra_changes)) {
@@ -458,7 +466,7 @@ test('a stale favourites save does not replace newer private favourites', async 
   await expect(page.locator('#out')).toContainText('Reload');
 });
 
-test('favourites are private in backups and restore separately from public collection', async ({ page, browser }, testInfo) => {
+test('favourites are private in backups and restore atomically with the collection', async ({ page, browser }, testInfo) => {
   const favouritesState = { version: 0, items: ['id:999123'] };
   let publicSave;
   await page.addInitScript(() => { window.showSaveFilePicker = undefined; });
@@ -737,7 +745,7 @@ test('play confirmations expire, clear on leaving the record and still support U
   await expect(page.locator('#dlg [data-plays]')).toHaveText(String(count + 3));
 });
 
-test('journal conflicts do not change play counts and reopening reloads the latest dates', async ({ page }) => {
+test('logging reloads journal changes from another device and preserves dates', async ({ page }) => {
   const journalState = { version: 0, items: [] };
   await seedOwner(page);
   await mockCloud(page, { owner: true, journalState });
@@ -747,21 +755,21 @@ test('journal conflicts do not change play counts and reopening reloads the late
   await expect(page.locator('#dlg [data-plays]')).toHaveText('1');
   journalState.version++;
   await page.locator('#dlg [data-play="1"]').click();
-  await expect(page.locator('#notice-message')).toContainText('changed on another device');
-  await expect(page.locator('#dlg [data-plays]')).toHaveText('1');
-  expect(journalState.items).toHaveLength(1);
+  await expect(page.locator('#dlg [data-plays]')).toHaveText('2');
+  await expect(page.locator('#notice-message')).toContainText('saved to cloud');
+  expect(journalState.items).toHaveLength(2);
   await page.locator('#dlg .x').click();
   await page.locator('#collection-tools summary').click();
   await page.locator('#journal-btn').click();
-  await expect(page.locator('#journal-status')).toContainText('1 dated play');
+  await expect(page.locator('#journal-status')).toContainText('2 dated plays');
   await page.locator('#journal-close').click();
   await page.locator('#out .tile').click();
   await page.locator('#dlg [data-play="1"]').click();
-  await expect(page.locator('#dlg [data-plays]')).toHaveText('2');
-  expect(journalState.items).toHaveLength(2);
+  await expect(page.locator('#dlg [data-plays]')).toHaveText('3');
+  expect(journalState.items).toHaveLength(3);
   await page.locator('#dlg [data-play="-1"]').click();
-  await expect(page.locator('#dlg [data-plays]')).toHaveText('1');
-  expect(journalState.items).toHaveLength(2);
+  await expect(page.locator('#dlg [data-plays]')).toHaveText('2');
+  expect(journalState.items).toHaveLength(3);
 });
 
 test('unavailable journal storage blocks logging without changing the play count', async ({ page }) => {
@@ -791,7 +799,7 @@ test('a confirmed journal save survives a lost response without logging twice', 
   expect(journalState.items).toHaveLength(1);
 });
 
-test('private journal is included in owner HTML backups and restored separately', async ({ page, browser }, testInfo) => {
+test('private journal is included in owner HTML backups and restored atomically', async ({ page, browser }, testInfo) => {
   const item = { id: 'a'.repeat(32), key: 'id:999123', artist: 'Cloud Test Artist', title: 'Cloud Test Album', at: '2026-01-02T03:04:05.000Z' };
   const journalState = { version: 0, items: [item] };
   let publicSave;
@@ -1553,6 +1561,65 @@ test('owner HTML backup restores wishlist without publishing it', async ({ page,
     await localPage.locator('#vwishlist').click();
     await expect(localPage.locator('#wishlist-view-list')).toContainText('Backup Album');
   } finally { await offline.close(); }
+});
+
+test('failed atomic HTML restore leaves every private category unchanged', async ({ page }, testInfo) => {
+  const favouritesState = { version: 0, items: ['id:999123'] };
+  const wishlistState = { version: 0, items: [wishlistItem('Mock', 'Backup Album')] };
+  const journalState = { version: 0, items: [{ id: 'a'.repeat(32), key: 'id:999123', artist: 'Mock', title: 'Backup Album', at: '2026-01-01T00:00:00.000Z' }] };
+  let writes = 0;
+  await page.addInitScript(() => { window.showSaveFilePicker = undefined; });
+  await mockCloud(page, { favouritesState, wishlistState, journalState, allowAssetRehash: true, onSave: () => { writes++; } });
+  await page.goto('/hosted.html');
+  await page.locator('#collection-tools summary').click();
+  const [download] = await Promise.all([page.waitForEvent('download'), page.locator('#save-html-to-btn').click()]);
+  const backup = testInfo.outputPath('atomic-restore.html');
+  await download.saveAs(backup);
+  for (const state of [favouritesState, wishlistState, journalState]) { state.items = []; state.version++; }
+  await page.route(CLOUD_ORIGIN + '/rest/v1/rpc/restore_collection', route => route.fulfill({
+    status: 409, headers: { 'access-control-allow-origin': '*', 'content-type': 'application/json' },
+    body: JSON.stringify({ code: '40001', message: 'Journal version conflict' })
+  }));
+  page.on('dialog', dialog => dialog.accept());
+  await page.locator('#import-html-file').setInputFiles(backup);
+  await expect(page.locator('#notice-message')).toContainText('all-or-nothing');
+  for (const state of [favouritesState, wishlistState, journalState]) expect(state).toEqual({ version: 1, items: [] });
+  expect(writes).toBe(0);
+});
+
+test('owner sign-out locks other tabs and closes their private record dialogs', async ({ page }) => {
+  await mockCloud(page);
+  await page.goto('/hosted.html');
+  const other = await page.context().newPage();
+  try {
+    await mockCloud(other);
+    await other.goto('/hosted.html');
+    await other.locator('#out .tile').click();
+    await expect(other.locator('#dlg')).toBeVisible();
+    await page.locator('#collection-tools summary').click();
+    await page.locator('#cloud-logout-btn').click();
+    await expect(other.locator('#collection-login')).toBeVisible();
+    await expect(other.locator('#dlg')).toBeHidden();
+    await expect(other.locator('#out .tile')).toBeHidden();
+    await expect(other.locator('#collection-login-status')).toContainText('another tab');
+  } finally { await other.close(); }
+});
+
+test('a play-count save failure preserves the journal and warns against logging twice', async ({ page }) => {
+  const journalState = { version: 0, items: [] };
+  await mockCloud(page, { journalState });
+  await page.goto('/hosted.html');
+  await page.route(CLOUD_ORIGIN + '/rest/v1/rpc/save_collection*', async route => {
+    if (route.request().url().endsWith('save_collection_journal')) return route.fallback();
+    return route.fulfill({ status: 503, headers: { 'access-control-allow-origin': '*', 'content-type': 'application/json' },
+      body: JSON.stringify({ message: 'Collection save unavailable' }) });
+  });
+  await page.locator('#out .tile').click();
+  await page.locator('#dlg [data-play="1"]').click();
+  await expect(page.locator('#notice-message')).toContainText('Do not log it again');
+  await expect(page.locator('#dlg [data-plays]')).toHaveText('1');
+  expect(journalState.items).toHaveLength(1);
+  await expect(page.locator('#cloud-status')).toContainText('Not saved to cloud');
 });
 
 test('Discovery uses all favourite records and CDs without sending the rest of the collection', async ({ page }) => {

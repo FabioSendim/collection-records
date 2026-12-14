@@ -15,7 +15,7 @@ function validJobId(id) {
   return typeof id === 'string' && /^\d{13}-[0-9a-f]{48}$/.test(id);
 }
 
-async function start(keys, favourites) {
+async function start(keys, favourites, authorization) {
   if (!process.env.GEMINI_API_KEY) throw new Error('GEMINI_API_KEY is not set on the server');
   if (!process.env.URL) throw new Error('Background Discovery requires the Netlify runtime URL.');
   const endpoint = new URL('/.netlify/functions/discovery-background', process.env.URL);
@@ -27,7 +27,7 @@ async function start(keys, favourites) {
   await store.setJSON(jobId, { status: 'queued', ...source, createdAt: now });
   try {
     const response = await fetch(endpoint, {
-      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: authorization },
       body: JSON.stringify({ jobId }), signal: AbortSignal.timeout(10000)
     });
     if (response.status !== 202) throw new Error('Could not start background Discovery (HTTP ' + response.status + ').');

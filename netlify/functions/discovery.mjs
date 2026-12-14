@@ -1,5 +1,6 @@
 import jobs from '../lib/discovery-jobs.mjs';
 import summary from './summary.js';
+import auth from '../lib/owner-auth.js';
 
 function json(status, body) {
   return Response.json(body, { status, headers: { 'Cache-Control': 'no-store' } });
@@ -14,6 +15,8 @@ async function handleRequest(request) {
     try { origin = new URL(source).origin; } catch { return json(403, { error: 'Forbidden' }); }
     if (origin !== url.origin) return json(403, { error: 'Forbidden' });
   }
+  const denied = await auth.authorizeOwner(request.headers);
+  if (denied) return json(denied.status, { error: denied.error });
 
   if (request.method === 'GET') {
     const jobId = url.searchParams.get('job');
@@ -34,7 +37,7 @@ async function handleRequest(request) {
     return json(400, { error: usingFavourites ? 'Provide 1 to 5,000 valid favourite albums, with artist and title up to 1,000 characters each and 500,000 characters total.' : 'Provide one to three non-empty music clues, each up to 200 characters' });
   }
   try {
-    return json(202, await jobs.start(body.keys, body.favourites));
+    return json(202, await jobs.start(body.keys, body.favourites, request.headers.get('authorization')));
   } catch (err) {
     console.error('Could not queue Discovery:', err);
     return json(503, { error: 'Could not start background Discovery. Check the Netlify function logs and Blobs configuration.' });

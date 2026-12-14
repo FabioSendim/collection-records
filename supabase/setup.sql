@@ -339,6 +339,51 @@ $$;
 revoke all on function public.save_collection(bigint, jsonb) from public, anon;
 grant execute on function public.save_collection(bigint, jsonb) to authenticated;
 
+-- All replacements roll back together if any version check or validation fails.
+create or replace function public.restore_collection(
+  expected_version bigint,
+  new_payload jsonb,
+  private_restore jsonb
+)
+returns public.collection_state
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  saved public.collection_state;
+begin
+  if auth.uid() is distinct from 'e585fe35-5450-4588-b33a-0098fbf93415'::uuid then
+    raise exception 'Only the collection owner can restore backups.' using errcode = '42501';
+  end if;
+  if private_restore is null or pg_catalog.jsonb_typeof(private_restore) <> 'object'
+    or exists (select 1 from pg_catalog.jsonb_object_keys(private_restore) as field(key)
+      where field.key not in ('wishlist', 'favourites', 'journal')) then
+    raise exception 'Invalid private restore data.' using errcode = '22023';
+  end if;
+  saved := public.save_collection(expected_version, new_payload);
+  if private_restore ? 'wishlist' then
+    perform public.save_collection_wishlist(
+      (private_restore->'wishlist'->>'expected_version')::bigint,
+      private_restore->'wishlist'->'items');
+  end if;
+  if private_restore ? 'favourites' then
+    perform public.save_collection_favourites(
+      (private_restore->'favourites'->>'expected_version')::bigint,
+      private_restore->'favourites'->'items');
+  end if;
+  if private_restore ? 'journal' then
+    perform public.save_collection_journal(
+      (private_restore->'journal'->>'expected_version')::bigint,
+      private_restore->'journal'->'items');
+  end if;
+  return saved;
+end;
+$$;
+
+revoke all on function public.restore_collection(bigint, jsonb, jsonb) from public, anon;
+grant execute on function public.restore_collection(bigint, jsonb, jsonb) to authenticated;
+
 -- Apply metadata changes against the version the browser loaded. The existing
 -- full-snapshot save remains available for initial publication and old clients.
 create or replace function public.save_collection_delta(

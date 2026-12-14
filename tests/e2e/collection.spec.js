@@ -433,7 +433,7 @@ test('mobile queue badge reflects additions, reloads and removal of the final it
 test('responsive header stays compact with visible artwork and restores desktop controls', async ({ page }) => {
   await mockCloud(page);
   await openCollection(page);
-  for (const width of [320, 390, 600, 601, 1152, 390]) {
+  for (const width of [320, 390, 600, 601, 768, 900, 1152, 390]) {
     await page.setViewportSize({ width, height: 844 });
     await expect.poll(() => page.locator('#mobile-more').evaluate(el => el.hidden)).toBe(width > 600);
     const layout = await page.evaluate(() => {
@@ -471,7 +471,7 @@ test('responsive header stays compact with visible artwork and restores desktop 
       expect(layout.themeBorder).toBe(1);
       await expect(page.locator('.bar > #chips')).toBeVisible();
       await expect(page.locator('.seg #vjazz')).toBeVisible();
-      await expect(page.locator('.seg button:visible')).toHaveText(['Records', 'CDs', 'Artists', 'Labels', 'Jazz styles', 'Wishlist', 'Table']);
+      await expect(page.locator('.seg button:visible')).toHaveText(['Records', 'CDs', 'Favourites♥', 'Artists', 'Labels', 'Jazz styles', 'Wishlist', 'Table']);
       await expect(page.locator('.listening-row #queue-btn')).toBeVisible();
     }
   }

@@ -171,6 +171,8 @@ test('cleanup removes expired abandoned jobs but keeps active jobs', async () =>
 });
 
 test('public endpoint validates input, protects origin, and reports storage failures', async (t) => {
+  const auth = require('../netlify/lib/owner-auth.js');
+  t.mock.method(auth, 'authorizeOwner', async () => null);
   const { default: jobs } = await import('../netlify/lib/discovery-jobs.mjs');
   const { default: handler } = await import('../netlify/functions/discovery.mjs');
   let submissions = 0;
@@ -203,7 +205,12 @@ test('public endpoint validates input, protects origin, and reports storage fail
   assert.match((await unavailable.json()).error, /storage is unavailable/);
 });
 
-test('submission, worker and polling integrate with the real local Netlify Blobs server', async () => {
+test('submission, worker and polling integrate with the real local Netlify Blobs server', async (t) => {
+  const auth = require('../netlify/lib/owner-auth.js');
+  t.mock.method(auth, 'authorizeOwner', async headers => {
+    assert.equal(new Headers(headers).get('authorization'), 'Bearer test-owner');
+    return null;
+  });
   const { mkdtemp, rm } = require('node:fs/promises');
   const { tmpdir } = require('node:os');
   const { BlobsServer } = require('@netlify/blobs/server');
@@ -237,11 +244,13 @@ test('submission, worker and polling integrate with the real local Netlify Blobs
       return originalFetch(url, options);
     };
     const submitted = await handler(new Request('https://crate.test/.netlify/functions/discovery', {
-      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ keys: ['jazz'] })
+      method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer test-owner' }, body: JSON.stringify({ keys: ['jazz'] })
     }));
     assert.equal(submitted.status, 202);
     const { jobId } = await submitted.json();
-    const poll = () => handler(new Request('https://crate.test/.netlify/functions/discovery?job=' + jobId));
+    const poll = () => handler(new Request('https://crate.test/.netlify/functions/discovery?job=' + jobId, {
+      headers: { Authorization: 'Bearer test-owner' }
+    }));
     assert.equal((await (await poll()).json()).status, 'queued');
     const processing = worker(new Request(dispatch.url, dispatch.options));
     await Promise.race([started, processing.then(() => { throw new Error('Worker stopped before generation started'); })]);

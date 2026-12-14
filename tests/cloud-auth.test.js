@@ -214,3 +214,86 @@ test('persistent storage failure is shown instead of claiming sign-in succeeded'
   assert.equal(context.reloaded, undefined);
   assert.equal(context.cloud.session, null);
 });
+
+test('concurrent requests share one refresh and failed refreshes remain retryable', async () => {
+  const { context } = app();
+  context.cloud.session = session({ expires_at: 0 });
+  let calls = 0, release;
+  context.cloudRequest = () => { calls++; return new Promise(resolve => { release = resolve; }); };
+  const first = context.cloudRefreshSession(), second = context.cloudRefreshSession();
+  assert.equal(calls, 1);
+  release(session());
+  await Promise.all([first, second]);
+  context.cloud.session.expires_at = 0;
+  context.cloudRequest = async () => { throw new Error('offline'); };
+  await assert.rejects(context.cloudRefreshSession(), /offline/);
+  assert.equal(context.cloud.refreshPromise, null);
+  context.cloudRequest = async () => session();
+  await context.cloudRefreshSession();
+});
+
+test('a refresh response cannot restore a signed-out session', async () => {
+  const { context } = app();
+  context.cloud.session = session({ expires_at: 0 });
+  let release;
+  context.cloudRequest = () => new Promise(resolve => { release = resolve; });
+  const refreshing = context.cloudRefreshSession();
+  context.cloudClearSession();
+  release(session());
+  await assert.rejects(refreshing, /session changed/);
+  assert.equal(context.cloud.session, null);
+  assert.equal(context.sessionStorage.getItem(sessionKey), null);
+});
+
+test('Web Locks let a second tab reuse the first remembered refresh', async () => {
+  const shared = storage();
+  shared.setItem(sessionKey, JSON.stringify(session({ expires_at: 0 })));
+  let queued = Promise.resolve(), calls = 0;
+  const locks = { request: (name, callback) => {
+    const next = queued.then(callback);
+    queued = next.catch(() => {});
+    return next;
+  } };
+  const contexts = [app(shared).context, app(shared).context];
+  for (const context of contexts) {
+    context.navigator = { locks };
+    context.cloud.rememberSession = true;
+    context.cloud.session = JSON.parse(shared.getItem(sessionKey));
+    context.cloudRequest = async () => { calls++; return session({ refresh_token: 'rotated' }); };
+  }
+  await Promise.all(contexts.map(context => context.cloudRefreshSession()));
+  assert.equal(calls, 1);
+  assert.equal(contexts[1].cloud.session.refresh_token, 'rotated');
+});
+
+test('helper requests include the refreshed bearer token without changing request options', async () => {
+  const { context } = app();
+  context.Headers = Headers;
+  context.FN = '/.netlify/functions/';
+  context.cloud.session = session({ expires_at: 0 });
+  context.cloudRequest = async () => session({ access_token: 'rotated' });
+  let request;
+  context.fetch = async (url, options) => { request = { url, options }; return {}; };
+  runInNewContext(html.slice(html.indexOf('  async function serverFetch('), html.indexOf('  async function checkServer(')), context);
+  await context.serverFetch('summary', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' });
+  assert.equal(request.url, '/.netlify/functions/summary');
+  assert.equal(request.options.headers.get('authorization'), 'Bearer rotated');
+  assert.equal(request.options.headers.get('content-type'), 'application/json');
+  assert.equal(request.options.body, '{}');
+});
+
+test('sign-out keeps this tab private when notifying other tabs fails', async () => {
+  const { context } = app();
+  await signIn(context);
+  delete context.reloaded;
+  context.localStorage.setItem = () => { throw new Error('Storage full'); };
+  context.console = { error() {} };
+  context.document.body.classList.add = name => { context.locked = name; };
+  context.document.querySelectorAll = () => [{ close() { context.closed = true; } }];
+  await context.$('cloud-logout-btn').click();
+  assert.equal(context.cloud.session, null);
+  assert.equal(context.locked, 'collection-locked');
+  assert.equal(context.closed, true);
+  assert.equal(context.$('collection-login').hidden, false);
+  assert.match(context.$('collection-login-status').textContent, /Signed out.*notified/);
+});

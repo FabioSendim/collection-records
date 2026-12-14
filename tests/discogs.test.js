@@ -13,6 +13,10 @@ function proxy(token = 'test-token', logs = []) {
   const requests = [];
   const context = {
     exports: {}, process: { env: { DISCOGS_TOKEN: token } }, URL, Buffer,
+    require: name => {
+      assert.equal(name, '../lib/owner-auth.js');
+      return { authorizeOwner: async () => null };
+    },
     console: { info: (message) => logs.push(JSON.parse(message)) },
     fetch: async (url, options) => {
       requests.push({ url, options });

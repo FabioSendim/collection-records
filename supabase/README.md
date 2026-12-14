@@ -17,6 +17,26 @@ until the owner session is verified. Sign-out returns to that screen.
 Previously downloaded copies, browser caches, offline backups and old deployments
 cannot be revoked by this change and must be kept private.
 
+Deploy this update after rerunning [setup.sql](./setup.sql), which adds the
+transactional `restore_collection` RPC. Hosted HTML restores replace the collection
+and any included wishlist, favourites and journal in one transaction. A validation
+failure or version conflict rolls back every replacement. Artwork is uploaded
+first; unused uploads can remain after a failed restore. Purchase prices still
+require the separate private-price import. Lost responses are verified against
+all restored categories; pending restores retain their original collection and
+transaction data for retry. Editing is blocked until that restore is resolved.
+
+Discogs, album summaries, Discovery submission/polling and the background worker
+verify the owner bearer token with Supabase before doing work. The browser attaches
+the token to every helper request, including image previews; tokens are not put
+in image URLs or stored in Discovery jobs. The server authentication configuration
+in `netlify/lib/owner-auth.js` must match the app and SQL owner configuration.
+
+Concurrent requests share one token refresh. Browsers supporting Web Locks also
+serialize refreshes across tabs. Remembered-token updates are synchronized, and
+signing out hides the collection and closes record dialogs in other tabs. Pending
+edits remain in local recovery; sign in again to resolve them.
+
 Notes/comment save confirmations disappear after four seconds or when leaving
 the record dialog. Play confirmations offer Undo for eight seconds and disappear
 after that or when leaving the record. Errors and other notifications offering
@@ -155,8 +175,8 @@ reintroduce an older item that was deleted elsewhere, so migrate each device
 before cleaning up the combined list.
 
 Owner HTML backups include the wishlist and must be kept private. Restoring one
-replaces the private wishlist after confirmation, separately from the public
-collection restore. If either save fails, the app reports what was restored;
+replaces the private wishlist together with the collection in one transaction.
+If any replacement fails, none of the transaction is applied;
 retry with the same backup. Older HTML backups without a wishlist leave it
 unchanged. CSV exports do not include the wishlist. Signed-out HTML exports
 contain no private wishlist. Standalone HTML backups store wishlist edits in
@@ -182,7 +202,8 @@ artist/title key for releases without an ID. A removed release's favourite
 remains stored and can reappear if the same release is added again.
 
 Owner HTML backups include favourites and must be kept private. Restoring a
-backup containing favourites replaces them after confirmation; older backups
+backup containing favourites replaces them atomically with the collection after
+confirmation; older backups
 without them leave them unchanged. CSV exports and signed-out HTML backups do
 not include favourites. Offline HTML backups keep favourites in browser
 storage; save a new HTML backup to transfer later changes. If private storage is
@@ -213,16 +234,20 @@ date created by that play and restores its count and queue position. The
 minus button only corrects the count; it does not delete a dated entry.
 Individual journal dates can be removed without changing play counts.
 
-The private journal and collection play counts are saved separately. If a cloud
-collection save fails or conflicts after the journal is saved, follow the
-collection status to resolve the pending count; check the journal before
-retrying. A journal version conflict prevents the play from being logged:
-reopen the journal to load the latest version, then retry. If a save response
+The journal retains its current whole-array storage. Changes reload the latest
+entries and retry version conflicts up to twice, applying only the requested
+addition/removal rather than overwriting concurrent dates. Rollbacks likewise
+remove or restore only their own entry.
+
+The private journal and collection play counts are still saved separately.
+Play/Undo confirmations wait for the collection count save. If that save fails
+after the journal is saved, an explicit message asks you to retry cloud changes,
+not log another play. If a journal save response
 is lost and cannot be confirmed, check the journal before retrying; remove an
 unwanted date there if necessary.
 
 Owner HTML backups include the journal and must remain private. Restoring a
-backup containing it replaces the private journal separately from the
+backup containing it replaces the private journal atomically with the
 collection; older backups without it leave the journal unchanged. A failure to
 load the journal blocks an owner backup rather than omitting it. CSV exports
 and signed-out HTML backups do not include journal entries. Standalone HTML

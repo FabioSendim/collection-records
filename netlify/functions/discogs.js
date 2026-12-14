@@ -8,11 +8,14 @@
 //   ?status=1             { discogsToken, ai } so the app knows what is configured
 
 const UA = 'RecordsCollection/2.0';
+const auth = require('../lib/owner-auth.js');
 const IMG_HOSTS = /^(i\.discogs\.com|img\.discogs\.com|upload\.wikimedia\.org|(www\.|r2\.)?theaudiodb\.com)$/i;
 
 async function handleRequest(event) {
   if (event.httpMethod && event.httpMethod !== 'GET') return json(405, { error: 'Method not allowed' });
   if (!sameOrigin(event)) return json(403, { error: 'Forbidden' });
+  const denied = await auth.authorizeOwner(event.headers);
+  if (denied) return json(denied.status, { error: denied.error });
 
   const p = event.queryStringParameters || {};
   const token = process.env.DISCOGS_TOKEN || '';

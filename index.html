@@ -122,7 +122,7 @@ h1{margin:0;display:flex;align-items:center;gap:.18em;font-family:var(--font-dis
 .lessbtn[aria-pressed="true"]{background:var(--accent);border-color:var(--accent);color:var(--on-accent)}
 .lessbtn[aria-pressed="true"] .n{color:inherit;background:color-mix(in srgb,var(--on-accent) 24%,transparent)}
 
-.seg{display:flex;border:1px solid var(--line);border-radius:var(--radius-s);overflow:hidden;background:var(--surface)}
+.seg{display:flex;max-width:100%;flex-wrap:wrap;border:1px solid var(--line);border-radius:var(--radius-s);overflow:hidden;background:var(--surface)}
 .seg button{height:38px;padding:0 16px;border:0;background:transparent;font-weight:600;font-size:13px}
 .seg button[aria-pressed="true"]{background:var(--ink);color:var(--bg)}
 
@@ -2113,7 +2113,7 @@ async function idbDelete(key){
     owner:'e585fe35-5450-4588-b33a-0098fbf93415',
     session:null, rememberSession:false, ready:false, published:false, version:0, dirty:false, saving:false,
     conflict:false, generation:0, timer:null, pendingKey:'collection-cloud-pending-v1', pendingSaved:false,
-    onlineRetryPending:false, statusTimer:null, baseline:null,
+    onlineRetryPending:false, statusTimer:null, baseline:null, pendingRestore:null, pendingReplacement:null, refreshPromise:null,
     knownAssets:new Set(), hashes:new Map(), persistence:Promise.resolve(),
     artwork:{assets:new Map(),pending:new Map(),failures:new Map(),queue:[],active:0,timer:null,observer:null,total:0,cacheError:false,exporting:false}
   };
@@ -2149,8 +2149,12 @@ async function idbDelete(key){
     $('cloud-save-btn').textContent = cloud.published ? 'Save / retry cloud changes' : 'Publish collection';
     $('cloud-reload-btn').hidden = !cloud.enabled;
   }
-  function cloudCanEdit(){
+  function cloudCanEdit(allowRestore){
     if(!cloud.enabled) return true;
+    if(cloud.pendingRestore && !allowRestore){
+      notify('A backup restore is pending. Retry the cloud save or load the latest collection before editing.',null,true);
+      return false;
+    }
     if(privatePrices.legacyDetected && !privatePrices.moving){
       notify('Move the old public purchase prices before editing the collection, so they are not lost.',null,true);
       return false;
@@ -2193,6 +2197,18 @@ async function idbDelete(key){
     localStorage.removeItem('collection-owner-session');
     sessionStorage.removeItem('collection-owner-session');
   }
+  function cloudSessionChanged(){
+    if(!cloud.enabled || !cloud.session) return;
+    flushNotes();
+    clearTimeout(cloud.timer);
+    cloudClearSession();
+    cloud.ready = false;
+    document.querySelectorAll('dialog[open]').forEach(function(dialog){ dialog.close(); });
+    document.body.classList.add('collection-locked');
+    $('collection-login').hidden = false;
+    $('collection-login-status').textContent = 'Signed out in another tab. Sign in again to continue.';
+    cloudStatus('Owner signed out. Any pending edits remain in local recovery.');
+  }
   function cloudSetSession(session, remember){
     if(!session || !session.user || session.user.id !== cloud.owner) throw new Error('This account is not the collection owner.');
     if(remember === undefined) remember = cloud.rememberSession;
@@ -2207,10 +2223,33 @@ async function idbDelete(key){
   async function cloudRefreshSession(){
     if(!cloud.session) throw new Error('Owner sign-in is required.');
     if(cloud.session.expires_at > Date.now()/1000 + 60) return;
-    var session = await cloudRequest('/auth/v1/token?grant_type=refresh_token',{
-      method:'POST',body:JSON.stringify({refresh_token:cloud.session.refresh_token})
-    });
-    cloudSetSession(session);
+    if(cloud.refreshPromise) return cloud.refreshPromise;
+    async function refresh(){
+      if(!cloud.session) throw new Error('Owner sign-in is required.');
+      if(cloud.rememberSession){
+        var stored = localStorage.getItem('collection-owner-session');
+        if(!stored) throw new Error('Owner signed out in another tab.');
+        var saved = JSON.parse(stored);
+        if(!saved.user || saved.user.id !== cloud.owner || typeof saved.refresh_token !== 'string')
+          throw new Error('Invalid saved owner session.');
+        cloud.session = saved;
+      }
+      if(cloud.session.expires_at > Date.now()/1000 + 60) return;
+      var previous = cloud.session;
+      var session = await cloudRequest('/auth/v1/token?grant_type=refresh_token',{
+        method:'POST',body:JSON.stringify({refresh_token:previous.refresh_token})
+      });
+      if(cloud.session !== previous){
+        if(cloud.session && cloud.session.expires_at > Date.now()/1000 + 60) return;
+        throw new Error('Owner session changed while refreshing. Sign in again.');
+      }
+      cloudSetSession(session);
+    }
+    var promise = typeof navigator !== 'undefined' && navigator.locks
+      ? navigator.locks.request('collection-owner-refresh',refresh) : refresh();
+    cloud.refreshPromise = promise;
+    try { await promise; }
+    finally { if(cloud.refreshPromise === promise) cloud.refreshPromise = null; }
   }
   async function cloudDecode(payload){
     if(!payload || typeof payload.CSV !== 'string' || !payload.EXTRA || !payload.META ||
@@ -2395,6 +2434,8 @@ async function idbDelete(key){
           cloud.pendingSaved = true;
           cloud.dirty = true; cloud.conflict = pending.version !== cloud.version;
           data = pending.data;
+          cloud.pendingRestore = pending.privateRestore || null;
+          cloud.pendingReplacement = cloud.pendingRestore ? pending.data : null;
         }
       }
       if(data) Object.keys(data).forEach(function(key){ DATA[key] = data[key]; });
@@ -2422,8 +2463,8 @@ async function idbDelete(key){
       USER_KEYS:recs.filter(function(r){ return r.__userAdded; }).map(function(r){ return r.key; })
     };
   }
-  function cloudPersist(data){
-    var pending = {version:cloud.version,data:data};
+  function cloudPersist(data, privateRestore){
+    var pending = {version:cloud.version,data:data,privateRestore:privateRestore || cloud.pendingRestore || null};
     cloud.persistence = cloud.persistence.catch(function(){ /* A later edit retries the failed local write. */ }).then(function(){
       cloud.pendingSaved = false;
       return htmlBackupStore('put',pending,cloud.pendingKey).then(function(){
@@ -2433,7 +2474,7 @@ async function idbDelete(key){
     return cloud.persistence;
   }
   function cloudChanged(){
-    if(!cloud.enabled || !cloud.session || !cloud.ready || cloud.conflict || cloud.replacing) return;
+    if(!cloud.enabled || !cloud.session || !cloud.ready || cloud.conflict || cloud.replacing || cloud.pendingRestore) return;
     cloud.dirty = true; cloud.generation++;
     cloudStatus(cloud.published ? 'Changes pending cloud save. Keep this page open.' : 'Unpublished changes pending. Keep this page open to publish them.');
     cloudPersist(cloudSnapshot()).catch(function(err){ cloudSaveError(err); });
@@ -2541,14 +2582,62 @@ async function idbDelete(key){
       throw conflict;
     }
   }
-  async function cloudWrite(data, expectedVersion){
+  async function cloudRestoreCommit(payload, expectedVersion, privateRestore){
+    try {
+      return await cloudRequest('/rest/v1/rpc/restore_collection',{
+        method:'POST',body:JSON.stringify({expected_version:expectedVersion,new_payload:payload,private_restore:privateRestore})
+      },true);
+    } catch(err){
+      if(err.code === '40001' || err.code === '57014' || (Number.isInteger(err.status) && err.status < 500)) throw err;
+      var rows, privateRows = {};
+      try {
+        rows = await cloudRequest('/rest/v1/collection_state?id=eq.true&select=version,payload',{},true);
+        await Promise.all(Object.keys(privateRestore).map(async function(key){
+          privateRows[key] = await cloudRequest('/rest/v1/collection_'+key+'?id=eq.true&select=version,items',{},true);
+        }));
+      } catch(checkError){
+        throw new Error('Restore status could not be verified. Reload before retrying: '+checkError.message);
+      }
+      if(!Array.isArray(rows) || rows.length !== 1) throw new Error('Invalid restore verification response.');
+      var matches = rows[0].version === expectedVersion + 1 && stableCloudJSON(rows[0].payload) === stableCloudJSON(payload);
+      Object.keys(privateRestore).forEach(function(key){
+        var saved = privateRows[key], wanted = privateRestore[key];
+        matches = matches && Array.isArray(saved) && saved.length === 1 &&
+          saved[0].version === wanted.expected_version + 1 && stableCloudJSON(saved[0].items) === stableCloudJSON(wanted.items);
+      });
+      if(matches) return rows[0];
+      if(rows[0].version === expectedVersion) throw err;
+      var conflict = new Error('The restore could not be confirmed or another device changed it. Load the latest collection before retrying.');
+      conflict.code = '40001'; throw conflict;
+    }
+  }
+  async function cloudRestore(data){
+    if(cloud.saving || privatePrices.busy || wishlistBusy || favouritesBusy || journalBusy)
+      throw new Error('Wait for the current save before importing.');
+    wishlistBusy = favouritesBusy = journalBusy = true;
+    try {
+      var replacement = JSON.parse(JSON.stringify(data)), privateRestore = {};
+      await Promise.all(['wishlist','favourites','journal'].map(async function(key){
+        var field = 'private'+key[0].toUpperCase()+key.slice(1);
+        if(!Object.prototype.hasOwnProperty.call(replacement.META,field)) return;
+        var rows = await cloudRequest('/rest/v1/collection_'+key+'?id=eq.true&select=version,items',{},true);
+        if(!Array.isArray(rows) || rows.length !== 1 || !Number.isInteger(rows[0].version) || rows[0].version < 0)
+          throw new Error('Private '+key+' storage is unavailable. Run the updated Supabase setup SQL.');
+        privateRestore[key] = {expected_version:rows[0].version,items:replacement.META[field]};
+        delete replacement.META[field];
+      }));
+      await cloudSave(replacement,privateRestore);
+    } finally { wishlistBusy = favouritesBusy = journalBusy = false; }
+  }
+  async function cloudWrite(data, expectedVersion, privateRestore){
     var delays = [2000,5000], phase, payload;
     for(var attempt=0;;attempt++){
       try {
         phase = 'Uploading artwork';
         if(!payload) payload = JSON.parse(JSON.stringify(await cloudEncode(data)));
         phase = 'Saving collection';
-        var row = await cloudCommit(payload,expectedVersion,cloud.baseline);
+        var row = privateRestore ? await cloudRestoreCommit(payload,expectedVersion,privateRestore) :
+          await cloudCommit(payload,expectedVersion,cloud.baseline);
         return {row:row,payload:payload};
       } catch(err){
         err.cloudPhase = phase;
@@ -2559,26 +2648,39 @@ async function idbDelete(key){
       }
     }
   }
-  async function cloudSave(replacement){
-    if(!cloudCanEdit()) throw new Error('Cloud save is not available.');
+  async function cloudSave(replacement, privateRestore){
+    if(!cloudCanEdit(!!privateRestore || !!cloud.pendingRestore)) throw new Error('Cloud save is not available.');
     if(cloud.saving) throw new Error('A cloud save is already running. Wait for it to finish.');
     if(!cloud.dirty && cloud.published && !replacement) return;
+    privateRestore = privateRestore || cloud.pendingRestore;
+    replacement = replacement || (privateRestore ? cloud.pendingReplacement : null);
+    cloud.pendingRestore = privateRestore || null;
+    cloud.pendingReplacement = privateRestore ? replacement : null;
     cloud.saving = true;
-    cloud.replacing = !!replacement;
-    var generation = cloud.generation, data = replacement || cloudSnapshot();
+    var finishSave;
+    cloud.saveFinished = new Promise(function(resolve){ finishSave = resolve; });
+    cloud.replacing = !!replacement || !!privateRestore;
+    var generation = cloud.generation, data;
     cloud.dirty = true;
     clearTimeout(cloud.timer);
     cloudStatus('Saving collection to cloud. Keep this page open...');
     try {
-      await cloudPersist(data);
-      var written = await cloudWrite(data,cloud.version), row = written.row;
+      data = replacement || cloudSnapshot();
+      await cloudPersist(data,privateRestore);
+      var written = await cloudWrite(data,cloud.version,privateRestore), row = written.row;
       if(Array.isArray(row)) row = row[0];
       if(!row || row.version !== cloud.version + 1) throw new Error('Cloud save returned an invalid version.');
       cloud.version = row.version; cloud.published = true; cloud.baseline = written.payload;
       if(generation === cloud.generation){
         await htmlBackupStore('delete',null,cloud.pendingKey);
-        cloud.pendingSaved = false;
-        cloud.dirty = false;
+        if(generation === cloud.generation){
+          cloud.pendingSaved = false;
+          cloud.dirty = false;
+          cloud.pendingRestore = null;
+          cloud.pendingReplacement = null;
+        } else {
+          await cloudPersist(cloudSnapshot());
+        }
       } else {
         await cloudPersist(cloudSnapshot());
       }
@@ -2587,6 +2689,7 @@ async function idbDelete(key){
     } catch(err){ cloudSaveError(err); throw err; }
     finally {
       cloud.saving = false; cloud.replacing = false; $('cloud-save-btn').disabled = !cloud.ready || cloud.conflict;
+      finishSave();
       if(cloud.onlineRetryPending){
         cloud.onlineRetryPending = false;
         if(cloud.dirty && cloud.session && cloud.ready && !cloud.conflict){
@@ -5025,7 +5128,8 @@ async function idbDelete(key){
     } catch(err){
       if(err.code === '40001'){
         journalReady = false;
-        throw new Error('The journal changed on another device. Open Listening journal to reload before retrying.');
+        var conflict = new Error('The journal changed on another device. Open Listening journal to reload before retrying.');
+        conflict.code = '40001'; throw conflict;
       }
       if(Number.isInteger(err.status) && err.status < 500) throw err;
       var current;
@@ -5047,6 +5151,26 @@ async function idbDelete(key){
       journalReady = false; throw new Error('Could not confirm the journal save. Open Listening journal to reload.');
     }
     journalVersion = saved.version; journal = next;
+  }
+  async function changeJournal(added, removed){
+    for(var attempt=0;;attempt++){
+      await loadJournal(true);
+      var next = journal.filter(function(entry){ return removed.indexOf(entry.id) < 0; });
+      added.forEach(function(entry){
+        var existing = next.find(function(value){ return value.id === entry.id; });
+        if(existing && stableCloudJSON(existing) !== stableCloudJSON(entry))
+          throw new Error('This journal entry changed on another device. Reload before retrying.');
+        if(!existing) next.push(entry);
+      });
+      if(stableCloudJSON(next) === stableCloudJSON(journal)) return;
+      try { await savePrivateJournal(next); return; }
+      catch(err){ if(err.code !== '40001' || attempt >= 2) throw err; }
+    }
+  }
+  async function savePlayCount(){
+    if(!cloud.enabled) return;
+    if(cloud.saving) await cloud.saveFinished;
+    if(cloud.dirty) await cloudSave();
   }
   function newJournalId(){
     var bytes = new Uint8Array(16); crypto.getRandomValues(bytes);
@@ -5098,13 +5222,14 @@ async function idbDelete(key){
       remove.title = 'Remove date (keeps the play count)';
       remove.type = 'button'; remove.setAttribute('aria-label','Remove journal date: ' + entry.artist + ' — ' + entry.title + ', ' + new Date(entry.at).toLocaleString());
       remove.addEventListener('click',async function(){
+        if(!cloudCanEdit()) return;
         if(journalBusy){ notify('Wait for the listening journal operation to finish.',null,true); return; }
         if(!confirm('Remove this dated journal entry? The play count will not change.')) return;
         journalBusy = true;
         try {
           await loadJournal(true);
           if(!journal.some(function(value){ return value.id === entry.id; })) throw new Error('This journal entry is no longer available.');
-          await savePrivateJournal(journal.filter(function(value){ return value.id !== entry.id; }));
+          await changeJournal([],[entry.id]);
           renderJournal(); notify('Journal date removed; the play count was not changed.');
         } catch(err){ notify('Could not remove the journal date: ' + err.message,null,true); }
         finally { journalBusy = false; }
@@ -5119,28 +5244,26 @@ async function idbDelete(key){
     if(!cloudCanEdit()) return false;
     var before = r.p || 0, next = Math.max(0, before + delta);
     if(before === next) return false;
-    var entry = null, previousJournal, queueIndex = delta > 0 ? listeningQueue.indexOf(r.key) : -1;
+    var entry = null, queueIndex = delta > 0 ? listeningQueue.indexOf(r.key) : -1;
     journalBusy = true;
     try {
       if(delta > 0){
         notify('Saving the private listening date…');
-        await loadJournal(false);
         entry = {id:newJournalId(),key:r.key,artist:r.a,title:r.t,at:nowISO()};
-        previousJournal = journal.slice();
-        await savePrivateJournal(previousJournal.concat(entry));
+        await changeJournal([entry],[]);
       }
       if(byKey[r.key] !== r){
-        if(entry) await savePrivateJournal(previousJournal);
+        if(entry) await changeJournal([],[entry.id]);
         throw new Error('This record is no longer in the collection.');
       }
       if(!recordEdit(r, { p: next })){
-        if(entry) await savePrivateJournal(previousJournal);
+        if(entry) await changeJournal([],[entry.id]);
         notify('The play count could not be saved; the play was not logged.',null,true);
         return false;
       }
       if(queueIndex >= 0 && !setQueue(listeningQueue.filter(function(k){ return k !== r.key; }))){
         var restored = recordEdit(r,{p:before});
-        if(restored && entry) await savePrivateJournal(previousJournal);
+        if(restored && entry) await changeJournal([],[entry.id]);
         notify(restored ? 'Queue could not be saved. The play was not logged; please try again.' : 'The play and journal were saved, but the queue could not be updated.', null, true);
         return false;
       }
@@ -5148,33 +5271,44 @@ async function idbDelete(key){
       async function undo(){
         if(journalBusy){ notify('Wait for the listening journal operation to finish.',undo,true); return; }
         journalBusy = true;
-        var journalBeforeUndo, queueBeforeUndo = listeningQueue.slice(), queueRestored = false;
+        var queueBeforeUndo = listeningQueue.slice(), queueRestored = false;
         try {
           if(entry){
             await loadJournal(false);
             if(!journal.some(function(item){ return item.id === entry.id; })) throw new Error('This journal entry is no longer available. Reload before undoing.');
-            journalBeforeUndo = journal.slice();
-            await savePrivateJournal(journal.filter(function(item){ return item.id !== entry.id; }));
+            await changeJournal([],[entry.id]);
           }
           if(queueIndex >= 0 && listeningQueue.indexOf(r.key) < 0){
             var restoredQueue = listeningQueue.slice(); restoredQueue.splice(Math.min(queueIndex,restoredQueue.length),0,r.key);
             if(!setQueue(restoredQueue)){
-              if(entry) await savePrivateJournal(journalBeforeUndo);
+              if(entry) await changeJournal([entry],[]);
               throw new Error('The queue could not be restored; the play was not undone.');
             }
             queueRestored = true;
           }
           if(!recordEdit(r, { p: Math.max(0, (r.p || 0) - (next-before)) })){
             var queueReverted = !queueRestored || setQueue(queueBeforeUndo);
-            if(entry) await savePrivateJournal(journalBeforeUndo);
+            if(entry) await changeJournal([entry],[]);
             throw new Error(queueReverted ? 'The play count could not be restored.' : 'The play count could not be restored and the queue could not be reverted.');
           }
           var dd = dlg.dataset.key === r.key && dlg.querySelector('dd[data-plays]'); if(dd) dd.textContent = String(r.p);
+          try { await savePlayCount(); }
+          catch(err){
+            notify('Play undone locally and journal updated, but the cloud count is pending. Use Save / retry cloud changes. '+err.message,null,true);
+            return;
+          }
           notify(queueIndex >= 0 ? 'Play undone and record restored to Play next.' : 'Play count change undone.');
         } catch(err){ notify('Could not undo the play: ' + err.message,undo,true); }
         finally { journalBusy = false; }
       }
-      notify('"' + r.t + '": ' + plural(next,'play') + (queueIndex >= 0 ? ' · completed in Play next.' : ' · saved on this device.'), undo, false, true);
+      try { await savePlayCount(); }
+      catch(err){
+        notify('The listening change is saved locally'+(entry ? ' and its journal date is saved' : '')+
+          ', but the play count is not confirmed in the cloud. Do not log it again; use Save / retry cloud changes. '+err.message,undo,true);
+        return true;
+      }
+      notify('"' + r.t + '": ' + plural(next,'play') + (queueIndex >= 0 ? ' · completed in Play next.' :
+        cloud.enabled ? ' · saved to cloud.' : ' · saved on this device.'), undo, false, true);
       return true;
     } catch(err){
       notify('Could not log the play or confirm the journal update: ' + err.message + ' Open Listening journal to check before retrying.',null,true);
@@ -5303,7 +5437,7 @@ async function idbDelete(key){
     var timeout = controller ? setTimeout(function(){ controller.abort(); },90000) : null;
     try {
       var recorded = recordingDate(r);
-      var res = await fetch(FN + 'summary', { method:'POST', headers:{ 'Content-Type':'application/json' },
+      var res = await serverFetch('summary', { method:'POST', headers:{ 'Content-Type':'application/json' },
         signal:controller ? controller.signal : undefined,
         body: JSON.stringify({
           id:r.id, artist:r.a, title:r.t, year:r.y || '', collectionGenre:r.g || '', composer:r.comp || '',
@@ -5779,10 +5913,17 @@ async function idbDelete(key){
   var serverInfo = { checked:false, up:false, discogsToken:false, ai:false };
   function netOK(){ return !onFileProtocol && (!serverInfo.checked || serverInfo.up); }
   function aiAvailable(){ return netOK() && serverInfo.up && serverInfo.ai; }
+  async function serverFetch(path, options){
+    if(!cloud.session) throw new Error('Owner sign-in is required to use server services.');
+    await cloudRefreshSession();
+    var headers = new Headers(options && options.headers);
+    headers.set('Authorization','Bearer '+cloud.session.access_token);
+    return fetch(FN + path,Object.assign({},options,{headers:headers}));
+  }
   async function checkServer(){
     if(onFileProtocol){ serverInfo.checked = true; return; }
     try {
-      var res = await fetch(FN + 'discogs?status=1', { cache:'no-store' });
+      var res = await serverFetch('discogs?status=1', { cache:'no-store' });
       var j = res.ok ? await res.json() : null;
       serverInfo.up = !!j;
       serverInfo.discogsToken = !!(j && j.discogsToken);
@@ -5805,7 +5946,7 @@ async function idbDelete(key){
     for(var attempt = 0; ; attempt++){
       await throttle();
       var res;
-      try { res = await fetch(FN + 'discogs?' + query); }
+      try { res = await serverFetch('discogs?' + query); }
       catch(e){ if(attempt < 2){ await sleep(delay); delay *= 2; continue; } throw e; }
       if(res.ok) return res.json();
       if((res.status === 429 || res.status >= 500) && attempt < 3){
@@ -6188,7 +6329,7 @@ async function idbDelete(key){
     signal.addEventListener('abort',cancel,{once:true});
     if(signal.aborted) cancel();
     try {
-      var res = await fetch(FN + path,Object.assign({},options,{signal:controller.signal,cache:'no-store'}));
+      var res = await serverFetch(path,Object.assign({},options,{signal:controller.signal,cache:'no-store'}));
       var text = await res.text(), data;
       try { data = JSON.parse(text); } catch(err){
         throw new Error('Discovery HTTP ' + res.status + ': the server returned an unexpected response. Check the Netlify function logs.');
@@ -6330,7 +6471,7 @@ async function idbDelete(key){
       } catch(e){ /* fall through to the proxy */ }
     }
     if(onFileProtocol) throw new Error('file://');
-    var res2 = await fetch(FN + 'discogs?img=' + encodeURIComponent(url));
+    var res2 = await serverFetch('discogs?img=' + encodeURIComponent(url));
     if(!res2.ok) throw new Error('Image proxy HTTP ' + res2.status);
     return await downscale(await res2.blob(), maxW, quality);
   }
@@ -6361,7 +6502,9 @@ async function idbDelete(key){
         button.append(el('span','status err','Preview unavailable'));
         if(choice.selected){ choice.selected = false; button.setAttribute('aria-pressed','false'); coverPickerControls(); }
       };
-      image.src = FN + 'discogs?img=' + encodeURIComponent(source);
+      imageToDataURL(source,160,0.78).then(function(data){ setImageSource(image,data); }).catch(function(err){
+        console.warn('Cover preview failed:',err); image.onerror();
+      });
     } else setImageSource(image,source);
     button.append(image,el('span','',label));
     if(current) button.disabled = true;
@@ -7955,7 +8098,6 @@ async function idbDelete(key){
   importHTMLFile.addEventListener('change',async function(){
     if(!cloudCanEdit()) return;
     var file = importHTMLFile.files && importHTMLFile.files[0]; if(!file) return;
-    var restoredPrivate = [];
     try {
       var parsed = parseHTMLBackup(await file.text());
       var hasWishlist = Object.prototype.hasOwnProperty.call(parsed.data.META,'privateWishlist');
@@ -7969,28 +8111,7 @@ async function idbDelete(key){
         '\n\nSave an HTML backup first if you want to keep your current collection.')) return;
       if(cloud.enabled){
         if(!confirm('This will also REPLACE your private cloud collection for every device. Continue?')) return;
-        if(cloud.saving) throw new Error('Wait for the current cloud save before importing.');
-        if(hasWishlist){
-          await savePrivateWishlist(parsed.data.META.privateWishlist);
-          restoredPrivate.push('wishlist');
-          delete parsed.data.META.privateWishlist;
-        }
-        if(hasFavourites){
-          await savePrivateFavourites(parsed.data.META.privateFavourites);
-          restoredPrivate.push('favourites');
-          delete parsed.data.META.privateFavourites;
-        }
-        if(hasJournal){
-          if(journalBusy) throw new Error('Wait for the listening journal operation to finish.');
-          journalBusy = true;
-          try {
-            await loadJournal(true);
-            await savePrivateJournal(parsed.data.META.privateJournal);
-          } finally { journalBusy = false; }
-          restoredPrivate.push('listening journal');
-          delete parsed.data.META.privateJournal;
-        }
-        await cloudSave(parsed.data);
+        await cloudRestore(parsed.data);
         location.reload();
         return;
       }
@@ -7998,8 +8119,7 @@ async function idbDelete(key){
       await htmlBackupStore('put',parsed.data);
       location.reload();
     } catch(err){
-      notify('Could not import the HTML backup: ' + err.message +
-        (restoredPrivate.length ? ' Restored private data: ' + restoredPrivate.join(', ') + '. Other restores may not have completed. Retry or reload.' : ''),null,true);
+      notify('Could not import the HTML backup: ' + err.message + ' Cloud restores are all-or-nothing. If the response was lost, load the latest collection to check before retrying.',null,true);
     }
   });
   function mergedExtra(){
@@ -8211,6 +8331,8 @@ async function idbDelete(key){
     try {
       await htmlBackupStore('delete',null,cloud.pendingKey);
       cloud.pendingSaved = false;
+      cloud.pendingRestore = null;
+      cloud.pendingReplacement = null;
       clearTimeout(cloud.timer);
       cloud.dirty = false;
       location.reload();
@@ -8222,6 +8344,16 @@ async function idbDelete(key){
     try {
       await cloudRequest('/auth/v1/logout',{method:'POST'},true);
       cloudClearSession();
+      try { localStorage.setItem('collection-owner-logout',String(Date.now())+'-'+Math.random()); }
+      catch(err){
+        console.error('Could not notify other tabs of sign-out:',err);
+        cloud.ready = false;
+        document.querySelectorAll('dialog[open]').forEach(function(dialog){ dialog.close(); });
+        document.body.classList.add('collection-locked');
+        $('collection-login').hidden = false;
+        $('collection-login-status').textContent = 'Signed out, but other tabs could not be notified. Close them manually.';
+        return;
+      }
       location.reload();
     } catch(err){ notify('Could not sign out: ' + err.message,null,true); }
   });
@@ -8451,6 +8583,17 @@ async function idbDelete(key){
   $('discovery-dlg').addEventListener('click', handleWishlistAction);
   $('wishlist-view').addEventListener('click', handleWishlistAction);
   window.addEventListener('storage', function(e){
+    if(cloud.enabled && e.key === 'collection-owner-logout'){ cloudSessionChanged(); return; }
+    if(cloud.enabled && cloud.rememberSession && (e.key === 'collection-owner-session' || e.key === null)){
+      if(!e.newValue){ cloudSessionChanged(); return; }
+      try {
+        var session = JSON.parse(e.newValue);
+        if(!session.user || session.user.id !== cloud.owner || typeof session.access_token !== 'string' ||
+          typeof session.refresh_token !== 'string') throw new Error('Invalid owner session from another tab.');
+        cloud.session = session;
+      } catch(err){ console.error('Owner session synchronization failed:',err); cloudSessionChanged(); }
+      return;
+    }
     if(!cloud.enabled && (e.key === LS_WISHLIST || e.key === null) && ($('discovery-dlg').open || state.view === 'wishlist')){ loadDiscoveryWishlist(); renderDiscoveryLists(); }
     if(!cloud.enabled && (e.key === LS_FAVOURITES || e.key === null)){
       initializeFavourites().then(function(){ render(); });

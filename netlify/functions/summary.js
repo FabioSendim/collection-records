@@ -10,10 +10,13 @@
 const DEFAULT_MODEL = 'gemini-3.5-flash-lite';
 const DEFAULT_DISCOVERY_MODEL = 'gemini-3.8-flash';
 const UA = 'RecordsCollection/2.0';
+const auth = require('../lib/owner-auth.js');
 
 async function handleSummary(event) {
   if (event.httpMethod !== 'POST') return json(405, { error: 'Method not allowed' });
   if (!sameOrigin(event)) return json(403, { error: 'Forbidden' });
+  const denied = await auth.authorizeOwner(event.headers);
+  if (denied) return json(denied.status, { error: denied.error });
   const key = process.env.GEMINI_API_KEY;
   if (!key) return json(501, { error: 'GEMINI_API_KEY is not set on the server' });
 

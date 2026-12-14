@@ -4,6 +4,7 @@ const { readFileSync } = require('node:fs');
 const { join } = require('node:path');
 const { Script, runInNewContext } = require('node:vm');
 const { handler, discover } = require('../netlify/functions/summary');
+const auth = require('../netlify/lib/owner-auth.js');
 const generate = (keys) => discover(process.env.GEMINI_API_KEY, keys);
 
 const albums = Array.from({ length: 12 }, (_, i) => ({
@@ -23,10 +24,13 @@ const response = (data, status = 200) => ({ ok: status === 200, status, json: as
 
 async function withAI(run) {
   const originalFetch = global.fetch, originalKey = process.env.GEMINI_API_KEY;
+  const originalAuth = auth.authorizeOwner;
+  auth.authorizeOwner = async () => null;
   process.env.GEMINI_API_KEY = 'test-key';
   global.fetch = async () => response(answer());
   try { await run(); } finally {
     global.fetch = originalFetch;
+    auth.authorizeOwner = originalAuth;
     if (originalKey === undefined) delete process.env.GEMINI_API_KEY;
     else process.env.GEMINI_API_KEY = originalKey;
   }
@@ -280,7 +284,7 @@ function discoveryContext(fetch) {
       });
       return elements.get(id);
     },
-    fetch
+    fetch, serverFetch: (path, options) => fetch('/.netlify/functions/' + path, options)
   };
   runInNewContext(source, context);
   return context;

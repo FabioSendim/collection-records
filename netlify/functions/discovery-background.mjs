@@ -1,8 +1,14 @@
 import jobs from '../lib/discovery-jobs.mjs';
+import auth from '../lib/owner-auth.js';
 
 export default async function (request) {
   if (request.method !== 'POST') {
     console.error('Background Discovery requires POST');
+    return;
+  }
+  const denied = await auth.authorizeOwner(request.headers);
+  if (denied) {
+    console.error('Background Discovery authentication failed:', denied.error);
     return;
   }
   let body;

@@ -145,3 +145,73 @@ test('conflicts and unverified saves are not automatically retried', async () =>
     assert.deepEqual(delays, []);
   }
 });
+
+test('an edit during pending cleanup remains dirty and is uploaded by the next save', async () => {
+  const context = {
+    cloud: { enabled: true, ready: true, session: {}, dirty: true, published: true,
+      generation: 0, version: 7, persistence: Promise.resolve() },
+    cloudCanEdit: () => true, cloudStatus() {}, cloudSaveError() {}, $: () => ({}),
+    clearTimeout() {}, setTimeout: () => 1, console
+  };
+  let latest = 'old note', pending, inject = true;
+  const writes = [];
+  context.cloudSnapshot = () => ({ CSV: latest });
+  context.cloudWrite = async data => {
+    writes.push(data.CSV);
+    return { row: { version: context.cloud.version + 1 }, payload: data };
+  };
+  context.htmlBackupStore = async (action, value) => {
+    if (action === 'put') { pending = value; return; }
+    pending = null;
+    if (inject) {
+      inject = false;
+      await Promise.resolve();
+      latest = 'new note';
+      context.cloudChanged();
+    }
+  };
+  runInNewContext(
+    html.slice(html.indexOf('  function cloudPersist('), html.indexOf('  function cloudSaveError(')) +
+    html.slice(html.indexOf('  async function cloudSave('), html.indexOf('  function $(id)')), context);
+  await context.cloudSave();
+  assert.equal(context.cloud.dirty, true);
+  assert.equal(pending.data.CSV, 'new note');
+  await context.cloudSave();
+  assert.deepEqual(writes, ['old note', 'new note']);
+  assert.equal(context.cloud.dirty, false);
+});
+
+test('an ambiguous atomic restore verifies every restored category', async () => {
+  const context = { cloudRequest: async path => {
+    if (path.includes('/rpc/')) throw new Error('response lost');
+    if (path.includes('collection_state')) return [{ version: 8, payload: { CSV: 'restored' } }];
+    return [{ version: 3, items: ['saved'] }];
+  } };
+  runInNewContext(commitCode, context);
+  const restore = { favourites: { expected_version: 2, items: ['saved'] } };
+  assert.equal((await context.cloudRestoreCommit({ CSV: 'restored' }, 7, restore)).version, 8);
+  restore.favourites.items = ['different'];
+  await assert.rejects(context.cloudRestoreCommit({ CSV: 'restored' }, 7, restore), err => err.code === '40001');
+});
+
+test('retrying a failed restore keeps its original collection and transaction data', async () => {
+  const attempts = [];
+  const context = {
+    cloud: { ready: true, dirty: true, published: true, generation: 0, version: 7 },
+    cloudCanEdit: () => true, cloudSnapshot: () => ({ CSV: 'old displayed collection' }),
+    cloudStatus() {}, cloudSaveError() {}, cloudPersist: async () => {}, htmlBackupStore: async () => {},
+    $: () => ({}), clearTimeout() {}, setTimeout: () => 1,
+    cloudWrite: async (data, version, restore) => {
+      attempts.push({ data, restore });
+      if (attempts.length === 1) throw new Error('offline');
+      return { row: { version: version + 1 }, payload: data };
+    }
+  };
+  runInNewContext(html.slice(html.indexOf('  async function cloudSave('), html.indexOf('  function $(id)')), context);
+  const backup = { CSV: 'restored collection' }, restore = { journal: { expected_version: 0, items: [] } };
+  await assert.rejects(context.cloudSave(backup, restore), /offline/);
+  await context.cloudSave();
+  assert.equal(attempts[1].data, backup);
+  assert.equal(attempts[1].restore, restore);
+  assert.equal(context.cloud.pendingRestore, null);
+});
