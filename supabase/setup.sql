@@ -47,6 +47,45 @@ create table if not exists public.collection_journal (
   items jsonb not null default '[]'::jsonb check (jsonb_typeof(items) = 'array')
 );
 
+create table if not exists public.collection_journal_entries (
+  id text primary key check (id ~ '^[0-9a-f]{32}$'),
+  listened_at timestamptz not null,
+  entry jsonb not null check (
+    jsonb_typeof(entry) = 'object' and (entry->>'id') is not distinct from id
+    and jsonb_typeof(entry->'key') is not distinct from 'string' and length(entry->>'key') between 1 and 1000 and length(btrim(entry->>'key')) > 0
+    and jsonb_typeof(entry->'artist') is not distinct from 'string' and length(entry->>'artist') between 1 and 1000 and length(btrim(entry->>'artist')) > 0
+    and jsonb_typeof(entry->'title') is not distinct from 'string' and length(entry->>'title') between 1 and 1000 and length(btrim(entry->>'title')) > 0
+    and jsonb_typeof(entry->'at') is not distinct from 'string'
+    and entry->>'at' ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\.[0-9]{3}Z$'
+  )
+);
+create index if not exists collection_journal_entries_date
+  on public.collection_journal_entries (listened_at desc, id desc);
+
+-- Existing dates keep their IDs; rerunning setup cannot resurrect removed dates.
+insert into public.collection_journal_entries (id, listened_at, entry)
+  select item->>'id', (item->>'at')::timestamptz, item
+  from public.collection_journal, jsonb_array_elements(items) as item
+  on conflict (id) do nothing;
+update public.collection_journal set items = '[]'::jsonb where items <> '[]'::jsonb;
+
+create table if not exists public.collection_backups (
+  id bigint generated always as identity primary key,
+  created_at timestamptz not null default clock_timestamp(),
+  collection_version bigint not null,
+  snapshot jsonb not null
+);
+alter table public.collection_journal_entries enable row level security;
+alter table public.collection_backups enable row level security;
+revoke all on public.collection_journal_entries, public.collection_backups from public, anon, authenticated;
+grant select on public.collection_journal_entries, public.collection_backups to authenticated;
+drop policy if exists collection_journal_entries_owner_read on public.collection_journal_entries;
+create policy collection_journal_entries_owner_read on public.collection_journal_entries
+  for select to authenticated using (auth.uid() = 'e585fe35-5450-4588-b33a-0098fbf93415'::uuid);
+drop policy if exists collection_backups_owner_read on public.collection_backups;
+create policy collection_backups_owner_read on public.collection_backups
+  for select to authenticated using (auth.uid() = 'e585fe35-5450-4588-b33a-0098fbf93415'::uuid);
+
 alter table public.collection_state enable row level security;
 alter table public.collection_assets enable row level security;
 alter table public.collection_prices enable row level security;
@@ -125,8 +164,12 @@ as $$
 declare
   saved public.collection_journal;
 begin
+  perform pg_catalog.pg_advisory_xact_lock(610204);
   if auth.uid() is distinct from 'e585fe35-5450-4588-b33a-0098fbf93415'::uuid then
     raise exception 'Only the collection owner can save the journal.' using errcode = '42501';
+  end if;
+  if current_setting('collection.journal_restore',true) is distinct from 'yes' then
+    raise exception 'The journal has been upgraded. Reload the updated app; bulk journal writes are only allowed during backup restoration.' using errcode = '22023';
   end if;
   if expected_version is null or expected_version < 0
     or new_items is null or pg_catalog.jsonb_typeof(new_items) <> 'array' then
@@ -158,6 +201,11 @@ begin
   if not found then
     raise exception 'The journal changed on another device. Reload before saving.' using errcode = '40001';
   end if;
+  delete from public.collection_journal_entries;
+  insert into public.collection_journal_entries (id, listened_at, entry)
+    select item->>'id', (item->>'at')::timestamptz, item from pg_catalog.jsonb_array_elements(new_items) as item;
+  update public.collection_journal set items = '[]'::jsonb where id = true;
+  saved.items := new_items;
   return saved;
 end;
 $$;
@@ -177,6 +225,7 @@ as $$
 declare
   saved public.collection_favourites;
 begin
+  perform pg_catalog.pg_advisory_xact_lock(610204);
   if auth.uid() is distinct from 'e585fe35-5450-4588-b33a-0098fbf93415'::uuid then
     raise exception 'Only the collection owner can save favourites.' using errcode = '42501';
   end if;
@@ -219,6 +268,7 @@ as $$
 declare
   saved public.collection_wishlist;
 begin
+  perform pg_catalog.pg_advisory_xact_lock(610204);
   if auth.uid() is distinct from 'e585fe35-5450-4588-b33a-0098fbf93415'::uuid then
     raise exception 'Only the collection owner can save the wishlist.' using errcode = '42501';
   end if;
@@ -252,6 +302,7 @@ as $$
 declare
   saved public.collection_prices;
 begin
+  perform pg_catalog.pg_advisory_xact_lock(610204);
   if auth.uid() is distinct from 'e585fe35-5450-4588-b33a-0098fbf93415'::uuid then
     raise exception 'Only the collection owner can save prices.' using errcode = '42501';
   end if;
@@ -295,6 +346,7 @@ as $$
 declare
   saved public.collection_state;
 begin
+  perform pg_catalog.pg_advisory_xact_lock(610204);
   if auth.uid() is distinct from 'e585fe35-5450-4588-b33a-0098fbf93415'::uuid then
     raise exception 'Only the collection owner can save changes.'
       using errcode = '42501';
@@ -353,6 +405,7 @@ as $$
 declare
   saved public.collection_state;
 begin
+  perform pg_catalog.pg_advisory_xact_lock(610204);
   if auth.uid() is distinct from 'e585fe35-5450-4588-b33a-0098fbf93415'::uuid then
     raise exception 'Only the collection owner can restore backups.' using errcode = '42501';
   end if;
@@ -373,9 +426,11 @@ begin
       private_restore->'favourites'->'items');
   end if;
   if private_restore ? 'journal' then
+    perform set_config('collection.journal_restore','yes',true);
     perform public.save_collection_journal(
       (private_restore->'journal'->>'expected_version')::bigint,
       private_restore->'journal'->'items');
+    perform set_config('collection.journal_restore','no',true);
   end if;
   return saved;
 end;
@@ -403,6 +458,7 @@ declare
   removed text[];
   saved public.collection_state;
 begin
+  perform pg_catalog.pg_advisory_xact_lock(610204);
   if auth.uid() is distinct from 'e585fe35-5450-4588-b33a-0098fbf93415'::uuid then
     raise exception 'Only the collection owner can save changes.' using errcode = '42501';
   end if;
@@ -449,5 +505,226 @@ $$;
 
 revoke all on function public.save_collection_delta(bigint, jsonb, jsonb) from public, anon;
 grant execute on function public.save_collection_delta(bigint, jsonb, jsonb) to authenticated;
+
+create or replace function public.change_collection_journal(
+  expected_version bigint, added jsonb, removed jsonb
+)
+returns jsonb language plpgsql security definer set search_path = ''
+as $$
+declare
+  saved_version bigint;
+begin
+  perform pg_catalog.pg_advisory_xact_lock(610204);
+  if auth.uid() is distinct from 'e585fe35-5450-4588-b33a-0098fbf93415'::uuid then
+    raise exception 'Only the collection owner can change the journal.' using errcode = '42501';
+  end if;
+  if jsonb_typeof(added) is distinct from 'array' or jsonb_typeof(removed) is distinct from 'array'
+    or jsonb_array_length(added) > 100 or jsonb_array_length(removed) > 100
+    or exists (select 1 from jsonb_array_elements(removed) as item
+      where jsonb_typeof(item) <> 'string' or item #>> '{}' !~ '^[0-9a-f]{32}$') then
+    raise exception 'Invalid journal changes.' using errcode = '22023';
+  end if;
+  update public.collection_journal set version = version + 1
+    where id = true and version = expected_version returning version into saved_version;
+  if not found then
+    raise exception 'The journal changed on another device. Reload before saving.' using errcode = '40001';
+  end if;
+  if exists (select 1 from jsonb_array_elements(added) as item
+    join public.collection_journal_entries as existing on existing.id = item->>'id'
+    where existing.entry <> item) then
+    raise exception 'A journal entry changed on another device.' using errcode = '40001';
+  end if;
+  delete from public.collection_journal_entries where id in
+    (select item #>> '{}' from jsonb_array_elements(removed) as item);
+  insert into public.collection_journal_entries (id, listened_at, entry)
+    select item->>'id', (item->>'at')::timestamptz, item from jsonb_array_elements(added) as item
+    on conflict (id) do nothing;
+  return jsonb_build_object('version', saved_version);
+end;
+$$;
+revoke all on function public.change_collection_journal(bigint,jsonb,jsonb) from public, anon;
+grant execute on function public.change_collection_journal(bigint,jsonb,jsonb) to authenticated;
+
+create or replace function public.journal_page(
+  search_text text, page_number integer, page_size integer, month_start timestamptz, month_end timestamptz
+)
+returns jsonb language plpgsql security definer set search_path = ''
+as $$
+declare
+  needle text;
+  result jsonb;
+begin
+  if auth.uid() is distinct from 'e585fe35-5450-4588-b33a-0098fbf93415'::uuid then
+    raise exception 'Only the collection owner can read the journal.' using errcode = '42501';
+  end if;
+  if search_text is null or length(search_text) > 200 or page_number is null or page_number < 0
+    or page_size is null or page_size not between 1 and 100 or month_start is null or month_end is null or month_end <= month_start then
+    raise exception 'Invalid journal page.' using errcode = '22023';
+  end if;
+  needle := regexp_replace(pg_catalog.normalize(lower(search_text),'NFD'), U&'[\0300-\036f]', '', 'g');
+  with matches as (
+    select id, listened_at, entry from public.collection_journal_entries
+    where strpos(regexp_replace(pg_catalog.normalize(lower((entry->>'artist') || ' ' || (entry->>'title')),'NFD'),
+      U&'[\0300-\036f]', '', 'g'), needle) > 0
+  ), page as (
+    select id, listened_at, entry from matches order by listened_at desc, id desc limit page_size offset page_number::bigint * page_size
+  )
+  select jsonb_build_object(
+    'version', (select version from public.collection_journal where id = true),
+    'total', (select count(*) from public.collection_journal_entries),
+    'month_count', (select count(*) from public.collection_journal_entries where listened_at >= month_start and listened_at < month_end),
+    'match_count', (select count(*) from matches),
+    'items', coalesce((select jsonb_agg(entry order by listened_at desc,id desc) from page), '[]'::jsonb)
+  ) into result;
+  return result;
+end;
+$$;
+revoke all on function public.journal_page(text,integer,integer,timestamptz,timestamptz) from public, anon;
+grant execute on function public.journal_page(text,integer,integer,timestamptz,timestamptz) to authenticated;
+
+create or replace function public.export_collection_journal()
+returns jsonb language plpgsql security definer set search_path = ''
+as $$
+begin
+  if auth.uid() is distinct from 'e585fe35-5450-4588-b33a-0098fbf93415'::uuid then
+    raise exception 'Only the collection owner can export the journal.' using errcode = '42501';
+  end if;
+  return jsonb_build_object('version', (select version from public.collection_journal where id = true),
+    'items', coalesce((select jsonb_agg(entry order by listened_at desc,id desc) from public.collection_journal_entries), '[]'::jsonb));
+end;
+$$;
+revoke all on function public.export_collection_journal() from public, anon;
+grant execute on function public.export_collection_journal() to authenticated;
+
+create or replace function public.apply_collection_play(play_operation jsonb)
+returns void language plpgsql security definer set search_path = ''
+as $$
+declare
+  journal_version bigint;
+  added jsonb;
+  removed jsonb;
+begin
+  perform pg_catalog.pg_advisory_xact_lock(610204);
+  if auth.uid() is distinct from 'e585fe35-5450-4588-b33a-0098fbf93415'::uuid then
+    raise exception 'Only the collection owner can log plays.' using errcode = '42501';
+  end if;
+  if jsonb_typeof(play_operation) is distinct from 'object'
+    or not (play_operation ? 'add' and play_operation ? 'remove')
+    or jsonb_typeof(play_operation->'key') is distinct from 'string'
+    or length(btrim(play_operation->>'key')) not between 1 and 1000
+    or (play_operation->'add' <> 'null'::jsonb and play_operation->'remove' <> 'null'::jsonb) then
+    raise exception 'Invalid play operation.' using errcode = '22023';
+  end if;
+  added := '[]'::jsonb; removed := '[]'::jsonb;
+  if play_operation->'add' <> 'null'::jsonb then
+    if play_operation->'add'->>'key' is distinct from play_operation->>'key' then
+      raise exception 'The journal record does not match the play.' using errcode = '22023';
+    end if;
+    added := jsonb_build_array(play_operation->'add');
+  end if;
+  if play_operation->'remove' <> 'null'::jsonb then
+    if not exists (select 1 from public.collection_journal_entries
+      where id = play_operation->>'remove' and entry->>'key' = play_operation->>'key') then
+      raise exception 'This journal entry is no longer available. Reload before undoing.' using errcode = '40001';
+    end if;
+    removed := jsonb_build_array(play_operation->'remove');
+  end if;
+  if added <> '[]'::jsonb or removed <> '[]'::jsonb then
+    select version into journal_version from public.collection_journal where id = true;
+    perform public.change_collection_journal(journal_version, added, removed);
+  end if;
+end;
+$$;
+revoke all on function public.apply_collection_play(jsonb) from public, anon, authenticated;
+
+create or replace function public.save_collection_play(expected_version bigint, new_payload jsonb, play_operation jsonb)
+returns public.collection_state language plpgsql security definer set search_path = ''
+as $$
+declare
+  saved public.collection_state;
+begin
+  saved := public.save_collection(expected_version,new_payload);
+  perform public.apply_collection_play(play_operation);
+  return saved;
+end;
+$$;
+revoke all on function public.save_collection_play(bigint,jsonb,jsonb) from public, anon;
+grant execute on function public.save_collection_play(bigint,jsonb,jsonb) to authenticated;
+
+create or replace function public.save_collection_play_delta(
+  expected_version bigint, new_fields jsonb, extra_changes jsonb, play_operation jsonb
+)
+returns jsonb language plpgsql security definer set search_path = ''
+as $$
+declare
+  saved jsonb;
+begin
+  saved := public.save_collection_delta(expected_version,new_fields,extra_changes);
+  perform public.apply_collection_play(play_operation);
+  return saved;
+end;
+$$;
+revoke all on function public.save_collection_play_delta(bigint,jsonb,jsonb,jsonb) from public, anon;
+grant execute on function public.save_collection_play_delta(bigint,jsonb,jsonb,jsonb) to authenticated;
+
+create or replace function public.capture_collection_backup()
+returns trigger language plpgsql security definer set search_path = ''
+as $$
+declare
+  current_state public.collection_state;
+  transaction_id text := pg_catalog.txid_current()::text;
+begin
+  perform pg_catalog.pg_advisory_xact_lock(610204);
+  if current_setting('collection.backup_transaction',true) is not distinct from transaction_id then return new; end if;
+  perform set_config('collection.backup_transaction',transaction_id,true);
+  select * into current_state from public.collection_state where id = true;
+  if current_state.payload is null then return new; end if;
+  insert into public.collection_backups(collection_version,snapshot)
+  select current_state.version, jsonb_build_object(
+    'collection', current_state.payload,
+    'prices', (select prices from public.collection_prices where id = true),
+    'wishlist', (select items from public.collection_wishlist where id = true),
+    'favourites', (select items from public.collection_favourites where id = true),
+    'journal', coalesce((select jsonb_agg(entry order by listened_at desc,id desc) from public.collection_journal_entries), '[]'::jsonb));
+  delete from public.collection_backups where id in
+    (select id from public.collection_backups order by id desc offset 30);
+  return new;
+end;
+$$;
+revoke all on function public.capture_collection_backup() from public, anon, authenticated;
+drop trigger if exists collection_state_backup on public.collection_state;
+create trigger collection_state_backup before update on public.collection_state for each row execute function public.capture_collection_backup();
+drop trigger if exists collection_prices_backup on public.collection_prices;
+create trigger collection_prices_backup before update on public.collection_prices for each row execute function public.capture_collection_backup();
+drop trigger if exists collection_wishlist_backup on public.collection_wishlist;
+create trigger collection_wishlist_backup before update on public.collection_wishlist for each row execute function public.capture_collection_backup();
+drop trigger if exists collection_favourites_backup on public.collection_favourites;
+create trigger collection_favourites_backup before update on public.collection_favourites for each row execute function public.capture_collection_backup();
+drop trigger if exists collection_journal_backup on public.collection_journal;
+create trigger collection_journal_backup before update on public.collection_journal for each row execute function public.capture_collection_backup();
+
+create or replace function public.restore_collection_backup(backup_id bigint, expected_versions jsonb)
+returns public.collection_state language plpgsql security definer set search_path = ''
+as $$
+declare
+  backup jsonb;
+  saved public.collection_state;
+begin
+  perform pg_catalog.pg_advisory_xact_lock(610204);
+  if auth.uid() is distinct from 'e585fe35-5450-4588-b33a-0098fbf93415'::uuid then
+    raise exception 'Only the collection owner can restore snapshots.' using errcode = '42501';
+  end if;
+  select snapshot into backup from public.collection_backups where id = backup_id;
+  if not found then raise exception 'This backup has expired. Reload the backup list.' using errcode = '22023'; end if;
+  saved := public.restore_collection((expected_versions->>'collection')::bigint, backup->'collection', jsonb_build_object(
+    'wishlist', jsonb_build_object('expected_version',expected_versions->'wishlist','items',backup->'wishlist'),
+    'favourites', jsonb_build_object('expected_version',expected_versions->'favourites','items',backup->'favourites'),
+    'journal', jsonb_build_object('expected_version',expected_versions->'journal','items',backup->'journal')));
+  perform public.save_collection_prices((expected_versions->>'prices')::bigint,backup->'prices');
+  return saved;
+end;
+$$;
+revoke all on function public.restore_collection_backup(bigint,jsonb) from public, anon;
+grant execute on function public.restore_collection_backup(bigint,jsonb) to authenticated;
 
 commit;

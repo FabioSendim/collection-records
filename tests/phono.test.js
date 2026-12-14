@@ -142,7 +142,7 @@ test('phono notes link to the guide page, remain collapsed and never mutate pers
   assert.equal(link.href, 'https://www.goldnote.it/download/media/PH-1000_EQ_Curves.pdf#page=5');
   assert.equal(link.rel, 'noopener noreferrer');
   assert.equal(JSON.stringify(original), before);
-  assert.match(html, /body\.append\(phonoNote\(r\)\)/);
+  assert.doesNotMatch(html, /body\.append\(phonoNote\(r\)\)/);
 });
 
 test('every embedded record gets a phono note without altering its saved data', () => {

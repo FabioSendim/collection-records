@@ -34,7 +34,10 @@ test('atomic restore SQL validates authorization and rolls back all categories o
     for (const [name, expected] of Object.entries(restore)) {
       const { rows } = await db.query('select version,items from public.collection_' + name);
       assert.equal(rows[0].version, 1);
-      assert.deepEqual(rows[0].items, expected.items);
+      if (name === 'journal') {
+        assert.deepEqual((await db.query('select entry from public.collection_journal_entries')).rows.map(row => row.entry), expected.items);
+        assert.deepEqual(rows[0].items, []);
+      } else assert.deepEqual(rows[0].items, expected.items);
     }
     await db.query('select public.restore_collection(1,$1::jsonb,$2::jsonb)', [JSON.stringify(payload), '{}']);
     assert.equal((await db.query('select version from public.collection_journal')).rows[0].version, 1);

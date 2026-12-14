@@ -14,6 +14,7 @@ const IMAGE = 'data:image/png;base64,aGVsbG8=';
 function app(request, store = new Map()) {
   const context = {
     ARTWORK_BATCH_SIZE: 5, ARTWORK_CONCURRENCY: 2,
+    ARTWORK_CACHE_ITEMS: 150,
     cloud: {
       knownAssets: new Set(), hashes: new Map(),
       artwork: {
@@ -28,12 +29,18 @@ function app(request, store = new Map()) {
       if (action === 'get') return store.get(key);
       store.set(key, value);
     },
+    artworkCache: async (action, hash, value) => {
+      if (action === 'get') return store.get(hash);
+      store.set(hash, value);
+    },
     $: () => ({}),
     updateCollectionStatus() {},
     console: { warn() {}, error() {} },
     crypto: webcrypto, TextEncoder, setTimeout, clearTimeout
   };
+  const cache = context.artworkCache;
   runInNewContext(artworkCode + encodeCode, context);
+  context.artworkCache = cache;
   return context;
 }
 
@@ -115,7 +122,16 @@ test('artwork fetching stays within two concurrent batches of five', async () =>
 
 test('cache failures are reported without blocking image loading', async () => {
   const context = app(async () => [{ hash: HASH, content: IMAGE }]);
-  context.htmlBackupStore = async () => { throw new Error('Storage unavailable'); };
+  context.artworkCache = async () => { throw new Error('Storage unavailable'); };
   assert.equal(await context.cloudLoadAsset(HASH), IMAGE);
   assert.equal(context.cloud.artwork.cacheError, true);
+});
+
+test('full export remains complete when artwork exceeds the in-memory cache limit', async () => {
+  const context = app(async path => path.match(/hash=in\.\(([^)]+)\)/)[1].split(',').map(hash => ({ hash, content: IMAGE })));
+  const covers = Object.fromEntries(Array.from({ length: 170 }, (_, i) => [i, 'cloud-asset:' + i.toString(16).padStart(64, '0')]));
+  const images = await context.cloudResolveImages({ COVERS: covers, PORTRAITS: {} });
+  assert.equal(Object.keys(images.COVERS).length, 170);
+  assert.ok(Object.values(images.COVERS).every(value => value === IMAGE));
+  assert.equal(context.cloud.artwork.assets.size, 150);
 });

@@ -28,7 +28,7 @@ function collectionPayload() {
   };
 }
 
-async function mockCloud(page, { status = 200, published = true, payload = collectionPayload(), assetGate, onAssets, owner = true, seedSession = true, onSave, onCollectionRequest, allowAssetRehash = false, prices = {}, onPriceSave, priceLoadFailure = false, priceSaveFailure, priceSaveGate, wishlistState = { version: 0, items: [] }, wishlistLoadFailure = false, wishlistSaveFailure = false, favouritesState = { version: 0, items: [] }, favouritesLoadFailure = false, favouritesSaveFailure = false, journalState = { version: 0, items: [] }, journalLoadFailure = false, journalSaveFailure = false, journalSaveGate, onJournalRequest } = {}) {
+async function mockCloud(page, { status = 200, published = true, payload = collectionPayload(), assetGate, onAssets, owner = true, seedSession = true, onSave, onCollectionRequest, allowAssetRehash = false, prices = {}, onPriceSave, priceLoadFailure = false, priceSaveFailure, priceSaveGate, wishlistState = { version: 0, items: [] }, wishlistLoadFailure = false, wishlistSaveFailure = false, favouritesState = { version: 0, items: [] }, favouritesLoadFailure = false, favouritesSaveFailure = false, journalState = { version: 0, items: [] }, journalLoadFailure = false, journalSaveFailure = false, journalSaveGate, onJournalRequest, backups = [] } = {}) {
   if (owner && seedSession) await seedOwner(page);
   const assets = new Map();
   let version = published ? 1 : 0;
@@ -103,6 +103,32 @@ async function mockCloud(page, { status = 200, published = true, payload = colle
         return;
       }
       body = [journalState];
+    } else if (owner && url.pathname === '/rest/v1/rpc/journal_page') {
+      if (onJournalRequest) onJournalRequest('read');
+      const request = route.request().postDataJSON();
+      const fold = text => text.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+      const matches = journalState.items.filter(entry => fold(entry.artist + ' ' + entry.title).includes(fold(request.search_text)))
+        .sort((a, b) => b.at.localeCompare(a.at) || b.id.localeCompare(a.id));
+      body = { version: journalState.version, total: journalState.items.length, match_count: matches.length,
+        month_count: journalState.items.filter(entry => entry.at >= request.month_start && entry.at < request.month_end).length,
+        items: matches.slice(request.page_number * request.page_size, (request.page_number + 1) * request.page_size) };
+    } else if (owner && url.pathname === '/rest/v1/rpc/export_collection_journal') {
+      if (journalLoadFailure) {
+        await route.fulfill({ status: 503, headers: { 'access-control-allow-origin': '*' }, body: '{"message":"Journal storage unavailable"}' });
+        return;
+      }
+      body = journalState;
+    } else if (owner && url.pathname === '/rest/v1/collection_journal_entries') {
+      const ids = url.searchParams.get('id').slice(4, -1).split(',');
+      body = journalState.items.filter(entry => ids.includes(entry.id)).map(entry => ({ entry }));
+    } else if (owner && url.pathname === '/rest/v1/rpc/change_collection_journal') {
+      const request = route.request().postDataJSON();
+      if (request.expected_version !== journalState.version) {
+        await route.fulfill({ status: 409, headers: { 'access-control-allow-origin': '*' }, body: '{"code":"40001","message":"Journal changed"}' }); return;
+      }
+      journalState.items = journalState.items.filter(entry => !request.removed.includes(entry.id));
+      for (const entry of request.added) if (!journalState.items.some(value => value.id === entry.id)) journalState.items.push(entry);
+      body = { version: ++journalState.version };
     } else if (owner && url.pathname === '/rest/v1/rpc/save_collection_journal') {
       if (onJournalRequest) onJournalRequest('save');
       const request = route.request().postDataJSON();
@@ -147,6 +173,18 @@ async function mockCloud(page, { status = 200, published = true, payload = colle
       wishlistState.items = request.new_items;
       wishlistState.version++;
       body = wishlistState;
+    } else if (owner && url.pathname === '/rest/v1/collection_backups') {
+      body = url.searchParams.has('id') ? backups.filter(backup => String(backup.id) === url.searchParams.get('id').slice(3)) : backups;
+    } else if (owner && url.pathname === '/rest/v1/rpc/restore_collection_backup') {
+      const request = route.request().postDataJSON(), backup = backups.find(backup => backup.id === request.backup_id);
+      expect(request.expected_versions).toEqual({ collection: version, prices: priceVersion,
+        wishlist: wishlistState.version, favourites: favouritesState.version, journal: journalState.version });
+      serverPayload = backup.snapshot.collection;
+      prices = backup.snapshot.prices; priceVersion++;
+      for (const [name, state] of Object.entries({ wishlist: wishlistState, favourites: favouritesState, journal: journalState })) {
+        state.items = backup.snapshot[name]; state.version++;
+      }
+      body = { version: ++version };
     } else if (owner && url.pathname === '/auth/v1/token') {
       body = {
         user: { id: 'e585fe35-5450-4588-b33a-0098fbf93415' },
@@ -156,11 +194,21 @@ async function mockCloud(page, { status = 200, published = true, payload = colle
       body = {};
     } else if (owner && url.pathname === '/auth/v1/user') {
       body = { id: 'e585fe35-5450-4588-b33a-0098fbf93415' };
-    } else if (owner && ['/rest/v1/rpc/save_collection', '/rest/v1/rpc/save_collection_delta', '/rest/v1/rpc/restore_collection'].includes(url.pathname)) {
+    } else if (owner && ['/rest/v1/rpc/save_collection', '/rest/v1/rpc/save_collection_delta', '/rest/v1/rpc/restore_collection', '/rest/v1/rpc/save_collection_play', '/rest/v1/rpc/save_collection_play_delta'].includes(url.pathname)) {
       const request = route.request().postDataJSON();
       expect(request.expected_version).toBe(version);
       if (onCollectionRequest) onCollectionRequest(url.pathname, route.request().postData());
       let saved = request.new_payload;
+      if (url.pathname.includes('/save_collection_play')) {
+        if (journalSaveGate) await journalSaveGate();
+        if (journalSaveFailure && journalSaveFailure !== 'afterCommit') {
+          await route.fulfill({ status: 503, headers: { 'access-control-allow-origin': '*' }, body: '{"message":"Atomic play save unavailable"}' }); return;
+        }
+        const operation = request.play_operation;
+        if (operation.remove) journalState.items = journalState.items.filter(entry => entry.id !== operation.remove);
+        if (operation.add) journalState.items.push(operation.add);
+        if (operation.add || operation.remove) journalState.version++;
+      }
       if (url.pathname.endsWith('/restore_collection')) {
         for (const [name, value] of Object.entries(request.private_restore)) {
           const state = { wishlist: wishlistState, favourites: favouritesState, journal: journalState }[name];
@@ -188,6 +236,10 @@ async function mockCloud(page, { status = 200, published = true, payload = colle
       serverPayload = saved;
       if (onSave) onSave(saved);
       body = { version: ++version };
+      if (url.pathname.includes('/save_collection_play') && journalSaveFailure === 'afterCommit') {
+        await route.fulfill({ status: 503, headers: { 'access-control-allow-origin': '*', 'content-type': 'application/json' },
+          body: '{"message":"Response lost"}' }); return;
+      }
     } else {
       await route.fulfill({ status: 404, headers: { 'access-control-allow-origin': '*' }, body: '' });
       return;
@@ -541,6 +593,7 @@ test('record plays create private journal dates, sync across devices and undo sa
   await page.locator('#out .tile').click();
   await page.locator('#dlg [data-play="1"]').click();
   await expect(page.locator('#dlg [data-plays]')).toHaveText('1');
+  await expect(page.locator('#notice-message')).toContainText('saved to cloud');
   expect(journalState.items).toHaveLength(1);
   expect(journalState.items[0]).toMatchObject({ key: 'id:999123', artist: 'Cloud Test Artist', title: 'Cloud Test Album' });
   expect(Number.isFinite(Date.parse(journalState.items[0].at))).toBe(true);
@@ -714,6 +767,26 @@ test('removing the only entry on the last journal page returns to the previous p
   expect(journalState.items).toHaveLength(20);
 });
 
+test('journal removal reports a failed page refresh without claiming the saved deletion failed', async ({ page }) => {
+  const journalState = { version: 0, items: [{
+    id: 'a'.repeat(32), key: 'id:999123', artist: 'Mock', title: 'Album',
+    at: '2026-01-01T00:00:00.000Z'
+  }] };
+  await mockCloud(page, { journalState });
+  await page.goto('/hosted.html');
+  await page.locator('#shelf-journal').click();
+  await expect(page.locator('#journal-list .journal-row')).toHaveCount(1);
+  await page.route(CLOUD_ORIGIN + '/rest/v1/rpc/journal_page', route => route.fulfill({
+    status: 503, headers: { 'access-control-allow-origin': '*', 'content-type': 'application/json' },
+    body: JSON.stringify({ message: 'Journal page unavailable' })
+  }));
+  page.once('dialog', dialog => dialog.accept());
+  await page.locator('#journal-list').getByRole('button', { name: /^Remove journal date:/ }).click();
+  await expect(page.locator('#notice-message')).toContainText('Journal date removed');
+  await expect(page.locator('#journal-status')).toContainText('Could not load the listening journal');
+  expect(journalState.items).toHaveLength(0);
+});
+
 test('play confirmations expire, clear on leaving the record and still support Undo', async ({ page }) => {
   await page.clock.install({ time: new Date('2026-12-14T09:00:00Z') });
   await page.clock.pauseAt(new Date('2026-12-14T09:00:00Z'));
@@ -753,6 +826,7 @@ test('logging reloads journal changes from another device and preserves dates', 
   await page.locator('#out .tile').click();
   await page.locator('#dlg [data-play="1"]').click();
   await expect(page.locator('#dlg [data-plays]')).toHaveText('1');
+  await expect(page.locator('#notice-message')).toContainText('saved to cloud');
   journalState.version++;
   await page.locator('#dlg [data-play="1"]').click();
   await expect(page.locator('#dlg [data-plays]')).toHaveText('2');
@@ -766,6 +840,7 @@ test('logging reloads journal changes from another device and preserves dates', 
   await page.locator('#out .tile').click();
   await page.locator('#dlg [data-play="1"]').click();
   await expect(page.locator('#dlg [data-plays]')).toHaveText('3');
+  await expect(page.locator('#notice-message')).toContainText('saved to cloud');
   expect(journalState.items).toHaveLength(3);
   await page.locator('#dlg [data-play="-1"]').click();
   await expect(page.locator('#dlg [data-plays]')).toHaveText('2');
@@ -796,6 +871,7 @@ test('a confirmed journal save survives a lost response without logging twice', 
   await page.locator('#out .tile').click();
   await page.locator('#dlg [data-play="1"]').click();
   await expect(page.locator('#dlg [data-plays]')).toHaveText('1');
+  await expect(page.locator('#notice-message')).toContainText('saved to cloud');
   expect(journalState.items).toHaveLength(1);
 });
 
@@ -1605,12 +1681,112 @@ test('owner sign-out locks other tabs and closes their private record dialogs', 
   } finally { await other.close(); }
 });
 
-test('a play-count save failure preserves the journal and warns against logging twice', async ({ page }) => {
+test('automatic backup restore replaces collection and all private categories', async ({ page }) => {
+  const journalState = { version: 0, items: [] }, favouritesState = { version: 0, items: [] }, wishlistState = { version: 0, items: [] };
+  const snapshot = {
+    collection: { ...collectionPayload(), CSV: CSV.replace('Cloud Test Album', 'Restored Album') },
+    prices: { 999123: '4.50' }, favourites: ['id:999123'], wishlist: [wishlistItem('Mock', 'Restored Wish')],
+    journal: [{ id: 'd'.repeat(32), key: 'id:999123', artist: 'Mock', title: 'Restored Album', at: '2026-01-01T00:00:00.000Z' }]
+  };
+  await mockCloud(page, { journalState, favouritesState, wishlistState,
+    backups: [{ id: 1, created_at: '2026-01-01T00:00:00.000Z', collection_version: 1, snapshot }] });
+  await page.goto('/hosted.html');
+  await page.locator('#collection-tools summary').click();
+  await page.locator('#backups-btn').click();
+  await expect(page.locator('#backups-list li')).toHaveCount(1);
+  page.once('dialog', dialog => dialog.accept());
+  await Promise.all([page.waitForEvent('load'), page.locator('#backups-list button').click()]);
+  await expect(page.locator('#out')).toContainText('Restored Album');
+  expect(journalState.items).toEqual(snapshot.journal);
+  expect(favouritesState.items).toEqual(snapshot.favourites);
+  expect(wishlistState.items).toEqual(snapshot.wishlist);
+  await page.locator('#out .tile').click();
+  await expect(page.locator('#dlg .phono-note')).toHaveCount(0);
+  await expect(page.locator('#dlg [data-play="1"]')).toBeVisible();
+});
+
+test('browser artwork cache enforces item and byte limits without deleting local backups or covers', async ({ page }) => {
+  await mockCloud(page);
+  await page.goto('/hosted.html');
+  await expect(page.locator('#out .tile')).toHaveCount(1);
+  await page.evaluate(() => new Promise((resolve, reject) => {
+    const request = indexedDB.open('records-collection');
+    request.onsuccess = () => {
+      const db = request.result, tx = db.transaction(['cloud-artwork', 'images'], 'readwrite');
+      const cache = tx.objectStore('cloud-artwork'); cache.clear();
+      for (let i = 0; i < 150; i++) cache.put({ content: 'data:image/png;base64,AAAA', usedAt: i }, 'old' + i);
+      tx.objectStore('images').put('local cover', 'cover:manual-test');
+      tx.objectStore('images').put({ marker: 'backup' }, 'collection-html-backup');
+      tx.oncomplete = () => { db.close(); resolve(); }; tx.onerror = () => reject(tx.error);
+    };
+  }));
+  await mockCloud(page, { payload: { ...collectionPayload(), COVERS: { 999123: 'f'.repeat(64) } } });
+  await page.reload();
+  await expect(page.locator('#out .tile img').first()).toHaveJSProperty('naturalWidth', 1);
+  const read = () => page.evaluate(() => new Promise((resolve, reject) => {
+    const request = indexedDB.open('records-collection');
+    request.onsuccess = () => {
+      const db = request.result, tx = db.transaction(['cloud-artwork', 'images'], 'readonly'), cache = tx.objectStore('cloud-artwork');
+      const entries = cache.getAll(), oldest = cache.get('old0'), cover = tx.objectStore('images').get('cover:manual-test');
+      const backup = tx.objectStore('images').get('collection-html-backup');
+      tx.oncomplete = () => { db.close(); resolve({ count: entries.result.length,
+        bytes: entries.result.reduce((sum, entry) => sum + entry.content.length * 2, 0),
+        oldest: !!oldest.result, cover: cover.result, backup: backup.result }); };
+      tx.onerror = () => reject(tx.error);
+    };
+  }));
+  await expect.poll(async () => (await read()).count).toBeLessThanOrEqual(150);
+  expect((await read()).oldest).toBe(false);
+  await page.evaluate(() => new Promise((resolve, reject) => {
+    const request = indexedDB.open('records-collection');
+    request.onsuccess = () => {
+      const db = request.result, tx = db.transaction('cloud-artwork', 'readwrite'), cache = tx.objectStore('cloud-artwork');
+      cache.clear();
+      for (let i = 0; i < 14; i++) cache.put({ content: 'data:image/png;base64,' + 'A'.repeat(1024 * 1024), usedAt: i }, 'large' + i);
+      tx.oncomplete = () => { db.close(); resolve(); }; tx.onerror = () => reject(tx.error);
+    };
+  }));
+  await mockCloud(page, { payload: { ...collectionPayload(), COVERS: { 999123: 'e'.repeat(64) } } });
+  await page.reload();
+  await expect(page.locator('#out .tile img').first()).toHaveJSProperty('naturalWidth', 1);
+  const cache = await read();
+  expect(cache.bytes).toBeLessThanOrEqual(24 * 1024 * 1024);
+  expect(cache.cover).toBe('local cover');
+  expect(cache.backup).toEqual({ marker: 'backup' });
+});
+
+test('quota failure clears only disposable artwork and retries pending recovery', async ({ page }) => {
+  let saved;
+  await mockCloud(page, { onSave: payload => { saved = payload; } });
+  await page.goto('/hosted.html');
+  await expect(page.locator('#out .tile img').first()).toHaveJSProperty('naturalWidth', 1);
+  await page.evaluate(() => {
+    const original = IDBObjectStore.prototype.put;
+    window.restoreCachePut = () => { IDBObjectStore.prototype.put = original; };
+    IDBObjectStore.prototype.put = function (value, key) {
+      if (key === 'collection-cloud-pending-v1' && !window.cacheQuotaTriggered) {
+        window.cacheQuotaTriggered = true; throw new DOMException('Quota exceeded', 'QuotaExceededError');
+      }
+      return original.call(this, value, key);
+    };
+  });
+  await page.locator('#out .tile').click();
+  await page.locator('#dlg textarea[data-edit="n"]').fill('Recovery survived quota');
+  await expect.poll(() => saved && saved.CSV).toContain('Recovery survived quota');
+  expect(await page.evaluate(() => window.cacheQuotaTriggered)).toBe(true);
+  await page.evaluate(() => { window.restoreCachePut(); delete window.restoreCachePut; });
+});
+
+test('an atomic play save failure survives reload and retries the original entry without logging twice', async ({ page }) => {
   const journalState = { version: 0, items: [] };
+  let attemptedEntry;
   await mockCloud(page, { journalState });
   await page.goto('/hosted.html');
   await page.route(CLOUD_ORIGIN + '/rest/v1/rpc/save_collection*', async route => {
+    if (route.request().method() === 'OPTIONS') return route.fallback();
     if (route.request().url().endsWith('save_collection_journal')) return route.fallback();
+    const operation = route.request().postDataJSON().play_operation;
+    if (operation && operation.add && !attemptedEntry) attemptedEntry = operation.add;
     return route.fulfill({ status: 503, headers: { 'access-control-allow-origin': '*', 'content-type': 'application/json' },
       body: JSON.stringify({ message: 'Collection save unavailable' }) });
   });
@@ -1618,8 +1794,19 @@ test('a play-count save failure preserves the journal and warns against logging 
   await page.locator('#dlg [data-play="1"]').click();
   await expect(page.locator('#notice-message')).toContainText('Do not log it again');
   await expect(page.locator('#dlg [data-plays]')).toHaveText('1');
-  expect(journalState.items).toHaveLength(1);
+  expect(journalState.items).toHaveLength(0);
   await expect(page.locator('#cloud-status')).toContainText('Not saved to cloud');
+  await page.reload();
+  await expect(page.locator('#out .tile')).toHaveCount(1);
+  await expect(page.locator('#cloud-status')).toContainText('Recovered unsaved changes');
+  expect(journalState.items).toHaveLength(0);
+  await page.unroute(CLOUD_ORIGIN + '/rest/v1/rpc/save_collection*');
+  await page.locator('#collection-tools summary').click();
+  await page.locator('#cloud-save-btn').click();
+  await expect(page.locator('#cloud-status')).toContainText('Saved to cloud');
+  expect(journalState.items).toEqual([attemptedEntry]);
+  await page.locator('#out .tile').click();
+  await expect(page.locator('#dlg [data-plays]')).toHaveText('1');
 });
 
 test('Discovery uses all favourite records and CDs without sending the rest of the collection', async ({ page }) => {
@@ -2027,7 +2214,7 @@ test('recovered changes retry automatically only when the cloud version matches'
   pending.PORTRAITS['cloud test artist'] = 'cloud-asset:' + PORTRAIT_HASH;
   async function storePending(version) {
     await page.evaluate(({ version, data }) => new Promise((resolve, reject) => {
-      const request = indexedDB.open('records-collection', 1);
+      const request = indexedDB.open('records-collection');
       request.onerror = () => reject(request.error);
       request.onsuccess = () => {
         const tx = request.result.transaction('images', 'readwrite');

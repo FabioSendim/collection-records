@@ -215,3 +215,30 @@ test('retrying a failed restore keeps its original collection and transaction da
   assert.equal(attempts[1].restore, restore);
   assert.equal(context.cloud.pendingRestore, null);
 });
+
+test('atomic play saves retain the small metadata-delta upload', async () => {
+  const baseline = { CSV: 'old', META: {}, EXTRA: { releaseDetails: { 1: { text: 'x'.repeat(1_000_000) } } }, COVERS: {}, PORTRAITS: {} };
+  let request;
+  const context = { cloud: { baseline }, cloudRequest: async (path, options) => {
+    request = { path, body: options.body }; return { version: 8 };
+  } };
+  runInNewContext(commitCode, context);
+  await context.cloudPlayCommit({ ...baseline, CSV: 'new' }, 7, { key: 'mock', add: null, remove: null });
+  assert.equal(request.path, '/rest/v1/rpc/save_collection_play_delta');
+  assert.ok(Buffer.byteLength(request.body) < 1000);
+});
+
+test('lost atomic play responses require both collection and journal confirmation', async () => {
+  let dateSaved = true;
+  const payload = { CSV: 'played', EXTRA: {} };
+  const context = { cloud: { baseline: null }, journalChangesSaved: async () => dateSaved,
+    cloudRequest: async path => {
+      if (path.includes('/rpc/')) throw new Error('response lost');
+      return [{ version: 8, payload }];
+    } };
+  runInNewContext(commitCode, context);
+  const operation = { key: 'mock', add: { id: 'a'.repeat(32) }, remove: null };
+  assert.equal((await context.cloudPlayCommit(payload, 7, operation)).version, 8);
+  dateSaved = false;
+  await assert.rejects(context.cloudPlayCommit(payload, 7, operation), error => error.code === '40001');
+});

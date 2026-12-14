@@ -72,6 +72,14 @@ visits still fetch the latest collection metadata, but unchanged artwork is
 reused locally; a changed hash downloads a new image. Cache failures are reported
 and do not prevent browsing or downloading images.
 
+Disposable artwork now uses its own object store, capped at 150 images and 24 MiB
+of estimated string storage, evicting least-recently-used images. The in-memory
+cache is also capped at 150 images; complete HTML exports retain their own
+resolved image set. The browser database upgrade removes only the old
+`cloud-asset:` cache keys, not uploaded covers, HTML backups or pending recovery.
+If a recovery write runs out of quota, disposable artwork is cleared and that
+write is retried once. No server artwork is deleted.
+
 **Save HTML to...** still creates a standalone backup containing the currently
 loaded records, notes, scores, covers, artist photos and fetched metadata.
 Exports from the hosted site also embed the header logo. Opening
@@ -234,17 +242,23 @@ date created by that play and restores its count and queue position. The
 minus button only corrects the count; it does not delete a dated entry.
 Individual journal dates can be removed without changing play counts.
 
-The journal retains its current whole-array storage. Changes reload the latest
-entries and retry version conflicts up to twice, applying only the requested
-addition/removal rather than overwriting concurrent dates. Rollbacks likewise
-remove or restore only their own entry.
+The updated SQL migrates existing dates, preserving their IDs, into
+`collection_journal_entries`; `collection_journal` keeps only the version.
+Hosted search, totals and 20-entry pages are fetched from the database rather
+than downloading the full history. Individual changes send only affected IDs
+and entries. Full history is fetched only for complete backup exports/restores.
+Reload every device after deploying: old bulk-save clients are rejected so
+they cannot overwrite migrated dates with an incomplete history.
 
-The private journal and collection play counts are still saved separately.
-Play/Undo confirmations wait for the collection count save. If that save fails
-after the journal is saved, an explicit message asks you to retry cloud changes,
-not log another play. If a journal save response
-is lost and cannot be confirmed, check the journal before retrying; remove an
-unwanted date there if necessary.
+Logging a play saves its collection count and dated entry in one transaction.
+Undo likewise changes both together. A failure rolls back both cloud changes.
+The tentative count and operation remain in local recovery for an explicit
+retry; do not log again. Lost responses are checked against both the collection
+and affected entries. HTML exports include any pending play operation with its
+tentative count. Editing is blocked until a pending play or restore is resolved;
+after a version conflict, export a backup and load the latest collection instead
+of retrying the stale save. Count-only corrections and deleting dates without changing
+counts remain supported. Offline HTML backups continue using browser storage.
 
 Owner HTML backups include the journal and must remain private. Restoring a
 backup containing it replaces the private journal atomically with the
@@ -255,6 +269,25 @@ backups keep later journal edits in that browser until a new HTML backup is
 saved; they do not sync automatically.
 
 ## Saving and recovery
+
+### Automatic versioned backups
+
+After initial publication, each successful cloud mutation first captures a
+complete snapshot of the collection, prices, wishlist, favourites and journal.
+Multiple writes in one transaction produce one snapshot, not partial ones.
+Failed transactions retain neither their writes nor a backup. The newest 30
+snapshots are retained; these are change-based snapshots, not daily scheduled
+exports. Snapshots reference immutable server artwork, which is preserved.
+
+Open **Collection tools → Automatic backups** to restore a snapshot. Restoration
+is atomic across all categories and first backs up the current cloud state.
+Resolve pending local changes before restoring. Version conflicts apply nothing;
+if a response is lost, all categories are checked before reporting success.
+Snapshots are owner-only and remain in the same Supabase project, so continue
+keeping periodic standalone HTML backups for protection against project loss.
+
+Run the complete updated [setup.sql](./setup.sql) before deploying, then reload
+all devices. The Phono stage disclosure has been removed from Records details.
 
 - Owner changes save automatically after a short delay. Wait for **Saved to
   cloud** before closing the page. Display preferences and the listening queue
