@@ -16,11 +16,25 @@ test.beforeEach(async ({ page }) => {
 });
 
 async function mockCloud(page, { status = 200, message = '' } = {}) {
+  await page.addInitScript(() => sessionStorage.setItem('collection-owner-session', JSON.stringify({
+    user: { id: 'e585fe35-5450-4588-b33a-0098fbf93415' },
+    access_token: 'test-access', refresh_token: 'test-refresh', expires_at: 9999999999
+  })));
   await page.route(CLOUD_ORIGIN + '/**', async (route) => {
     const request = route.request();
     const url = new URL(request.url());
     if (request.method() === 'OPTIONS') {
       await route.fulfill({ status: 204, headers: CORS_HEADERS });
+      return;
+    }
+    if (url.pathname === '/auth/v1/user') {
+      await route.fulfill({ headers: { ...CORS_HEADERS, 'content-type': 'application/json' },
+        body: JSON.stringify({ id: 'e585fe35-5450-4588-b33a-0098fbf93415' }) });
+      return;
+    }
+    if (/^\/rest\/v1\/collection_(prices|wishlist|favourites|journal)$/.test(url.pathname)) {
+      await route.fulfill({ headers: { ...CORS_HEADERS, 'content-type': 'application/json' },
+        body: JSON.stringify([{ version: 0, prices: {}, items: [] }]) });
       return;
     }
     if (url.pathname !== CLOUD_PATH) {
@@ -39,6 +53,7 @@ async function mockCloud(page, { status = 200, message = '' } = {}) {
 async function openCollection(page) {
   await page.goto('/', { waitUntil: 'domcontentloaded' });
   await expect(page.locator('#cloud-status')).not.toHaveClass(/is-loading/);
+  await expect(page.locator('#out')).not.toBeEmpty();
 }
 
 function shownCount(text) {
@@ -474,23 +489,36 @@ test('responsive header stays compact with visible artwork and restores desktop 
 for (const { name, savedTheme, hash, expectedTheme, colorScheme, width } of [
   { name: 'saved theme', savedTheme: 'light', hash: '', expectedTheme: 'light', colorScheme: 'dark', width: 320 },
   { name: 'URL theme override', savedTheme: 'light', hash: '#theme=dark', expectedTheme: 'dark', colorScheme: 'light', width: 390 }
-]) test('mobile loading keeps a stable toolbar and ' + name, async ({ page }) => {
+]) test('mobile private loading preserves ' + name, async ({ page }) => {
   await page.setViewportSize({ width, height: 844 });
   await page.emulateMedia({ colorScheme });
   await page.addInitScript(theme => {
     localStorage.setItem('fs-state-v4', JSON.stringify({ theme }));
+    sessionStorage.setItem('collection-owner-session', JSON.stringify({
+      user: { id: 'e585fe35-5450-4588-b33a-0098fbf93415' },
+      access_token: 'test-access', refresh_token: 'test-refresh', expires_at: 9999999999
+    }));
   }, savedTheme);
   let requestStarted;
   let releaseResponse;
   const started = new Promise((resolve) => { requestStarted = resolve; });
   const responseGate = new Promise((resolve) => { releaseResponse = resolve; });
-  let loadingHeight;
 
   await page.route(CLOUD_ORIGIN + '/**', async (route) => {
     const request = route.request();
     const url = new URL(request.url());
     if (request.method() === 'OPTIONS') {
       await route.fulfill({ status: 204, headers: CORS_HEADERS });
+      return;
+    }
+    if (url.pathname === '/auth/v1/user') {
+      await route.fulfill({ headers: { ...CORS_HEADERS, 'content-type': 'application/json' },
+        body: JSON.stringify({ id: 'e585fe35-5450-4588-b33a-0098fbf93415' }) });
+      return;
+    }
+    if (/^\/rest\/v1\/collection_(prices|wishlist|favourites|journal)$/.test(url.pathname)) {
+      await route.fulfill({ headers: { ...CORS_HEADERS, 'content-type': 'application/json' },
+        body: JSON.stringify([{ version: 0, prices: {}, items: [] }]) });
       return;
     }
     if (url.pathname !== CLOUD_PATH) {
@@ -511,12 +539,10 @@ for (const { name, savedTheme, hash, expectedTheme, colorScheme, width } of [
     await started;
     await expect(page.locator('html')).toHaveAttribute('data-theme', expectedTheme);
     await expect(page.locator('#cloud-status')).toHaveClass(/is-loading/);
-    await expect(page.locator('#loading-skeleton')).toBeVisible();
-    await expect(page.locator('#loading-skeleton .loading-card')).toHaveCount(6);
+    await expect(page.locator('#collection-login')).toBeVisible();
+    await expect(page.locator('.wrap')).toBeHidden();
     await expect(page.locator('.bar')).not.toHaveAttribute('data-controls-ready');
     await expect(page.locator('.bar .seg')).toBeHidden();
-    loadingHeight = await page.locator('.bar').evaluate(el => el.offsetHeight);
-    expect(loadingHeight).toBeLessThanOrEqual(135);
   } finally {
     releaseResponse();
   }
@@ -524,19 +550,21 @@ for (const { name, savedTheme, hash, expectedTheme, colorScheme, width } of [
   await expect(page.locator('#cloud-status')).not.toHaveClass(/is-loading/);
   await expect(page.locator('#loading-skeleton')).toBeHidden();
   await expect(page.locator('.bar')).toHaveAttribute('data-controls-ready', '');
-  await expect(page.locator('.seg button:visible')).toHaveText(['Sleeves', 'CDs', 'Artists', 'Labels']);
+  await expect(page.locator('.seg button:visible')).toHaveText(['Records', 'CDs', 'Artists', 'Labels']);
   await expect(page.locator('#mobile-more')).toBeVisible();
-  expect(Math.abs(await page.locator('.bar').evaluate(el => el.offsetHeight) - loadingHeight)).toBeLessThanOrEqual(8);
+  await expect(page.locator('#collection-login')).toBeHidden();
+  await expect(page.locator('.wrap')).toBeVisible();
   await expect(page.locator('html')).toHaveAttribute('data-theme', expectedTheme);
 });
 
-test('shows the local collection when cloud loading fails', async ({ page }) => {
+test('keeps the collection hidden when hosted cloud loading fails', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await mockCloud(page, { status: 503, message: 'Test cloud outage' });
   await page.goto('/', { waitUntil: 'domcontentloaded' });
 
   await expect(page.locator('#cloud-status')).toContainText('Cloud unavailable. Showing a local backup');
   await expect(page.locator('#loading-skeleton')).toBeHidden();
-  await expect(page.locator('#mobile-more')).toBeVisible();
-  await expect(page.locator('#out .tile').first()).toBeVisible();
+  await expect(page.locator('#collection-login')).toBeVisible();
+  await expect(page.locator('#mobile-more')).toBeHidden();
+  await expect(page.locator('#out .tile').first()).toBeHidden();
 });

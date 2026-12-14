@@ -28,7 +28,8 @@ function collectionPayload() {
   };
 }
 
-async function mockCloud(page, { status = 200, published = true, payload = collectionPayload(), assetGate, onAssets, owner = false, onSave, onCollectionRequest, allowAssetRehash = false, prices = {}, onPriceSave, priceLoadFailure = false, priceSaveFailure, priceSaveGate, wishlistState = { version: 0, items: [] }, wishlistLoadFailure = false, wishlistSaveFailure = false, favouritesState = { version: 0, items: [] }, favouritesLoadFailure = false, favouritesSaveFailure = false, journalState = { version: 0, items: [] }, journalLoadFailure = false, journalSaveFailure = false, journalSaveGate, onJournalRequest } = {}) {
+async function mockCloud(page, { status = 200, published = true, payload = collectionPayload(), assetGate, onAssets, owner = true, seedSession = true, onSave, onCollectionRequest, allowAssetRehash = false, prices = {}, onPriceSave, priceLoadFailure = false, priceSaveFailure, priceSaveGate, wishlistState = { version: 0, items: [] }, wishlistLoadFailure = false, wishlistSaveFailure = false, favouritesState = { version: 0, items: [] }, favouritesLoadFailure = false, favouritesSaveFailure = false, journalState = { version: 0, items: [] }, journalLoadFailure = false, journalSaveFailure = false, journalSaveGate, onJournalRequest } = {}) {
+  if (owner && seedSession) await seedOwner(page);
   const assets = new Map();
   let version = published ? 1 : 0;
   let serverPayload = payload;
@@ -146,6 +147,13 @@ async function mockCloud(page, { status = 200, published = true, payload = colle
       wishlistState.items = request.new_items;
       wishlistState.version++;
       body = wishlistState;
+    } else if (owner && url.pathname === '/auth/v1/token') {
+      body = {
+        user: { id: 'e585fe35-5450-4588-b33a-0098fbf93415' },
+        access_token: 'test-access', refresh_token: 'test-refresh', expires_in: 3600
+      };
+    } else if (owner && url.pathname === '/auth/v1/logout') {
+      body = {};
     } else if (owner && url.pathname === '/auth/v1/user') {
       body = { id: 'e585fe35-5450-4588-b33a-0098fbf93415' };
     } else if (owner && ['/rest/v1/rpc/save_collection', '/rest/v1/rpc/save_collection_delta'].includes(url.pathname)) {
@@ -177,7 +185,7 @@ async function mockCloud(page, { status = 200, published = true, payload = colle
       return;
     }
     await route.fulfill({
-      status,
+      status: url.pathname.startsWith('/auth/') ? 200 : status,
       headers: { 'access-control-allow-origin': '*', 'content-type': 'application/json' },
       body: JSON.stringify(body)
     });
@@ -193,6 +201,8 @@ async function seedLegacyData(page) {
 
 async function seedOwner(page) {
   await page.addInitScript(() => {
+    if (sessionStorage.getItem('test-owner-seeded')) return;
+    sessionStorage.setItem('test-owner-seeded', 'true');
     sessionStorage.setItem('collection-owner-session', JSON.stringify({
       user: { id: 'e585fe35-5450-4588-b33a-0098fbf93415' },
       access_token: 'test-access', refresh_token: 'test-refresh', expires_at: 9999999999
@@ -392,12 +402,10 @@ test('private favourites include records and CDs and survive reloads', async ({ 
   await expect(page.locator('#out')).toContainText('Disc');
   const other = await browser.newPage();
   try {
-    await mockCloud(other, { payload, favouritesState });
+    await mockCloud(other, { owner: false, payload, favouritesState });
     await other.goto('/hosted.html');
-    await other.locator('#vfavourites').click();
-    await expect(other.locator('#out')).toContainText('Sign in as owner');
-    await other.locator('#vgrid').click();
-    await other.locator('#out .tile').click();
+    await expect(other.locator('#collection-login')).toBeVisible();
+    await expect(other.locator('#vfavourites')).toBeHidden();
     await expect(other.locator('#dlg [data-detail-favourite]')).toHaveCount(0);
   } finally { await other.close(); }
   await page.locator('#out .tile').filter({ hasText: 'Disc' }).click();
@@ -546,11 +554,10 @@ test('record plays create private journal dates, sync across devices and undo sa
   expect(publicSave.META.privateJournal).toBeUndefined();
   const guest = await browser.newPage();
   try {
-    await mockCloud(guest);
+    await mockCloud(guest, { owner: false });
     await guest.goto('/hosted.html');
-    await guest.locator('#collection-tools summary').click();
-    await guest.locator('#journal-btn').click();
-    await expect(guest.locator('#journal-status')).toContainText('Sign in as owner');
+    await expect(guest.locator('#collection-login')).toBeVisible();
+    await expect(guest.locator('#journal-btn')).toBeHidden();
     await expect(guest.locator('#journal-list')).toHaveText('');
   } finally { await guest.close(); }
 });
@@ -899,16 +906,14 @@ test('visitors cannot start an AI enrichment batch', async ({ page }) => {
     CSV: 'Artist,Title,release_id,Format\nVisitor Artist,Album,991401,LP\n',
     META: {}, EXTRA: {}, COVERS: {}, PORTRAITS: {}
   };
-  await mockCloud(page, { payload });
+  await mockCloud(page, { owner: false, payload });
   await page.route('**/.netlify/functions/discogs?status=1', route =>
     route.fulfill({ contentType: 'application/json', body: JSON.stringify({ ai: true, discogsToken: true }) }));
   await page.route('**/.netlify/functions/summary', route => { requests++; return route.abort(); });
   await page.goto('/hosted.html');
-  await expect(page.locator('#out .tile')).toHaveCount(1);
-  await page.locator('#collection-tools > summary').click();
-  await page.locator('#enrichment-btn').click();
-  await page.locator('#enrichment-start').click();
-  await expect(page.locator('#notice-message')).toContainText('Sign in as the owner');
+  await expect(page.locator('#collection-login')).toBeVisible();
+  await expect(page.locator('#out .tile')).toHaveCount(0);
+  await expect(page.locator('#enrichment-btn')).toBeHidden();
   expect(requests).toBe(0);
 });
 
@@ -1043,16 +1048,74 @@ test('owner HTML backups can restore private prices separately', async ({ page }
   await expect.poll(() => savedPrices && savedPrices['999123']).toBe('12.34');
 });
 
-test('visitors do not see a price editor', async ({ page }) => {
+test('signed-out visitors cannot access collection data or private tools', async ({ page }) => {
+  await mockCloud(page, { owner: false });
+  const requests = [];
+  page.on('request', request => { if (request.url().startsWith(CLOUD_ORIGIN)) requests.push(request.url()); });
+  await page.goto('/hosted.html');
+  await expect(page.locator('#collection-login')).toBeVisible();
+  await expect(page.locator('.wrap')).toBeHidden();
+  await expect(page.locator('#out .tile')).toHaveCount(0);
+  await expect(page.locator('#purchase-price')).toHaveCount(0);
+  expect(requests).toEqual([]);
+  await page.locator('#collection-login-btn').click();
+  await expect(page.locator('#cloud-login-dlg')).toBeVisible();
+});
+
+test('owner sign-out hides the collection and prevents subsequent reads', async ({ page }) => {
   await mockCloud(page);
   await page.goto('/hosted.html');
-  await page.locator('#out .tile').click();
-  await expect(page.locator('#purchase-price')).toHaveCount(0);
-  await page.keyboard.press('Escape');
+  await expect(page.locator('#out .tile')).toHaveCount(1);
   await page.locator('#collection-tools summary').click();
-  await page.locator('#export-btn').click();
-  await expect(page.locator('#price-backup-options')).toBeHidden();
+  await page.locator('#cloud-logout-btn').click();
+  await expect(page.locator('#collection-login')).toBeVisible();
+  await expect(page.locator('.wrap')).toBeHidden();
 });
+
+test('owner login unlocks the collection and authenticates artwork reads', async ({ page }) => {
+  await mockCloud(page, { seedSession: false });
+  const reads = [];
+  page.on('request', request => {
+    if (request.method() === 'GET' && /\/rest\/v1\/collection_(state|assets)\?/.test(request.url())) {
+      reads.push({ url: request.url(), authorization: request.headers().authorization });
+    }
+  });
+  await page.goto('/hosted.html');
+  await expect(page.locator('#collection-login')).toBeVisible();
+  expect(reads).toEqual([]);
+  await page.locator('#collection-login-btn').click();
+  await page.locator('#cloud-email').fill('owner@example.test');
+  await page.locator('#cloud-password').fill('test-password');
+  await page.locator('#cloud-login-submit').click();
+  await expect(page.locator('#out .tile')).toHaveCount(1);
+  await expect(page.locator('#collection-login')).toBeHidden();
+  await expect(page.locator('#out .tile img')).toHaveAttribute('src', IMAGE);
+  expect(reads.some(read => read.url.includes('/collection_assets'))).toBe(true);
+  expect(reads.every(read => read.authorization === 'Bearer test-access')).toBe(true);
+});
+
+for (const label of ['Listening notes', 'Other notes', 'Comments']) {
+  test(label + ' confirmations expire and clear when returning to the main page offline', async ({ page }) => {
+    await page.clock.install();
+    await page.goto(pathToFileURL(join(__dirname, '..', '..', 'index.html')).href);
+    const cd = label === 'Comments';
+    if (cd) await page.locator('#vcd').click();
+    const item = page.locator(cd ? '#out .cd-item' : '#out .tile').first();
+    await item.click();
+    const notes = page.getByRole('textbox', { name: label, exact: true });
+    await notes.fill('Saved confirmation regression');
+    await page.clock.runFor(450);
+    await expect(page.locator('#notice')).toContainText(cd ? 'Comments saved' : 'Notes saved');
+    await page.clock.fastForward(4000);
+    await expect(page.locator('#notice')).toBeHidden();
+    await notes.fill('Saved while closing');
+    await page.keyboard.press('Escape');
+    await expect(page.locator('#notice')).toBeHidden();
+    await item.click();
+    await expect(page.getByRole('textbox', { name: label, exact: true })).toHaveValue('Saved while closing');
+    await page.keyboard.press('Escape');
+  });
+}
 
 test('offline price import is available under backup options', async ({ page }) => {
   await page.goto(pathToFileURL(join(__dirname, '..', '..', 'index.html')).href);
@@ -1298,18 +1361,16 @@ test('wishlist migration failure preserves browser data and signed-out visitors 
   const local = wishlistItem('Private Artist', 'Private Album');
   await page.addInitScript(() => { window.showSaveFilePicker = undefined; });
   await page.addInitScript(item => localStorage.setItem('rcDiscoveryWishlist_v1', JSON.stringify([item])), local);
-  await mockCloud(page);
+  await mockCloud(page, { owner: false });
   let requests = 0;
   page.on('request', request => { if (request.url().includes('/collection_wishlist')) requests++; });
   await page.goto('/hosted.html');
-  await page.locator('#vwishlist').click();
-  await expect(page.locator('#wishlist-view-list')).toContainText('Sign in as owner');
+  await expect(page.locator('#collection-login')).toBeVisible();
+  await expect(page.locator('#vwishlist')).toBeHidden();
   await expect(page.locator('#wishlist-view-list')).not.toContainText('Private Album');
   expect(requests).toBe(0);
   expect(await page.evaluate(() => JSON.parse(localStorage.getItem('rcDiscoveryWishlist_v1')))).toEqual([local]);
-  await page.locator('#collection-tools summary').click();
-  const [backup] = await Promise.all([page.waitForEvent('download'), page.locator('#save-html-to-btn').click()]);
-  expect(readFileSync(await backup.path(), 'utf8')).not.toContain('Private Album');
+  await expect(page.locator('#save-html-to-btn')).toBeHidden();
 
   await seedOwner(page);
   await mockCloud(page, { owner: true, wishlistSaveFailure: true });
@@ -1444,13 +1505,11 @@ test('Discovery reports empty or unavailable favourites without submitting', asy
   expect(submissions).toBe(0);
   const guest = await browser.newPage();
   try {
-    await mockCloud(guest);
+    await mockCloud(guest, { owner: false });
     await guest.route('**/.netlify/functions/discovery**', async route => { submissions++; await route.abort(); });
     await guest.goto('/hosted.html');
-    await guest.locator('#discovery-btn').click();
-    await guest.locator('#discovery-source').selectOption('favourites');
-    await guest.locator('#discovery-submit').click();
-    await expect(guest.locator('#discovery-status')).toContainText('Sign in as owner');
+    await expect(guest.locator('#collection-login')).toBeVisible();
+    await expect(guest.locator('#discovery-btn')).toBeHidden();
     expect(submissions).toBe(0);
   } finally { await guest.close(); }
 });
@@ -2246,13 +2305,11 @@ test('release information retries ID mismatches and failed cover downloads witho
 
 test('release information respects read-only access', async ({ page }) => {
   let requests = 0;
-  await mockCloud(page);
+  await mockCloud(page, { owner: false });
   await mockCdDiscogs(page, { release: async id => { requests++; return cdRelease(Number(id)); } });
   await page.goto('/hosted.html');
-  await expect(page.locator('#cloud-status')).toContainText('Public read-only view');
-  await openReleaseInformation(page);
-  await page.locator('#details-start').click();
-  await expect(page.locator('#notice')).toContainText('Sign in as the owner');
+  await expect(page.locator('#collection-login')).toBeVisible();
+  await expect(page.locator('#details-btn')).toBeHidden();
   expect(requests).toBe(0);
 });
 
@@ -4022,18 +4079,14 @@ test('refresh bio updates both saved sources and preserves previous text if eith
 });
 
 test('read-only visitors cannot refresh saved biographies', async ({ page }) => {
-  await mockCloud(page);
+  await mockCloud(page, { owner: false });
   await page.route('https://en.wikipedia.org/w/api.php**',route=>route.fulfill({json:{query:{pages:[{
     title:'Cloud Test Artist',description:'jazz musician',extract:'Existing Wikipedia bio'
   }]}}}));
   await page.goto('/hosted.html');
-  await expect(page.locator('#cloud-status')).toContainText('Public read-only view');
-  await page.locator('#vartists').click();
-  await page.locator('.artists-view-card').click();
-  const button = page.locator('#artist-dlg [data-fetch-bio]');
-  await expect(button).toBeEnabled();
-  await button.click();
-  await expect(page.locator('#notice')).toContainText('Sign in as the owner');
+  await expect(page.locator('#collection-login')).toBeVisible();
+  await expect(page.locator('#vartists')).toBeHidden();
+  await expect(page.locator('#artist-dlg [data-fetch-bio]')).toHaveCount(0);
 });
 
 test('collection totals omit composers while retaining composer credits', async ({ page }) => {
@@ -4316,9 +4369,8 @@ test('hosted cloud failure does not display stale browser data or export an empt
   await expect(page.locator('#cloud-status')).toContainText('Cloud unavailable. No collection loaded.');
   await expect(page.locator('#out .tile')).toHaveCount(0);
   await expect(page.locator('#loading-skeleton')).toBeHidden();
-  await page.locator('#collection-tools > summary').click();
-  await page.locator('#save-html-to-btn').click();
-  await expect(page.locator('#notice-message')).toContainText('Cannot export a backup before the cloud collection has loaded.');
+  await expect(page.locator('#collection-login-status')).toContainText('Could not load your private collection');
+  await expect(page.locator('#save-html-to-btn')).toBeHidden();
 });
 
 test('an unpublished hosted collection does not fall back to a legacy local import', async ({ page }) => {

@@ -34,6 +34,7 @@ function app(localStorage = storage(), sessionStorage = storage()) {
     wishlistBusy: false, favouritesBusy: false, journalBusy: false,
     localStorage, sessionStorage,
     DATA: {},
+    document: { body: { classList: { remove() {} } } },
     location: { reload() { context.reloaded = true; } },
     $: id => {
       if (!elements.has(id)) {
@@ -44,8 +45,8 @@ function app(localStorage = storage(), sessionStorage = storage()) {
       }
       return elements.get(id);
     },
-    cloudRequest: async (path, options) => {
-      requests.push({ path, options });
+    cloudRequest: async (path, options, authenticated) => {
+      requests.push({ path, options, authenticated });
       if (path === '/auth/v1/user') return { id: 'owner' };
       if (path.startsWith('/rest/')) return [{ version: 0, payload: null }];
       return session();
@@ -173,6 +174,26 @@ test('rejected remembered refresh clears credentials and reports the error', asy
   assert.equal(context.localStorage.getItem(sessionKey), null);
   assert.equal(context.sessionStorage.getItem(sessionKey), null);
   assert.match(notices[0], /Refresh token revoked/);
+  assert.notEqual(context.cloud.ready, true);
+});
+
+test('signed-out startup never requests collection data or exposes embedded data', async () => {
+  const { context, requests } = app();
+  context.DATA = { CSV: 'private backup', EXTRA: { private: true }, COVERS: { 1: 'private' } };
+  await context.cloudStart();
+  assert.equal(requests.length, 0);
+  assert.equal(context.DATA.CSV, '');
+  assert.equal(Object.keys(context.DATA.COVERS).length, 0);
+  assert.notEqual(context.cloud.ready, true);
+  assert.match(context.$('collection-login-status').textContent, /Sign in/);
+});
+
+test('owner startup authenticates collection reads', async () => {
+  const { context, requests } = app();
+  context.sessionStorage.setItem(sessionKey, JSON.stringify(session({ expires_at: 9999999999 })));
+  await context.cloudStart();
+  const read = requests.find(request => request.path.includes('/collection_state'));
+  assert.equal(read.authenticated, true);
   assert.equal(context.cloud.ready, true);
 });
 

@@ -1,5 +1,5 @@
 -- Run in the Supabase SQL Editor as the project administrator.
--- Public visitors can read the collection; only the configured owner can save.
+-- Only the configured owner can read or save the collection.
 
 begin;
 
@@ -60,8 +60,8 @@ revoke all on public.collection_prices from public, anon, authenticated;
 revoke all on public.collection_wishlist from public, anon, authenticated;
 revoke all on public.collection_favourites from public, anon, authenticated;
 revoke all on public.collection_journal from public, anon, authenticated;
-grant select on public.collection_state to anon, authenticated;
-grant select on public.collection_assets to anon, authenticated;
+grant select on public.collection_state to authenticated;
+grant select on public.collection_assets to authenticated;
 grant select on public.collection_prices to authenticated;
 grant select on public.collection_wishlist to authenticated;
 grant select on public.collection_favourites to authenticated;
@@ -69,12 +69,16 @@ grant select on public.collection_journal to authenticated;
 grant insert on public.collection_assets to authenticated;
 
 drop policy if exists collection_state_public_read on public.collection_state;
-create policy collection_state_public_read on public.collection_state
-  for select to anon, authenticated using (true);
+drop policy if exists collection_state_owner_read on public.collection_state;
+create policy collection_state_owner_read on public.collection_state
+  for select to authenticated
+  using (auth.uid() = 'e585fe35-5450-4588-b33a-0098fbf93415'::uuid);
 
 drop policy if exists collection_assets_public_read on public.collection_assets;
-create policy collection_assets_public_read on public.collection_assets
-  for select to anon, authenticated using (true);
+drop policy if exists collection_assets_owner_read on public.collection_assets;
+create policy collection_assets_owner_read on public.collection_assets
+  for select to authenticated
+  using (auth.uid() = 'e585fe35-5450-4588-b33a-0098fbf93415'::uuid);
 
 drop policy if exists collection_assets_owner_insert on public.collection_assets;
 create policy collection_assets_owner_insert on public.collection_assets

@@ -1018,9 +1018,18 @@ dl.facts .p:hover,.a-timeline .p:hover{text-decoration-color:currentColor}
 .daily-fact-actions a:hover{color:var(--accent)}
 .daily-fact-actions .btn{height:36px;padding:0 10px;font-size:12px}
 @media(max-width:600px){.daily-fact-panel{align-items:flex-start;flex-direction:column;gap:8px;padding:9px 14px}.daily-fact-actions .btn{height:44px}}
+body.collection-locked > .wrap{display:none}
+#collection-login{max-width:520px;margin:48px auto;padding:24px}
 </style>
 </head>
 <body>
+<script>if(location.protocol !== 'file:') document.body.classList.add('collection-locked');</script>
+<section id="collection-login" hidden aria-labelledby="collection-login-title">
+  <h1 id="collection-login-title">Private collection</h1>
+  <p id="collection-login-status" role="status">Checking owner sign-in...</p>
+  <button type="button" class="btn primary" id="collection-login-btn">Owner sign in</button>
+  <button type="button" class="btn ghost" id="collection-login-retry">Retry</button>
+</section>
 
 <div class="wrap">
   <div class="banner" id="file-banner" role="alert">
@@ -1293,7 +1302,7 @@ dl.facts .p:hover,.a-timeline .p:hover{text-decoration-color:currentColor}
   </section>
   <section class="artists-view" id="wishlist-view" aria-labelledby="wishlist-view-title" hidden="">
     <div class="artists-view-intro">
-      <div><h2 id="wishlist-view-title" tabindex="-1">Wishlist</h2><p>Private and separate from your public collection.</p></div>
+      <div><h2 id="wishlist-view-title" tabindex="-1">Wishlist</h2><p>Private and stored separately from the collection snapshot.</p></div>
       <span class="artists-view-total" id="wishlist-view-total" aria-live="polite"></span>
     </div>
     <div><button type="button" class="btn ghost" id="wishlist-discover">Discover albums</button></div>
@@ -1441,7 +1450,7 @@ dl.facts .p:hover,.a-timeline .p:hover{text-decoration-color:currentColor}
   <div class="form-body">
     <details class="discovery-wishlist" id="discovery-wishlist">
       <summary id="discovery-wishlist-summary">Wishlist (0)</summary>
-      <p class="status">Private and separate from your public collection.</p>
+      <p class="status">Private and stored separately from the collection snapshot.</p>
       <ol class="discovery-list" id="discovery-wishlist-list" aria-label="Discovery wishlist"></ol>
     </details>
     <details class="fold" id="discovery-about">
@@ -2269,7 +2278,7 @@ async function idbDelete(key){
     var artwork = cloud.artwork;
     try {
       var rows = await cloudRequest('/rest/v1/collection_assets?select=hash,content&hash=in.('+
-        batch.map(function(item){ return item.hash; }).join(',')+')');
+        batch.map(function(item){ return item.hash; }).join(',')+')',{},true);
       if(!Array.isArray(rows)) throw new Error('Invalid cloud artwork response.');
       var assets = new Map(rows.map(function(row){ return [row.hash,row.content]; }));
       batch.forEach(function(item){
@@ -2334,6 +2343,7 @@ async function idbDelete(key){
   }
   async function cloudStart(){
     if(!cloud.enabled){ cloudStatus('Local file mode. Edits stay in this browser; save an HTML backup to transfer them.','hidden'); return; }
+    $('collection-login').hidden = false;
     cloudStatus('Loading cloud collection...');
     try {
       var stored = localStorage.getItem('collection-owner-session');
@@ -2350,7 +2360,13 @@ async function idbDelete(key){
           notify('Owner session expired or could not be verified: ' + err.message,null,true);
         }
       }
-      var rows = await cloudRequest('/rest/v1/collection_state?id=eq.true&select=version,payload,updated_at');
+      if(!cloud.session){
+        DATA.CSV = ''; DATA.META = {}; DATA.EXTRA = {}; DATA.COVERS = {}; DATA.PORTRAITS = {};
+        cloudStatus('Private collection. Sign in as the owner to view it.');
+        $('collection-login-status').textContent = 'Sign in as the owner to view your records and CDs.';
+        return;
+      }
+      var rows = await cloudRequest('/rest/v1/collection_state?id=eq.true&select=version,payload,updated_at',{},true);
       if(!Array.isArray(rows) || rows.length !== 1) throw new Error('Run the Supabase setup SQL before using cloud storage.');
       cloud.version = rows[0].version; cloud.published = !!rows[0].payload;
       cloud.baseline = cloud.published ? JSON.parse(JSON.stringify(rows[0].payload)) : null;
@@ -2365,12 +2381,15 @@ async function idbDelete(key){
       }
       if(data) Object.keys(data).forEach(function(key){ DATA[key] = data[key]; });
       cloud.ready = true;
+      document.body.classList.remove('collection-locked');
+      $('collection-login').hidden = true;
       cloudStatus(cloud.conflict ? 'Unsaved local changes conflict with the cloud. Export a backup before loading the latest collection.' :
         cloud.dirty ? 'Recovered unsaved changes. Use Save / retry cloud changes.' :
-        cloud.published ? 'Cloud collection loaded. ' + (cloud.session ? 'Owner signed in; edits save automatically.' : 'Public read-only view. Sign in to edit.') :
+        cloud.published ? 'Cloud collection loaded. Owner signed in; edits save automatically.' :
         'No cloud collection published yet. Sign in and publish your current collection.',
         !cloud.conflict && !cloud.dirty && cloud.published ? 'hidden' : undefined);
     } catch(err){
+      $('collection-login-status').textContent = 'Could not load your private collection: ' + err.message;
       cloudStatus((cloud.hostedShell ? 'Cloud unavailable. No collection loaded. ' :
         'Cloud unavailable. Showing a local backup, not necessarily the latest collection. ') + err.message);
       notify('Could not load cloud data. Editing is disabled: ' + err.message,null,true);
@@ -2487,7 +2506,7 @@ async function idbDelete(key){
       if(err.code === '40001' || err.code === '57014' || (Number.isInteger(err.status) && err.status < 500)) throw err;
       var rows;
       try {
-        rows = await cloudRequest('/rest/v1/collection_state?id=eq.true&select=version,payload');
+        rows = await cloudRequest('/rest/v1/collection_state?id=eq.true&select=version,payload',{},true);
       } catch(verifyError){
         throw new Error('Cloud save status could not be verified. '+err.message+' Verification failed: '+verifyError.message);
       }
@@ -2574,8 +2593,17 @@ async function idbDelete(key){
   function lsSet(k, v){ try { localStorage.setItem(k, typeof v === 'string' ? v : JSON.stringify(v)); return true; } catch(e){ return false; } }
   function lsDel(k){ try { localStorage.removeItem(k); } catch(e){} }
 
-  var noticeUndo = null;
+  var noticeUndo = null, noticeTimer = null;
+  function dismissNotice(){
+    clearTimeout(noticeTimer);
+    $('notice').hidden = true;
+    noticeUndo = null;
+  }
+  function dismissConfirmation(){
+    if(!noticeUndo && !$('notice').classList.contains('error')) dismissNotice();
+  }
   function notify(message, undo, error){
+    clearTimeout(noticeTimer);
     var host = Array.from(document.querySelectorAll('dialog[open]')).pop() || document.body;
     host.append($('notice'));
     $('notice').hidden = false;
@@ -2583,6 +2611,7 @@ async function idbDelete(key){
     $('notice-message').textContent = message;
     $('notice-undo').hidden = !undo;
     noticeUndo = undo || null;
+    if(!undo && !error) noticeTimer = setTimeout(dismissNotice,4000);
   }
   function inlineError(container, message){
     var status = container.querySelector('.inline-feedback');
@@ -2590,6 +2619,8 @@ async function idbDelete(key){
     status.textContent = message;
   }
   function moveNotice(){
+    var parent = $('notice').parentElement;
+    if(parent && parent.tagName === 'DIALOG' && !parent.open) dismissConfirmation();
     if(!$('notice').hidden){
       var host = Array.from(document.querySelectorAll('dialog[open]')).pop() || document.body;
       host.append($('notice'));
@@ -4329,6 +4360,7 @@ async function idbDelete(key){
   function back(){ var v = nav.stack.pop(); if(v) go(v, { noPush:true }); }
   function onDialogClosed(){
     if(!dlg.open && !artistDlg.open){ nav.stack = []; nav.cur = null; }
+    dismissConfirmation();
     moveNotice();
   }
   function closeAll(){
@@ -7889,7 +7921,7 @@ async function idbDelete(key){
         (cloud.enabled ? '\n\nPrivate prices in this HTML backup are not restored automatically. Select this file separately under Export CSV → Private prices → Import purchase prices.' : '') +
         '\n\nSave an HTML backup first if you want to keep your current collection.')) return;
       if(cloud.enabled){
-        if(!confirm('This will also REPLACE the public cloud collection for every device. Continue?')) return;
+        if(!confirm('This will also REPLACE your private cloud collection for every device. Continue?')) return;
         if(cloud.saving) throw new Error('Wait for the current cloud save before importing.');
         if(hasWishlist){
           await savePrivateWishlist(parsed.data.META.privateWishlist);
@@ -8093,6 +8125,8 @@ async function idbDelete(key){
     if(!cloud.enabled){ notify('Owner sign-in is available on the hosted HTTPS site. Local HTML backups work offline.'); return; }
     $('cloud-login-dlg').showModal(); moveNotice(); $('cloud-email').focus();
   });
+  $('collection-login-btn').addEventListener('click',function(){ $('cloud-login-btn').click(); });
+  $('collection-login-retry').addEventListener('click',function(){ location.reload(); });
   $('cloud-login-close').addEventListener('click',function(){ $('cloud-login-dlg').close(); });
   $('cloud-login-dlg').addEventListener('close',function(){ $('cloud-password').value = ''; });
   $('cloud-login-form').addEventListener('submit',async function(event){
@@ -8111,7 +8145,7 @@ async function idbDelete(key){
     } finally { $('cloud-login-submit').disabled = false; }
   });
   $('cloud-save-btn').addEventListener('click',async function(){
-    if(!cloud.published && !confirm('Publish this collection, including notes, scores and images, for anyone with the site URL to view?')) return;
+    if(!cloud.published && !confirm('Save this private collection, including notes, scores and images, to your owner account?')) return;
     flushNotes();
     try { await cloudSave(); }
     catch(err){ console.error('Manual cloud save failed:',err); }
@@ -8155,9 +8189,9 @@ async function idbDelete(key){
       event.preventDefault(); event.returnValue = '';
     }
   });
-  $('notice-close').addEventListener('click', function(){ $('notice').hidden = true; noticeUndo = null; });
+  $('notice-close').addEventListener('click', dismissNotice);
   $('notice-undo').addEventListener('click', function(){
-    var undo = noticeUndo; noticeUndo = null; $('notice').hidden = true;
+    var undo = noticeUndo; dismissNotice();
     if(undo) undo();
   });
   document.querySelectorAll('dialog').forEach(function(d){

@@ -1,8 +1,24 @@
-# Shared collection setup
+# Private collection setup
 
-The hosted app reads the shared collection from Supabase. Only the configured
-owner can publish or change it. Local `file://` HTML backups remain offline and
-editable without sign-in.
+The hosted app reads the private collection from Supabase. Only the configured
+owner can view, publish or change it. Local `file://` HTML backups remain offline
+and editable without sign-in.
+
+## Making an existing collection private
+
+Run the updated [setup.sql](./setup.sql) in the Supabase SQL Editor, then deploy
+the updated app through Netlify's Git build. The SQL removes anonymous read
+permissions and replaces the old public-read policies with owner-only policies
+for both collection metadata and artwork. Deploying the HTML alone is not
+sufficient to protect direct database requests.
+
+Signed-out visitors see a sign-in screen; no collection or artwork is requested
+until the owner session is verified. Sign-out returns to that screen.
+Previously downloaded copies, browser caches, offline backups and old deployments
+cannot be revoked by this change and must be kept private.
+
+Notes/comment save confirmations disappear after four seconds or when leaving
+the record dialog. Errors and notifications offering Undo remain until dismissed.
 
 ## Hosted build and offline backups
 
@@ -17,7 +33,7 @@ The source `index.html` is not overwritten or published directly.
 The hosted shell loads the current collection and images from Supabase. It does
 not use an embedded collection or old browser imports as a fallback. If Supabase
 is unavailable, it shows an explicit error and disables editing and HTML backup
-export until loading succeeds. Use **Load latest cloud collection** to retry.
+export until loading succeeds. Use **Retry** on the sign-in screen to retry.
 An unpublished database starts empty; the signed-in owner can import an existing
 HTML backup or CSV to populate it.
 
@@ -58,11 +74,11 @@ as the original offline-capable source.
 3. Keep the Project URL and **publishable** key in the app configuration. Never
    put a service-role key, secret key, or password in the HTML or repository.
 4. Deploy the project to Netlify over HTTPS.
-5. In Collection tools, choose **Owner sign in** and enter the owner credentials.
+5. On the private collection screen, choose **Owner sign in** and enter the owner credentials.
 6. Check the initial collection, then choose **Publish collection**. This
-   publishes records, notes, scores, images, and fetched metadata for public
-   viewing. Save an HTML backup before publishing.
-7. Open the hosted URL in another browser to confirm it loads the shared data.
+   saves records, notes, scores, images, and fetched metadata privately.
+   Save an HTML backup before publishing.
+7. Open the hosted URL in another browser to confirm it requires owner sign-in.
 
 Email/password sign-in is used; there is no email redirect flow requiring the
 Netlify URL during initial setup. Configure Supabase's Site URL when the hosted
@@ -71,7 +87,7 @@ sign-ups can be disabled; creating another account does not grant owner access.
 
 ## Private purchase prices
 
-Purchase prices are stored separately from the public collection in
+Purchase prices are stored separately from the collection snapshot in
 `collection_prices`. Only the configured owner can read them or save them via
 `save_collection_prices`; the save checks a version to detect changes from
 another device. Prices are euros, with up to two decimal places. Zero means
@@ -126,7 +142,7 @@ rather than silently omitting prices.
 Run the updated [setup.sql](./setup.sql) and deploy the app. Sign in as owner
 to view and edit the wishlist on the hosted site. It is stored separately in
 `collection_wishlist`, with owner-only access and version-checked saves; it is
-never part of the public collection snapshot. Reload another device to see
+never part of the collection snapshot. Reload another device to see
 changes. If a save conflicts, reload before trying again.
 
 On the first owner sign-in on each browser, its existing local wishlist is
