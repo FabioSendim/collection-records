@@ -187,7 +187,7 @@ h1{margin:0;display:flex;align-items:center;gap:.18em;font-family:var(--font-dis
 .tile .artist{font-family:var(--font-display);font-weight:800;font-stretch:66%;font-size:22px;line-height:.98;text-transform:uppercase;overflow-wrap:anywhere;display:-webkit-box;-webkit-line-clamp:4;-webkit-box-orient:vertical;overflow:hidden;text-shadow:0 1px 3px rgb(0 0 0/.35)}
 .tile .ttl{font-size:12px;line-height:1.25;opacity:.95;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden;text-shadow:0 1px 3px rgb(0 0 0/.35)}
 .tile .foot{margin-top:auto;display:grid;gap:5px}
-.tile .classification-badges{display:flex;flex-wrap:nowrap;justify-content:flex-end;gap:2px;max-width:100%}
+.tile .classification-badges{display:flex;flex-wrap:nowrap;justify-content:flex-start;gap:2px;max-width:100%}
 .tile .classification-badges .tier{min-width:0;height:20px;padding:0 2px;border:0;border-radius:3px;background:var(--surface-2);color:var(--ink);font:600 10px var(--font-mono);white-space:nowrap;opacity:1}
 .tile .yr{font:500 11px var(--font-mono);font-variant-numeric:tabular-nums}
 
@@ -5188,7 +5188,6 @@ async function idbDelete(key){
       actions.append(logBtn, queueBtn);
       body.append(actions);
       var classifications = el('div','record-classifications');
-      classifications.append(el('p','hint','Music: performance and composition. Sound: recording and mastering. Record issues: noise on this copy. Card badges use M, S and I; issue abbreviations are No, Slt, Occ and Frq.'));
       [['musicScore','Music classification',SCORE_OPTIONS],['soundScore','Sound classification',SCORE_OPTIONS],['recordIssues','Record issues',RECORD_ISSUES]].forEach(function(item){
         var label = el('label','record-score',item[1]);
         label.append(classificationSelect(r,item[0],item[1],item[2]));
