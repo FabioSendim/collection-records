@@ -1028,7 +1028,7 @@ test('musician connections show shared saved credits across records and CDs', as
 
 test('insights use collection counts without including CDs', async ({ page }) => {
   const payload = {
-    CSV: 'Artist,Title,release_id,Format,Label,Released,CollectionFolder,Collection Personal Score,Collection # of Auditions\n' +
+    CSV: 'Artist,Title,release_id,Format,Label,Released,CollectionFolder,Music Classification,Collection # of Auditions\n' +
       'Session Artist,Unplayed,991101,LP,Example Label,1965,Jazz,S-Tier,0\n' +
       'Session Artist,Favourite,991102,LP,Example Label,1972,Jazz,A-Tier,2\n' +
       'Other Artist,CD only,991103,CD,Other Label,1981,Rock,S-Tier,0\n',
@@ -1043,6 +1043,8 @@ test('insights use collection counts without including CDs', async ({ page }) =>
   await expect(page.locator('#insights-grid')).toContainText('1 CD entry');
   await expect(page.locator('#insights-grid')).toContainText('1960s: 1');
   await expect(page.locator('#insights-grid')).toContainText('Example Label: 2');
+  await expect(page.locator('#insights-grid')).toContainText('Music classifications');
+  await expect(page.locator('#insights-grid')).toContainText('S: 1');
   await page.locator('#insights-close').click();
   await page.setViewportSize({ width: 320, height: 800 });
   await page.locator('#collection-tools > summary').click();
@@ -1181,6 +1183,107 @@ test('purchase prices are private, editable and included in owner backups', asyn
   const backup = readFileSync(await download.path(), 'utf8');
   expect(backup).toContain('Collection Buy Value');
   expect(backup).toContain('0.00');
+});
+
+test('record classifications start fresh and survive cloud saves and CSV backups', async ({ page }) => {
+  const payload = {
+    CSV: 'Artist,Title,release_id,Format,Rating,Collection Record Condition,Collection Personal Score\n' +
+      'Classification artist,Classification album,999123,LP,4,Very Good Plus,S-Tier (Superb)\n',
+    META: {}, EXTRA: {}, COVERS: {}, PORTRAITS: {}
+  };
+  let saved;
+  await mockCloud(page, { payload, onSave: value => { saved = value; } });
+  await page.goto('/hosted.html');
+  await page.locator('#out .tile').click();
+  const music = page.getByLabel('Music classification', { exact: true });
+  const sound = page.getByLabel('Sound classification', { exact: true });
+  const issues = page.getByLabel('Record issues', { exact: true });
+  await expect(music).toHaveValue('');
+  await expect(sound).toHaveValue('');
+  await expect(issues).toHaveValue('');
+  await page.locator('#dlg summary').filter({ hasText: 'Release details' }).click();
+  await expect(page.locator('#dlg .facts')).toContainText('Very Good Plus');
+  await expect(page.locator('#dlg .facts')).toContainText('4 of 5');
+  await expect.poll(() => saved && saved.CSV).toContain('Very Good Plus');
+  expect(saved.CSV).not.toContain('S-Tier (Superb)');
+
+  await music.selectOption('A-Tier (Amazing)');
+  await sound.selectOption('C-Tier (Average)');
+  await issues.selectOption('Occasional distracting noise');
+  await expect.poll(() => saved && saved.CSV).toContain('Occasional distracting noise');
+  expect(saved.CSV).toContain('A-Tier (Amazing)');
+  expect(saved.CSV).toContain('C-Tier (Average)');
+  expect(saved.CSV).not.toContain('S-Tier (Superb)');
+  await page.reload();
+  await page.locator('#out .tile').click();
+  await expect(music).toHaveValue('A-Tier (Amazing)');
+  await expect(sound).toHaveValue('C-Tier (Average)');
+  await expect(issues).toHaveValue('Occasional distracting noise');
+  await page.setViewportSize({ width: 320, height: 800 });
+  expect(await page.locator('#dlg').evaluate(dialog => dialog.scrollWidth <= dialog.clientWidth)).toBe(true);
+  await sound.selectOption('');
+  await expect(music).toHaveValue('A-Tier (Amazing)');
+  await expect(issues).toHaveValue('Occasional distracting noise');
+  await expect.poll(() => saved && saved.CSV).not.toContain('C-Tier (Average)');
+
+  await page.keyboard.press('Escape');
+  await page.locator('#collection-tools summary').click();
+  await page.locator('#export-btn').click();
+  const [download] = await Promise.all([page.waitForEvent('download'), page.locator('#export-all').click()]);
+  const backup = readFileSync(await download.path(), 'utf8');
+  expect(backup).toContain('Music Classification,Sound Classification,Record Issues');
+  expect(backup).toContain('A-Tier (Amazing)');
+  expect(backup).toContain('Occasional distracting noise');
+  expect(backup).toContain('Very Good Plus');
+  expect(backup).not.toContain('S-Tier (Superb)');
+});
+
+test('record cards show compact independent classification badges', async ({ page }) => {
+  const payload = {
+    CSV: 'Artist,Title,release_id,Format,Music Classification,Sound Classification,Record Issues\n' +
+      'Badge artist,Rated record,999123,LP,A-Tier (Amazing),C-Tier (Average),"Slight noise, not distracting"\n' +
+      'Badge artist,Unrated record,999124,LP,,,\n' +
+      'Badge artist,CD edition,999125,CD,A-Tier (Amazing),C-Tier (Average),No issues\n',
+    META: {}, EXTRA: {}, COVERS: {}, PORTRAITS: {}
+  };
+  await mockCloud(page, { payload });
+  await page.goto('/hosted.html');
+  const rated = page.locator('#out .tile').filter({ has: page.locator('.ttl', { hasText: /^Rated record$/ }) });
+  const badges = rated.locator('.classification-badges .tier');
+  await expect(badges).toHaveText(['M:A', 'S:C', 'I:Slt']);
+  await expect(rated).toHaveAttribute('aria-label', /Music: A-Tier \(Amazing\).*Sound: C-Tier \(Average\).*Record issues: Slight noise, not distracting/);
+  await expect(page.locator('#out .tile').filter({ hasText: 'Unrated record' }).locator('.classification-badges')).toHaveCount(0);
+  for (const width of [320, 375, 600, 601, 768, 900, 901, 1199, 1200, 1400]) {
+    await page.setViewportSize({ width, height: 800 });
+    expect(await rated.evaluate(tile => {
+      const card = tile.getBoundingClientRect();
+      const metadata = tile.querySelector('.foot > span:first-child').getBoundingClientRect();
+      const badges = [...tile.querySelectorAll('.classification-badges .tier')];
+      const first = badges[0].getBoundingClientRect();
+      return first.top >= metadata.bottom && badges.every(badge => {
+        const bounds = badge.getBoundingClientRect();
+        return bounds.top === first.top && bounds.left >= card.left && bounds.right <= card.right &&
+          bounds.bottom <= card.bottom && badge.scrollWidth <= badge.clientWidth;
+      });
+    })).toBe(true);
+  }
+  await rated.click();
+  await page.getByLabel('Sound classification', { exact: true }).selectOption('B-Tier (Good)');
+  await page.keyboard.press('Escape');
+  await expect(badges).toHaveText(['M:A', 'S:B', 'I:Slt']);
+  for (const [value, expected] of [
+    ['No issues', 'I:No'],
+    ['Occasional distracting noise', 'I:Occ'],
+    ['Frequent distracting noise', 'I:Frq'],
+    ['', null]
+  ]) {
+    await rated.click();
+    await page.getByLabel('Record issues', { exact: true }).selectOption(value);
+    await page.keyboard.press('Escape');
+    await expect(badges).toHaveText(expected ? ['M:A', 'S:B', expected] : ['M:A', 'S:B']);
+  }
+  await page.locator('#vcd').click();
+  await expect(page.locator('#out .cd-item .classification-badges')).toHaveCount(0);
 });
 
 function importBackupFile(data) {
@@ -3599,7 +3702,7 @@ test('Records and CDs search consecutive phrases in artist, album and individual
 
 test('mixed releases share both views without duplicating saves or exposing vinyl controls in CDs', async ({ page }) => {
   const payload = collectionPayload();
-  payload.CSV = 'Artist,Title,release_id,Format,CollectionFolder,Collection # of Auditions,Collection Personal Score,Rating,Country,Barcode,Collection Revision Notes,Collection Extra Notes,Released,Recording Year Start,Recording Year End,Recording Date Status\n' +
+  payload.CSV = 'Artist,Title,release_id,Format,CollectionFolder,Collection # of Auditions,Music Classification,Rating,Country,Barcode,Collection Revision Notes,Collection Extra Notes,Released,Recording Year Start,Recording Year End,Recording Date Status\n' +
     'Media Test Artist,Vinyl with bonus CD,777001,LP + CD,Jazz,4,S-Tier,5,Europe,4006381333931,Vinyl notes,Vinyl other notes,2000,1959,1959,user\n' +
     'Media Test Artist,CD with bonus DVD,777002,CD + DVD,Jazz,99,S-Tier,5,Europe,4006381333931,Original CD note,Original CD other note,2001,1999,1999,user\n' +
     'Media Test Artist,CD box set,777003,Box Set + 2xCD,Rock,88,S-Tier,4,US,123456789012,Box notes,Box other notes,2021,2020,2020,user\n' +
@@ -3653,7 +3756,7 @@ test('mixed releases share both views without duplicating saves or exposing viny
   await expect(details.locator('.about p').first()).toBeVisible();
   await expect(details).toContainText('Europe');
   await expect(details).toContainText('4006381333931');
-  await expect(details.locator('.record-actions, .phono-note, [data-plays], [data-play], [data-queue-add], [data-edit="sl"]')).toHaveCount(0);
+  await expect(details.locator('.record-actions, .record-classifications, .phono-note, [data-plays], [data-play], [data-queue-add]')).toHaveCount(0);
   await expect(details.locator('dt').filter({ hasText: /^(Rating|Plays)$/ })).toHaveCount(0);
   await expect(details.locator('.recording-fold')).toBeVisible();
   await expect(details.locator('[data-recorded]')).toHaveText('1999');
@@ -3675,7 +3778,8 @@ test('mixed releases share both views without duplicating saves or exposing viny
   expect(saved.CSV).toContain('CD Comments');
   expect(saved.CSV).toContain('Original CD note');
   expect(saved.CSV).toContain('Original CD other note');
-  expect(saved.CSV.split('\n').find(line => line.includes('CD with bonus DVD'))).toContain(',99,S-Tier,');
+  expect(saved.CSV.split('\n').find(line => line.includes('CD with bonus DVD'))).toContain(',99,,');
+  expect(saved.CSV.split('\n').find(line => line.includes('CD with bonus DVD'))).toContain('S-Tier');
   expect(saved.CSV.split('\n').find(line => line.includes('CD with bonus DVD'))).toContain(',1999,1999,');
   await page.keyboard.press('Escape');
   await page.reload();
@@ -3704,7 +3808,8 @@ test('mixed releases share both views without duplicating saves or exposing viny
   await expect.poll(() => saved && saved.CSV).toContain('Bonus CD comments only');
   await expect(page.locator('#cloud-status')).toContainText('Saved to cloud.');
   expect(saved.CSV.split('\n').filter(line => line.includes('Vinyl with bonus CD'))).toHaveLength(1);
-  expect(saved.CSV.split('\n').find(line => line.includes('Vinyl with bonus CD'))).toContain(',4,S-Tier,');
+  expect(saved.CSV.split('\n').find(line => line.includes('Vinyl with bonus CD'))).toContain(',4,,');
+  expect(saved.CSV.split('\n').find(line => line.includes('Vinyl with bonus CD'))).toContain('S-Tier');
   expect(saved.CSV.split('\n').find(line => line.includes('Vinyl with bonus CD'))).toContain(',1959,1959,');
   expect(saved.CSV.trim().split('\n')).toHaveLength(5);
   await page.keyboard.press('Escape');

@@ -170,6 +170,34 @@ test('an unreadable saved import is reported and can be recovered without deleti
   expect(readFileSync(path, 'utf8')).toBe(csv);
 });
 
+test('legacy local scores are discarded without losing other edits or imported classifications', async ({ page }) => {
+  await mockCloud(page);
+  await page.addInitScript(() => {
+    if (localStorage.getItem('classification-fixture-seeded')) return;
+    localStorage.setItem('classification-fixture-seeded', '1');
+    localStorage.setItem('rcImportedCSV',
+      'Artist,Title,release_id,Format,Collection Personal Score,Music Classification,Sound Classification,Record Issues\n' +
+      'Classification artist,Legacy album,999991,LP,S-Tier (Superb),,,\n' +
+      'Classification artist,Imported album,999992,LP,,B-Tier (Good),D-Tier (Below Average),"Slight noise, not distracting"\n');
+    localStorage.setItem('rcImportedAt', '2099-01-01T00:00:00.000Z');
+    localStorage.setItem('rcEdits_v1', JSON.stringify({
+      '999991': { sl: 'A-Tier (Amazing)', n: 'Keep this listening note', t: '2099-02-01T00:00:00.000Z' }
+    }));
+  });
+  await openCollection(page);
+  await page.locator('#out .tile').filter({ hasText: 'Legacy album' }).click();
+  await expect(page.getByLabel('Music classification', { exact: true })).toHaveValue('');
+  await expect(page.getByLabel('Listening notes')).toHaveValue('Keep this listening note');
+  const savedEdit = await page.evaluate(() => JSON.parse(localStorage.getItem('rcEdits_v1'))['999991']);
+  expect(savedEdit).not.toHaveProperty('sl');
+  expect(savedEdit.n).toBe('Keep this listening note');
+  await page.keyboard.press('Escape');
+  await page.locator('#out .tile').filter({ hasText: 'Imported album' }).click();
+  await expect(page.getByLabel('Music classification', { exact: true })).toHaveValue('B-Tier (Good)');
+  await expect(page.getByLabel('Sound classification', { exact: true })).toHaveValue('D-Tier (Below Average)');
+  await expect(page.getByLabel('Record issues', { exact: true })).toHaveValue('Slight noise, not distracting');
+});
+
 test('newer local CD comments win duplicate merging without clearing legacy fields', async ({ page }) => {
   await mockCloud(page);
   await page.addInitScript(() => {

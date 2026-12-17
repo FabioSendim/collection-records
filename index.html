@@ -186,7 +186,9 @@ h1{margin:0;display:flex;align-items:center;gap:.18em;font-family:var(--font-dis
 .tile .cat{font:500 10px/1.2 var(--font-mono);letter-spacing:.04em;opacity:.78;overflow-wrap:anywhere}
 .tile .artist{font-family:var(--font-display);font-weight:800;font-stretch:66%;font-size:22px;line-height:.98;text-transform:uppercase;overflow-wrap:anywhere;display:-webkit-box;-webkit-line-clamp:4;-webkit-box-orient:vertical;overflow:hidden;text-shadow:0 1px 3px rgb(0 0 0/.35)}
 .tile .ttl{font-size:12px;line-height:1.25;opacity:.95;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden;text-shadow:0 1px 3px rgb(0 0 0/.35)}
-.tile .foot{margin-top:auto;display:flex;justify-content:space-between;align-items:flex-end;gap:6px}
+.tile .foot{margin-top:auto;display:grid;gap:5px}
+.tile .classification-badges{display:flex;flex-wrap:nowrap;justify-content:flex-end;gap:2px;max-width:100%}
+.tile .classification-badges .tier{min-width:0;height:20px;padding:0 2px;border:0;border-radius:3px;background:var(--surface-2);color:var(--ink);font:600 10px var(--font-mono);white-space:nowrap;opacity:1}
 .tile .yr{font:500 11px var(--font-mono);font-variant-numeric:tabular-nums}
 
 .dots{display:inline-flex;gap:3px;align-items:center;margin-top:3px}
@@ -644,8 +646,9 @@ dl.facts .p:hover,.a-timeline .p:hover{text-decoration-color:currentColor}
 .fold > :not(summary){margin-top:12px}
 .record-actions{display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding:12px 0;background:var(--surface);position:sticky;top:0;z-index:4;border-bottom:1px solid var(--line)}
 .record-actions .btn{min-height:44px}
-.record-score{display:flex;gap:8px;align-items:center;flex:1}
-.record-score select{min-width:0;max-width:180px;height:44px;background:var(--surface-2);border:1px solid var(--line);border-radius:var(--radius-s)}
+.record-classifications{display:grid;gap:10px}
+.record-score{display:grid;gap:4px}
+.record-score select{width:100%;min-width:0;min-height:44px;background:var(--surface-2);border:1px solid var(--line);border-radius:var(--radius-s)}
 #dlg .d-head{padding-top:68px}
 #dlg .d-head.has-cover{padding-left:148px;min-height:190px;background:var(--surface-2);color:var(--ink)}
 #dlg .d-head .cover-lg{position:absolute;left:20px;top:68px;width:108px;height:108px;border-radius:4px;object-fit:contain}
@@ -831,7 +834,6 @@ dl.facts .p:hover,.a-timeline .p:hover{text-decoration-color:currentColor}
   #dlg .d-head .artist{font-size:24px}
   #dlg .d-head .ttl{font-size:15px}
   .record-actions{gap:8px}
-  .record-score{flex-basis:100%;justify-content:space-between}
   .d-nav button,.d-nav a{min-height:44px}
   .count .pill{height:auto;min-height:44px;white-space:normal}
   .notice{font-size:13px}
@@ -1009,6 +1011,7 @@ dl.facts .p:hover,.a-timeline .p:hover{text-decoration-color:currentColor}
   .grid{grid-template-columns:repeat(3,minmax(0,1fr));gap:18px 8px}
   .tile .content{padding:10px}
   .tile .artist{font-size:17px}
+  .tile .classification-badges .tier{height:18px;padding:0;font-size:9px}
   .collection-intro{column-gap:10px}
   .collection-intro h2{font-size:clamp(16px,5vw,20px)}
   .collection-intro .btn{font-size:12px}
@@ -1271,12 +1274,12 @@ body.collection-locked > .wrap{display:none}
           <option value="comp">Composer</option>
           <option value="label">Label</option>
           <option value="year">Year released</option>
-          <option value="score">Score</option>
+          <option value="score">Music classification</option>
           <option value="plays">Plays</option>
         </select>
       </label>
       <button type="button" class="dir" id="dir" aria-label="Sort direction: descending" title="Reverse order (⇧+S)">↓</button>
-      <label for="tier">Score
+      <label for="tier">Music classification
         <select id="tier">
           <option value="any">Any</option>
           <option value="S">S</option>
@@ -1446,7 +1449,7 @@ body.collection-locked > .wrap{display:none}
   <div class="form-hero">
     <button type="button" class="x" id="insights-close" aria-label="Close collection insights">✕</button>
     <h2 id="insights-title">Collection insights</h2>
-    <p>Based on your whole collection. Play counts and scores apply to records, not CDs; listening dates are not recorded.</p>
+    <p>Based on your whole collection. Play counts and classifications apply to records, not CDs; listening dates are not recorded.</p>
   </div>
   <div class="form-body"><div class="insight-grid" id="insights-grid"></div></div>
 </dialog>
@@ -1898,6 +1901,7 @@ async function idbDelete(key){
 
   var TIER = { S:5, A:4, B:3, C:2, D:1 };
   var SCORE_OPTIONS = ['S-Tier (Superb)','A-Tier (Amazing)','B-Tier (Good)','C-Tier (Average)','D-Tier (Below Average)'];
+  var RECORD_ISSUES = ['No issues','Slight noise, not distracting','Occasional distracting noise','Frequent distracting noise'];
   var JAZZ_STYLES = [
     {id:'traditional',name:'Traditional / New Orleans',origin:'New Orleans, c. 1900–1920s',color:'#A77727',page:'Dixieland',aliases:['dixieland','new orleans jazz','ragtime','traditional jazz'],
       hint:'Collective horns & a two-beat feel',
@@ -3103,7 +3107,10 @@ async function idbDelete(key){
     ['recordedStatus','Recording Date Status',/^recording date status$/i],
     ['jazzStyles','Jazz Style Override',/^jazz style override$/i],
     ['cdComments','CD Comments',/^cd comments$/i],
-    ['mainLabel','App Main Label',/^app main label$/i]
+    ['mainLabel','App Main Label',/^app main label$/i],
+    ['musicScore','Music Classification',/^music classification$/i],
+    ['soundScore','Sound Classification',/^sound classification$/i],
+    ['recordIssues','Record Issues',/^record issues$/i]
   ];
   function parseTable(text){
     var rows = parseCSV(text);
@@ -3315,14 +3322,13 @@ async function idbDelete(key){
     var plays = parseInt(f.p,10); if(isNaN(plays)) plays=null;
     var rating = parseInt(f.r,10); if(isNaN(rating)) rating=0;
     var monoRaw = trim(f.m);
-    var sl = trim(f.sl);
     var r = {
       id:id, key:recKeyOf(id, artist, title, f.xc), a:artist, araw:trim(f.a), af:artist, t:title,
       l:cleanLabel(f.l), lraw:trim(f.l), c:trim(f.c),
       f:trim(f.f), fg:fmtGroup(f.f), y:year,
       d:toISO(f.d) || nowISO().slice(0,19).replace('T',' '),
       r:rating, cond:trim(f.cond), buy:trim(f.buy), clean:trim(f.clean),
-      s:scoreLetter(sl), sl:scoreLetter(sl) ? sl : '',
+      musicScore:trim(f.musicScore), soundScore:trim(f.soundScore), recordIssues:trim(f.recordIssues),
       p:plays, m:/^yes/i.test(monoRaw)?'Yes':(/^no/i.test(monoRaw)?'No':''),
       n:trim(f.n), x:trim(f.x), cdComments:trim(f.cdComments),
       g:trim(f.g) || 'Unfiled',
@@ -3367,7 +3373,7 @@ async function idbDelete(key){
   function refreshRecord(r){
     var hueBase = HUES[r.g]!=null?HUES[r.g]:hash(r.g)%360;
     r.hue = (hueBase + (r.id%21) - 10 + 360) % 360;
-    r.s = scoreLetter(r.sl);
+    r.s = scoreLetter(r.musicScore);
     r.tr = TIER[r.s]||0;
     r.fg = fmtGroup(r.f);
     r.sortArtist = artistKey(r.a);
@@ -3426,7 +3432,7 @@ async function idbDelete(key){
       if(cur){
         ['comp','pers','trk','hist','hasKB','styles'].forEach(function(k){ if(!cur[k] || (Array.isArray(cur[k]) && !cur[k].length)) cur[k] = r[k]; });
         if(!cur.img && r.img) cur.img = r.img;
-        if((r.mt || '') > (cur.mt || '')) ['p','sl','n','x','cdComments','g','cond','mt','recording','jazzStyles'].forEach(function(k){
+        if((r.mt || '') > (cur.mt || '')) ['p','musicScore','soundScore','recordIssues','n','x','cdComments','g','cond','mt','recording','jazzStyles'].forEach(function(k){
           if(k in r) cur[k] = r[k];
         });
         return;
@@ -3446,7 +3452,7 @@ async function idbDelete(key){
     var arr = lsGet(LS_USER, []);
     return Array.isArray(arr) ? arr : [];
   }
-  var USER_FIELDS = ['id','key','a','araw','af','t','l','lraw','mainLabel','c','f','fg','y','d','r','cond','buy','clean','s','sl','p','m','n','x','cdComments','g','mt','xc','comp','pers','trk','hist','hasKB','styles','recording','jazzStyles'];
+  var USER_FIELDS = ['id','key','a','araw','af','t','l','lraw','mainLabel','c','f','fg','y','d','r','cond','buy','clean','musicScore','soundScore','recordIssues','p','m','n','x','cdComments','g','mt','xc','comp','pers','trk','hist','hasKB','styles','recording','jazzStyles'];
   function saveUserRecords(records){
     var slim = (records || recs).filter(function(r){ return r.__userAdded; }).map(function(r){
       var o = {}; USER_FIELDS.forEach(function(k){ if((k !== 'buy' || !cloud.enabled) && r[k] !== undefined) o[k] = r[k]; }); o.img = r.img || ''; return o;
@@ -3459,19 +3465,22 @@ async function idbDelete(key){
   }
 
   /* ---------- edits made in this browser ---------- */
-  var EDIT_FIELDS = ['g','sl','n','x','cdComments','p','recording','jazzStyles','mainLabel','buy'];
+  var EDIT_FIELDS = ['g','musicScore','soundScore','recordIssues','n','x','cdComments','p','recording','jazzStyles','mainLabel','buy'];
   var edits = cloud.enabled && (cloud.published || cloud.hostedShell) ? {} : lsGet(LS_EDITS, {}) || {};
   function editKey(r){ return r.id ? String(r.id) : r.key; }
   function saveEdits(){ return lsSet(LS_EDITS, edits); }
   function applyEdits(){
     var changed = false;
+    Object.keys(edits).forEach(function(k){
+      if(Object.prototype.hasOwnProperty.call(edits[k], 'sl')){ delete edits[k].sl; changed = true; }
+    });
     recs.forEach(function(r){
       var k = editKey(r), e = edits[k]; if(!e) return;
       if(r.mt && e.t && e.t <= r.mt){ delete edits[k]; changed = true; return; }   // the record itself is newer
       EDIT_FIELDS.forEach(function(f){ if(f in e) r[f] = e[f]; });
       r.mt = e.t || r.mt;
     });
-    if(changed) saveEdits();
+    if(changed && !saveEdits()) notify('Could not update saved edits. Device storage may be full.',null,true);
   }
   function recordEdit(r, patch){
     if(!cloudCanEdit()) return false;
@@ -3501,8 +3510,7 @@ async function idbDelete(key){
     function byCat(cat){ for(var i=0;i<recs.length;i++) if(recs[i].c === cat) return recs[i]; return null; }
     var plays = lsGet('fs-play-counts', null);
     if(plays){ Object.keys(plays).forEach(function(id){ edit(byKey['id:'+id], 'p', plays[id]); }); lsDel('fs-play-counts'); }
-    var scores = lsGet('rcScoreOverrides', null);
-    if(scores){ Object.keys(scores).forEach(function(cat){ edit(byCat(cat), 'sl', scores[cat] || ''); }); lsDel('rcScoreOverrides'); }
+    lsDel('rcScoreOverrides');
     var notes = lsGet('rcNotesOverrides', null);
     if(notes){ Object.keys(notes).forEach(function(cat){ edit(byCat(cat), 'n', notes[cat] || ''); }); lsDel('rcNotesOverrides'); }
     lsDel('rcCreditsOverrides');
@@ -3542,11 +3550,16 @@ async function idbDelete(key){
   }
 
   loadCollection();
+  var legacyScoreReset = false;
   if(cloud.enabled && cloud.ready){
     if(cloud.session){
-      var legacyRows = parseCSV(DATA.CSV), legacyColumns = [];
+      var legacyRows = parseCSV(DATA.CSV), legacyColumns = [], legacyScoreColumns = [];
       if(legacyRows.length) legacyRows[0].forEach(function(header,i){
         if(/^collection buy value/i.test(trim(header))) legacyColumns.push(i);
+        if(/^collection personal score/i.test(trim(header))) legacyScoreColumns.push(i);
+      });
+      legacyScoreReset = legacyRows.slice(1).some(function(row){
+        return legacyScoreColumns.some(function(i){ return !!trim(row[i]); });
       });
       privatePrices.legacyDetected = legacyRows.slice(1).some(function(row){
         return legacyColumns.some(function(i){ return !!trim(row[i]); });
@@ -4077,7 +4090,29 @@ async function idbDelete(key){
     return list;
   }
 
-  function tierBadge(s){ return el('span','tier '+s, s); }
+  function tierBadge(s){
+    var badge = el('span','tier '+s, s);
+    badge.setAttribute('aria-label','Music classification: '+s);
+    badge.title = 'Music classification: '+s;
+    return badge;
+  }
+  function cardClassification(r){
+    var badges = el('span','classification-badges'), descriptions = [];
+    function add(label, text, value, tier){
+      var badge = el('span','tier'+(tier ? ' '+tier : ''),text);
+      badge.title = label+': '+value;
+      badge.setAttribute('aria-hidden','true');
+      badges.append(badge);
+      descriptions.push(label+': '+value);
+    }
+    if(r.musicScore) add('Music', 'M:'+(scoreLetter(r.musicScore) || '?'), r.musicScore, scoreLetter(r.musicScore));
+    if(r.soundScore) add('Sound', 'S:'+(scoreLetter(r.soundScore) || '?'), r.soundScore, scoreLetter(r.soundScore));
+    if(r.recordIssues){
+      var issueIndex = RECORD_ISSUES.indexOf(r.recordIssues);
+      add('Record issues', 'I:'+(['No','Slt','Occ','Frq'][issueIndex] || '?'), r.recordIssues);
+    }
+    return { badges:badges, descriptions:descriptions };
+  }
   function dotsFor(plays){
     var wrap = el('span','dots');
     var n = plays==null?0:Math.max(0,plays);
@@ -4088,7 +4123,9 @@ async function idbDelete(key){
   function buildTile(r, isCd){
     var b = el('button','tile'); b.type='button'; b.dataset.i = r.i;
     b.style.setProperty('--h', r.hue);
-    b.setAttribute('aria-label', r.a+' — '+r.t+(isCd?'. Open CD details.':''));
+    var classifications = isCd ? null : cardClassification(r);
+    b.setAttribute('aria-label', r.a+' — '+r.t+(isCd?'. Open CD details.':
+      classifications.descriptions.length ? '. '+classifications.descriptions.join('. ')+'.' : ''));
     if(isCd) b.classList.add('cd-item');
     if(r.__userAdded) b.classList.add('is-user');
     if(r.img){
@@ -4110,7 +4147,7 @@ async function idbDelete(key){
     left.append(el('span','yr', r.y?String(r.y):''));
     if(!isCd) left.append(dotsFor(r.p));
     foot.append(left);
-    if(!isCd && r.s) foot.append(tierBadge(r.s));
+    if(classifications && classifications.descriptions.length) foot.append(classifications.badges);
     content.append(foot);
     b.append(content);
     if(state.least && lastMin!==null && r.p===lastMin) b.classList.add('is-least');
@@ -4154,7 +4191,7 @@ async function idbDelete(key){
   var COLS = [
     {k:null,h:'',cover:true}, {k:'artist',h:'Artist'}, {k:'title',h:'Title'}, {k:'comp',h:'Composer'},
     {k:'label',h:'Label'}, {k:null,h:'Cat #'}, {k:null,h:'Format'},
-    {k:'year',h:'Year',num:1}, {k:'score',h:'Score'}, {k:'plays',h:'Plays',num:1}, {k:'added',h:'Added'}
+    {k:'year',h:'Year',num:1}, {k:'score',h:'Music'}, {k:'plays',h:'Plays',num:1}, {k:'added',h:'Added'}
   ];
   function buildTable(list){
     var wrap = el('div','tablewrap'); var t = el('table'); var thead = el('thead'); var hr = el('tr');
@@ -4536,7 +4573,7 @@ async function idbDelete(key){
     [
       ['q', state.q ? 'Search: ' + state.q : ''],
       ['folder', state.folder !== DEFAULTS.folder ? 'Folder: ' + state.folder : ''],
-      ['tier', !cds && state.tier !== DEFAULTS.tier ? 'Score: ' + state.tier : ''],
+      ['tier', !cds && state.tier !== DEFAULTS.tier ? 'Music: ' + state.tier : ''],
       ['fmt', !cds && state.fmt !== DEFAULTS.fmt ? 'Format: ' + state.fmt : ''],
       ['missing', state.missing !== DEFAULTS.missing ? MISSING_LABELS[state.missing] : ''],
       ['mono', !cds && state.mono ? 'Mono only' : ''],
@@ -4586,7 +4623,7 @@ async function idbDelete(key){
     $('record-count').textContent = String(recs.filter(function(r){ return !isCdFormat(r.f); }).length);
     $('cd-count').textContent = String(recs.filter(function(r){ return hasCdFormat(r.f); }).length);
     var items = [[primaryArtists().length,'artists'],[Object.keys(labelIndex).length,'labels'],
-      [minY===9999?'–':minY+'–'+maxY,'released'],[plays,'plays logged'],[s,'S-tier']];
+      [minY===9999?'–':minY+'–'+maxY,'released'],[plays,'plays logged'],[s,'S-tier music']];
     var ul = $('stats'); ul.textContent=''; var f = frag();
     items.forEach(function(it){
       var li = el('li');
@@ -4792,13 +4829,13 @@ async function idbDelete(key){
     cb.append(p);
     return cb;
   }
-  function scoreSelect(r){
-    var s = el('select'); s.dataset.edit = 'sl'; s.setAttribute('aria-label','Personal score');
-    var o0 = el('option','', '— Not scored —'); o0.value = ''; s.append(o0);
-    var opts = SCORE_OPTIONS.slice();
-    if(r.sl && opts.indexOf(r.sl) < 0) opts.push(r.sl);
+  function classificationSelect(r, field, title, options){
+    var s = el('select'); s.dataset.edit = field; s.setAttribute('aria-label',title);
+    var o0 = el('option','', '— Not assessed —'); o0.value = ''; s.append(o0);
+    var opts = options.slice();
+    if(r[field] && opts.indexOf(r[field]) < 0) opts.push(r[field]);
     opts.forEach(function(v){ var o = el('option','', v); o.value = v; s.append(o); });
-    s.value = r.sl || '';
+    s.value = r[field] || '';
     return s;
   }
   function noteBox(r, field, title, placeholder){
@@ -5145,13 +5182,19 @@ async function idbDelete(key){
     }
     if(!cd){
       var actions = el('div','record-actions');
-      var scoreLabel = el('label','record-score','Score');
-      scoreLabel.append(scoreSelect(r));
       var logBtn = el('button','btn primary','+ Log a play'); logBtn.type = 'button'; logBtn.dataset.play = '1';
       var queueBtn = el('button','btn', listeningQueue.indexOf(r.key) >= 0 ? 'In Play next' : 'Play next');
       queueBtn.type = 'button'; queueBtn.dataset.queueAdd = '1'; queueBtn.disabled = listeningQueue.indexOf(r.key) >= 0;
-      actions.append(scoreLabel, logBtn, queueBtn);
+      actions.append(logBtn, queueBtn);
       body.append(actions);
+      var classifications = el('div','record-classifications');
+      classifications.append(el('p','hint','Music: performance and composition. Sound: recording and mastering. Record issues: noise on this copy. Card badges use M, S and I; issue abbreviations are No, Slt, Occ and Frq.'));
+      [['musicScore','Music classification',SCORE_OPTIONS],['soundScore','Sound classification',SCORE_OPTIONS],['recordIssues','Record issues',RECORD_ISSUES]].forEach(function(item){
+        var label = el('label','record-score',item[1]);
+        label.append(classificationSelect(r,item[0],item[1],item[2]));
+        classifications.append(label);
+      });
+      body.append(classifications);
     }
     var dl = el('dl','facts');
     if(mainLabel(r)) fact(dl,'Label', labelNodes(r, 'p'));
@@ -5169,7 +5212,7 @@ async function idbDelete(key){
     folderSelect.value = r.g;
     folderField.append(folderSelect,fb);
     fact(dl,'Folder', folderField);
-    fact(dl,'Added', fmtDate(r.d)); fact(dl,bonus ? 'Release condition (shared)' : 'Condition', r.cond);
+    fact(dl,'Added', fmtDate(r.d)); fact(dl,bonus ? 'Discogs condition (shared)' : 'Discogs condition', r.cond);
     if(!cd){
       fact(dl,'Rating', r.r?r.r+' of 5':'');
       var pd = fact(dl,'Plays', r.p!=null?String(r.p):'0'); if(pd) pd.dataset.plays = '1';
@@ -5798,7 +5841,7 @@ async function idbDelete(key){
     if(a.appears.length) counts.append(el('span','', 'on ' + plural(a.appears.length,'more')));
     if(a.minY) counts.append(el('span','', yearSpan(a)));
     if(a.hasRecords) counts.append(el('span','', plural(a.plays,'play')));
-    if(a.sTier) counts.append(el('span','', a.sTier+' S-tier'));
+    if(a.sTier) counts.append(el('span','', a.sTier+' S-tier music'));
     meta.append(counts);
     var bio = artistBio(a), bioBox = el('div','bio-sources');
     if(bio.sources.length){
@@ -5909,7 +5952,7 @@ async function idbDelete(key){
     counts.append(el('span','', collectionSummary(L.records)));
     if(L.minY) counts.append(el('span','', yearSpan(L)));
     if(L.hasRecords) counts.append(el('span','', plural(L.plays,'play')));
-    if(L.sTier) counts.append(el('span','', L.sTier + ' S-tier'));
+    if(L.sTier) counts.append(el('span','', L.sTier + ' S-tier music'));
     meta.append(counts);
     var na = Object.keys(L.artists).length;
     meta.append(el('p','bio','Every release in the collection on ' + L.name + ' — ' + collectionSummary(L.records) + ' by ' + plural(na,'artist') + '.'));
@@ -5975,7 +6018,7 @@ async function idbDelete(key){
       if(!a.primary) bits.push('sideman');
       else if(a.appears.length) bits.push('+' + a.appears.length + ' as sideman');
       if(a.plays) bits.push(plural(a.plays,'play'));
-      if(a.sTier) bits.push(a.sTier + ' S-tier');
+      if(a.sTier) bits.push(a.sTier + ' S-tier music');
       body.append(el('div','meta', bits.length ? bits.join(' · ') : '—'));
       li.append(body);
       var cnt = el('span','count');
@@ -6007,7 +6050,7 @@ async function idbDelete(key){
       var bits = [];
       if(L.minY) bits.push(yearSpan(L));
       bits.push(plural(Object.keys(L.artists).length, 'artist'));
-      if(L.sTier) bits.push(L.sTier + ' S-tier');
+      if(L.sTier) bits.push(L.sTier + ' S-tier music');
       body.append(el('div','meta', bits.join(' · ')));
       li.append(body);
       var cnt = el('span','count');
@@ -6058,7 +6101,7 @@ async function idbDelete(key){
     card('Artists',top(recs.map(function(r){ return r.a; })));
     card('Labels',top(recs.map(mainLabel)));
     card('Release decades',top(recs.map(function(r){ return r.y >= 1900 && r.y <= new Date().getFullYear() ? Math.floor(r.y/10)*10 + 's' : ''; })));
-    card('Record scores',top(records.map(function(r){ return r.s || 'Unscored'; })));
+    card('Music classifications',top(records.map(function(r){ return r.s || 'Unscored'; })));
   }
   function buildHealth(){
     var grid = $('health-grid'); grid.textContent = '';
@@ -7922,10 +7965,11 @@ async function idbDelete(key){
     var lines = [header.map(csvEscape).join(',')];
     list.forEach(function(r){
       var row = [r.c, r.araw || r.a, r.t, r.lraw || r.l, r.f, r.r || '', r.y || '', r.id || '', r.g, formatDateForCSV(r.d),
-        r.cond || '', r.buy || '', r.clean || '', r.p == null ? '' : r.p, r.sl || '', r.m || '', r.n || '', r.x || '', r.mt || '',
+        r.cond || '', r.buy || '', r.clean || '', r.p == null ? '' : r.p, '', r.m || '', r.n || '', r.x || '', r.mt || '',
         recordingDate(r) ? r.recording.start : '', recordingDate(r) ? r.recording.end : '',
         recordingDate(r) ? r.recording.source || '' : '', r.recording && r.recording.status || 'unknown',
-        Array.isArray(r.jazzStyles) ? JSON.stringify(r.jazzStyles) : '', r.cdComments || '', r.mainLabel || '']
+        Array.isArray(r.jazzStyles) ? JSON.stringify(r.jazzStyles) : '', r.cdComments || '', r.mainLabel || '',
+        r.musicScore || '', r.soundScore || '', r.recordIssues || '']
         .concat(extra.map(function(h){ return (r.xc||{})[h] || ''; }));
       lines.push(row.map(csvEscape).join(','));
     });
@@ -9063,9 +9107,11 @@ async function idbDelete(key){
       notify('Folder saved on this device.');
       return;
     }
-    if(e.target.dataset.edit === 'sl'){
-      if(recordEdit(r, { sl: e.target.value })) notify('Score saved on this device.');
-      else e.target.value = r.sl || '';
+    if(['musicScore','soundScore','recordIssues'].indexOf(e.target.dataset.edit) >= 0){
+      var field = e.target.dataset.edit, patch = {};
+      patch[field] = e.target.value;
+      if(recordEdit(r, patch)) notify('Classification saved on this device.');
+      else e.target.value = r[field] || '';
     }
   });
   dlg.addEventListener('submit', async function(e){
@@ -9265,6 +9311,10 @@ async function idbDelete(key){
   buildQueue();
   render();
   cloudArtworkStatus();
+  if(legacyScoreReset && cloud.published && cloud.session && cloud.ready && !cloud.dirty && !cloud.conflict &&
+     !cloud.pendingRestore && !cloud.pendingPlay && privatePrices.ready && !privatePrices.legacyDetected){
+    cloudChanged();
+  }
   if(cloud.dirty && cloud.published && cloud.session && !cloud.conflict && !privatePrices.legacyDetected){
     cloud.timer = setTimeout(function(){
       if(cloud.dirty && !cloud.saving && !cloud.conflict) cloudSave().catch(function(err){ console.error('Recovered cloud save failed:',err); });
