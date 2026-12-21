@@ -384,7 +384,7 @@ ul.artists-list li.empty:hover{background:transparent}
 .artists-view-toolbar{display:flex;align-items:center;gap:10px}
 .artists-view-search{flex:1 1 270px;max-width:480px}
 .artists-view-sort{height:44px;margin-left:auto;padding:0 14px;border:1px solid var(--line);border-radius:6px;background:var(--surface);color:var(--ink-2);font:12px var(--font-body)}
-.artists-view-grid{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:8px}
+.artists-view-grid{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:8px}
 .artists-view-card{display:flex;flex-direction:column;align-items:center;min-width:0;gap:4px;padding:12px 8px 14px;border:0;border-radius:6px;background:transparent;color:var(--ink);text-align:center;cursor:pointer;transition:background .15s}
 .artists-view-card:hover,.artists-view-card:focus-visible{background:var(--surface-2)}
 .artists-view-portrait{display:flex;align-items:center;justify-content:center;width:min(100%,250px);aspect-ratio:1;margin-bottom:6px;border-radius:50%;overflow:hidden;background:color-mix(in srgb,var(--accent) 23%,var(--surface-2));color:var(--accent);font:800 36px var(--font-display)}
@@ -1432,6 +1432,7 @@ body.collection-locked > .wrap{display:none}
       <p class="status" id="journal-page-status" role="status" aria-live="polite"></p>
       <button type="button" class="btn ghost" id="journal-next" aria-label="Next journal page" disabled>Next</button>
     </nav>
+    <div class="form-actions"><button type="button" class="btn danger" id="journal-clear" disabled>Clear journal</button></div>
   </div>
 </dialog>
 <dialog id="backups-dlg" class="form-dlg" aria-labelledby="backups-title">
@@ -2580,6 +2581,10 @@ async function idbDelete(key){
     },saveDelay == null ? 600 : saveDelay);
   }
   function cloudSaveError(err){
+    if(err.code === '57014' && err.cloudPhase && cloud.published && coversRunning && !coversFinalizing){
+      cloudStatus('Cloud save delayed. Changes are pending; the cover refresh will retry before finishing. Keep this page open.');
+      return;
+    }
     if(err.code === '40001') cloud.conflict = true;
     cloudStatus((cloud.conflict ? 'Conflict: another device saved changes. Export your edits, then load the latest collection. ' :
       cloud.pendingSaved ? 'Not saved to cloud. A local recovery copy is saved; keep an HTML backup and retry. ' :
@@ -5392,16 +5397,50 @@ async function idbDelete(key){
     return added.every(function(entry){ return entries.some(function(value){ return stableCloudJSON(value) === stableCloudJSON(entry); }); }) &&
       removed.every(function(id){ return !entries.some(function(value){ return value.id === id; }); });
   }
+  function journalPageRequest(page, size, search){
+    var now = new Date();
+    return cloudRequest('/rest/v1/rpc/journal_page',{
+      method:'POST',body:JSON.stringify({search_text:search,page_number:page,page_size:size,
+        month_start:new Date(now.getFullYear(),now.getMonth(),1).toISOString(),
+        month_end:new Date(now.getFullYear(),now.getMonth()+1,1).toISOString()})
+    },true);
+  }
+  async function clearJournal(expectedVersion, expectedItems){
+    if(!cloud.enabled){
+      await loadJournal(true);
+      if(stableCloudJSON(journal) !== expectedItems)
+        throw new Error('The journal changed. Review it before clearing again.');
+      await savePrivateJournal([]);
+      return;
+    }
+    try {
+      var saved = await cloudRequest('/rest/v1/rpc/clear_collection_journal',{
+        method:'POST',body:JSON.stringify({expected_version:expectedVersion})
+      },true);
+      if(!saved || saved.version !== expectedVersion + 1) throw new Error('Invalid clear-journal response.');
+      journalVersion = saved.version;
+    } catch(err){
+      if(err.code === '40001' || err.code === '57014' || (Number.isInteger(err.status) && err.status < 500)) throw err;
+      var result;
+      try { result = await journalPageRequest(0,1,''); }
+      catch(verifyError){ throw new Error('Could not confirm whether the journal was cleared. Reopen it before retrying. ' + verifyError.message); }
+      if(result && result.version === expectedVersion + 1 && result.total === 0){
+        journalVersion = result.version;
+        return;
+      }
+      throw new Error('Could not confirm whether the journal was cleared. Reopen it before retrying. ' + err.message);
+    }
+  }
+  function updateJournalClear(){
+    $('journal-clear').disabled = journalBusy || !journalReady || (journalStats ? journalStats.total : journal.length) === 0;
+  }
   async function refreshJournalPage(){
     var request = ++journalRequest;
     $('journal-prev').disabled = $('journal-next').disabled = true;
+    $('journal-clear').disabled = true;
     try {
       if(!cloud.enabled){ journalStats = null; await loadJournal(true); if(request === journalRequest) renderJournal(); return; }
-      var now = new Date(), result = await cloudRequest('/rest/v1/rpc/journal_page',{
-        method:'POST',body:JSON.stringify({search_text:$('journal-search').value.slice(0,200).trim(),page_number:journalPage,page_size:JOURNAL_PAGE_SIZE,
-          month_start:new Date(now.getFullYear(),now.getMonth(),1).toISOString(),
-          month_end:new Date(now.getFullYear(),now.getMonth()+1,1).toISOString()})
-      },true);
+      var result = await journalPageRequest(journalPage,JOURNAL_PAGE_SIZE,$('journal-search').value.slice(0,200).trim());
       if(request !== journalRequest) return;
       if(!result || ['version','total','match_count','month_count'].some(function(key){ return !Number.isInteger(result[key]) || result[key] < 0; }))
         throw new Error('Invalid listening journal page.');
@@ -5439,6 +5478,7 @@ async function idbDelete(key){
       return foldAccents(entry.artist + ' ' + entry.title).toLowerCase().includes(query);
     }).sort(function(a,b){ return b.at.localeCompare(a.at) || b.id.localeCompare(a.id); });
     var total = journalStats ? journalStats.total : journal.length, count = journalStats ? journalStats.match_count : matches.length;
+    updateJournalClear();
     var pages = Math.max(1,Math.ceil(count / JOURNAL_PAGE_SIZE));
     journalPage = Math.min(journalPage,pages - 1);
     var start = journalPage * JOURNAL_PAGE_SIZE;
@@ -5482,7 +5522,7 @@ async function idbDelete(key){
           await changeJournal([],[entry.id]);
           await refreshJournalPage(); notify('Journal date removed; the play count was not changed.');
         } catch(err){ notify('Could not remove the journal date: ' + err.message,null,true); }
-        finally { journalBusy = false; }
+        finally { journalBusy = false; updateJournalClear(); }
       });
       item.append(remove);
       list.append(item);
@@ -7280,7 +7320,7 @@ async function idbDelete(key){
   /* ---------- Covers ---------- */
   var coversDlg = $('covers-dlg'), coversBar = $('covers-bar'), coversCount = $('covers-count'),
       coversStatus = $('covers-status'), coversStart = $('covers-start'), coversStop = $('covers-stop'), coversLog = $('covers-log');
-  var coversRunning = false, coversStopping = false, coversReplace = $('covers-replace');
+  var coversRunning = false, coversStopping = false, coversFinalizing = false, coversReplace = $('covers-replace');
   ['covers-close','covers-close-2'].forEach(function(id){
     $(id).addEventListener('click',function(){ if(!coversRunning) coversDlg.close(); });
   });
@@ -7354,12 +7394,25 @@ async function idbDelete(key){
       coversCount.textContent = (i+1) + ' of ' + todo.length + ' — ' + done + ' ok, ' + failed + ' failed';
     }
     if(coversStopping) stopped = true;
+    if(cloud.enabled && cloud.published && (cloud.dirty || cloud.saving)){
+      coversStatus.textContent = 'Finishing cloud save. Keep this page open...';
+      coversStop.disabled = true;
+      if(cloud.saving) await cloud.saveFinished;
+      clearTimeout(cloud.timer);
+      coversFinalizing = true;
+      while(cloud.dirty && cloudCanEdit()){
+        try { await cloudSave(); }
+        catch(err){ console.error('Final cover cloud save failed:',err); break; }
+        clearTimeout(cloud.timer);
+      }
+      coversFinalizing = false;
+    } else if(done && cloud.dirty) cloudChanged();
     coversRunning = false; coversReplace.disabled = false; coversStop.disabled = true;
     $('covers-close').disabled = $('covers-close-2').disabled = false;
-    if(done && cloud.dirty) cloudChanged();
     coversStart.disabled = false;
     if(!/^Stopped:/.test(coversStatus.textContent)) coversStatus.textContent = (stopped ? 'Stopped. ' : 'Done. ') + done + ' updated, ' + failed + ' failed. ' +
-      (cloud.enabled ? 'Check cloud status for save confirmation.' : 'Save an HTML backup.');
+      (!cloud.enabled ? 'Save an HTML backup.' : !cloud.published ? 'Publish the collection to save these changes.' :
+        cloud.dirty ? 'Changes are not yet confirmed in the cloud. Check cloud status.' : 'Saved to cloud.');
     needIndex = true; refreshNow();
   });
 
@@ -8842,6 +8895,7 @@ async function idbDelete(key){
   $('journal-btn').addEventListener('click',async function(){
     journalPage = 0;
     $('journal-search').value = ''; $('journal-search').disabled = true;
+    $('journal-clear').disabled = true;
     $('journal-pagination').hidden = true;
     $('journal-list').textContent = '';
     $('journal-status').textContent = 'Loading private journal…';
@@ -8850,7 +8904,29 @@ async function idbDelete(key){
     journalBusy = true;
     try { await refreshJournalPage(); $('journal-search').disabled = false; }
     catch(err){ $('journal-status').textContent = 'Could not load the listening journal: ' + err.message; }
-    finally { journalBusy = false; }
+    finally { journalBusy = false; updateJournalClear(); }
+  });
+  $('journal-clear').addEventListener('click',async function(){
+    if(!cloudCanEdit() || !journalReady) return;
+    if(journalBusy){ notify('Wait for the listening journal operation to finish.',null,true); return; }
+    if(!confirm('Clear ALL dated plays from the listening journal, including other pages and search results? Record play counts will not change.')) return;
+    var expectedVersion = journalVersion, expectedItems = stableCloudJSON(journal);
+    journalBusy = true; journalRequest++;
+    $('journal-clear').disabled = $('journal-search').disabled = true;
+    $('journal-prev').disabled = $('journal-next').disabled = true;
+    $('journal-status').textContent = 'Clearing the listening journal...';
+    try {
+      await clearJournal(expectedVersion,expectedItems);
+      journalPage = 0;
+      await refreshJournalPage();
+      notify('Journal cleared; play counts were not changed.');
+    } catch(err){
+      await refreshJournalPage();
+      notify(err.code === '40001' ? 'The journal changed on another device. Nothing was cleared; review it before trying again.' :
+        'Could not clear the journal: ' + err.message,null,true);
+    } finally {
+      journalBusy = false; $('journal-search').disabled = false; updateJournalClear();
+    }
   });
   $('journal-search').addEventListener('input',function(){ journalPage = 0; refreshJournalPage(); });
   $('journal-prev').addEventListener('click',function(){ if(journalPage > 0){ journalPage--; refreshJournalPage(); } });

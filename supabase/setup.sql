@@ -550,6 +550,31 @@ $$;
 revoke all on function public.change_collection_journal(bigint,jsonb,jsonb) from public, anon;
 grant execute on function public.change_collection_journal(bigint,jsonb,jsonb) to authenticated;
 
+create or replace function public.clear_collection_journal(expected_version bigint)
+returns jsonb language plpgsql security definer set search_path = ''
+as $$
+declare
+  saved_version bigint;
+begin
+  perform pg_catalog.pg_advisory_xact_lock(610204);
+  if auth.uid() is distinct from 'e585fe35-5450-4588-b33a-0098fbf93415'::uuid then
+    raise exception 'Only the collection owner can clear the journal.' using errcode = '42501';
+  end if;
+  if expected_version is null or expected_version < 0 then
+    raise exception 'Invalid journal version.' using errcode = '22023';
+  end if;
+  update public.collection_journal set version = version + 1
+    where id = true and version = expected_version returning version into saved_version;
+  if not found then
+    raise exception 'The journal changed on another device. Reload before clearing.' using errcode = '40001';
+  end if;
+  delete from public.collection_journal_entries;
+  return jsonb_build_object('version', saved_version);
+end;
+$$;
+revoke all on function public.clear_collection_journal(bigint) from public, anon;
+grant execute on function public.clear_collection_journal(bigint) to authenticated;
+
 create or replace function public.journal_page(
   search_text text, page_number integer, page_size integer, month_start timestamptz, month_end timestamptz
 )

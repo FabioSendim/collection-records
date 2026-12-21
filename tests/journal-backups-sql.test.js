@@ -104,3 +104,30 @@ test('journal migration, atomic plays and retained complete snapshots work in Po
     await assert.rejects(query('select public.restore_collection_backup($1,$2::jsonb)', [selected.id, JSON.stringify(versions)]), /Only the collection owner/);
   } finally { await db.close(); }
 });
+
+test('clearing the journal is atomic, versioned and backed up without changing the collection', async () => {
+  const db = new PGlite();
+  const query = (text, params = []) => db.query(text, params);
+  try {
+    await db.exec("create role anon; create role authenticated; create schema auth; grant usage on schema auth to authenticated; create function auth.uid() returns uuid language sql as $$ select nullif(current_setting('test.owner',true),'')::uuid $$;");
+    await db.exec(sql);
+    await query("select set_config('test.owner',$1,false)", [owner]);
+    await query('select public.save_collection(0,$1::jsonb)', [JSON.stringify(payload)]);
+    const entries = Array.from({ length: 101 }, (_, i) => ({
+      ...legacy, id: (i + 1).toString(16).padStart(32, '0')
+    }));
+    await query('select public.change_collection_journal(0,$1::jsonb,$2::jsonb)', [JSON.stringify(entries.slice(0, 100)), '[]']);
+    await query('select public.change_collection_journal(1,$1::jsonb,$2::jsonb)', [JSON.stringify(entries.slice(100)), '[]']);
+    await assert.rejects(query('select public.clear_collection_journal(1)'), /changed on another device/);
+    await query("select set_config('test.owner',$1,false)", ['00000000-0000-0000-0000-000000000000']);
+    await assert.rejects(query('select public.clear_collection_journal(2)'), /Only the collection owner/);
+    assert.equal((await query('select count(*)::int as count from public.collection_journal_entries')).rows[0].count, 101);
+    await query("select set_config('test.owner',$1,false)", [owner]);
+    assert.equal((await query('select public.clear_collection_journal(2) as result')).rows[0].result.version, 3);
+    assert.equal((await query('select count(*)::int as count from public.collection_journal_entries')).rows[0].count, 0);
+    assert.deepEqual((await query('select version,payload from public.collection_state')).rows[0], { version: 1, payload });
+    const backup = (await query('select snapshot from public.collection_backups order by id desc limit 1')).rows[0].snapshot;
+    assert.equal(backup.journal.length, 101);
+    assert.deepEqual(backup.collection, payload);
+  } finally { await db.close(); }
+});

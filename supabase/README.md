@@ -105,7 +105,9 @@ artist photos to 320 pixels. An artwork status line reports loading or failures;
 **Replace existing covers too** to refresh all Discogs-linked releases from
 their primary Discogs image. This can overwrite uploaded or manually selected
 covers; releases without a Discogs ID are skipped. Failed lookups keep their
-existing covers. Keep the page open and check cloud save status when finished.
+existing covers. During a refresh, a database timeout is reported as a delay
+and retried before completion. Keep the page open until the final cloud save is
+confirmed; an unresolved failure is reported when the refresh finishes.
 
 Immutable image content is cached in IndexedDB by its Supabase hash. Subsequent
 visits still fetch the latest collection metadata, but unchanged artwork is
@@ -289,6 +291,12 @@ search ignores accents and case. Previous/Next browse 20 matching entries per
 page, without discarding older history. The list scrolls within the dialog;
 long names stay compact and their full text is available on hover. A trash
 button removes a date after confirmation.
+**Clear journal** removes all dated plays, including those on other pages or
+hidden by search, after confirmation. It leaves record play counts unchanged.
+Cloud clearing is atomic and refuses to overwrite a newer journal from another
+device; reload and confirm again if a conflict occurs. For a published
+collection, the previous state is included in the automatic snapshot before
+the clear.
 
 The journal shows dated plays and the current month's total. Undo removes the
 date created by that play and restores its count and queue position. The

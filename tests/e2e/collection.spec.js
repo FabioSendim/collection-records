@@ -107,6 +107,19 @@ test('Artists view searches, sorts and opens spotlights without changing record 
   await expect(page.locator('#q')).toHaveValue('miles');
 });
 
+test('Artists view fits seven portraits per row on desktop', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await mockCloud(page);
+  await openCollection(page);
+  await page.locator('#vartists').click();
+  const positions = await page.locator('#artists-view-grid .artists-view-card').evaluateAll(cards =>
+    cards.slice(0, 8).map(card => card.getBoundingClientRect().top));
+  expect(positions).toHaveLength(8);
+  expect(positions.slice(0, 7).every(top => top === positions[0])).toBe(true);
+  expect(positions[7]).toBeGreaterThan(positions[0]);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(1280);
+});
+
 test('Artists view fits a narrow phone and retains its own search', async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 800 });
   await mockCloud(page);

@@ -121,6 +121,14 @@ async function mockCloud(page, { status = 200, published = true, payload = colle
     } else if (owner && url.pathname === '/rest/v1/collection_journal_entries') {
       const ids = url.searchParams.get('id').slice(4, -1).split(',');
       body = journalState.items.filter(entry => ids.includes(entry.id)).map(entry => ({ entry }));
+    } else if (owner && url.pathname === '/rest/v1/rpc/clear_collection_journal') {
+      if (onJournalRequest) onJournalRequest('clear');
+      const request = route.request().postDataJSON();
+      if (request.expected_version !== journalState.version) {
+        await route.fulfill({ status: 409, headers: { 'access-control-allow-origin': '*' }, body: '{"code":"40001","message":"Journal changed"}' }); return;
+      }
+      journalState.items = [];
+      body = { version: ++journalState.version };
     } else if (owner && url.pathname === '/rest/v1/rpc/change_collection_journal') {
       const request = route.request().postDataJSON();
       if (request.expected_version !== journalState.version) {
@@ -829,6 +837,98 @@ test('journal removal reports a failed page refresh without claiming the saved d
   await expect(page.locator('#notice-message')).toContainText('Journal date removed');
   await expect(page.locator('#journal-status')).toContainText('Could not load the listening journal');
   expect(journalState.items).toHaveLength(0);
+});
+
+test('clears every journal page after confirmation without changing play counts', async ({ page }) => {
+  const journalState = {
+    version: 3,
+    items: Array.from({ length: 45 }, (_, index) => ({
+      id: index.toString(16).padStart(32, '0'), key: 'id:999123', artist: 'Journal Artist',
+      title: 'Album ' + index, at: new Date(Date.UTC(2026, 0, 1, 0, index)).toISOString()
+    }))
+  };
+  const requests = [];
+  await mockCloud(page, { journalState, onJournalRequest: action => requests.push(action) });
+  await page.goto('/hosted.html');
+  await page.locator('#out .tile').click();
+  const plays = await page.locator('#dlg [data-plays]').textContent();
+  await page.keyboard.press('Escape');
+  await page.locator('#shelf-journal').click();
+  await expect(page.locator('#journal-status')).toContainText('45 dated plays');
+  await page.locator('#journal-search').fill('Album 44');
+  await expect(page.locator('#journal-status')).toContainText('1 match');
+  page.once('dialog', dialog => dialog.dismiss());
+  await page.locator('#journal-clear').click();
+  expect(journalState.items).toHaveLength(45);
+  expect(requests).not.toContain('clear');
+  page.once('dialog', dialog => dialog.accept());
+  await page.locator('#journal-clear').click();
+  await expect(page.locator('#notice-message')).toContainText('Journal cleared');
+  await expect(page.locator('#journal-status')).toContainText('0 dated plays');
+  await expect(page.locator('#journal-clear')).toBeDisabled();
+  expect(journalState.items).toHaveLength(0);
+  expect(journalState.version).toBe(4);
+  await page.locator('#journal-close').click();
+  await page.locator('#out .tile').click();
+  await expect(page.locator('#dlg [data-plays]')).toHaveText(plays);
+});
+
+test('clearing a stale journal does not erase another device’s newer entries', async ({ page }) => {
+  const item = { id: 'a'.repeat(32), key: 'id:999123', artist: 'Mock', title: 'Album', at: '2026-01-01T00:00:00.000Z' };
+  const journalState = { version: 0, items: [item] };
+  await mockCloud(page, { journalState });
+  await page.goto('/hosted.html');
+  await page.locator('#shelf-journal').click();
+  await expect(page.locator('#journal-clear')).toBeEnabled();
+  journalState.items.push({ ...item, id: 'b'.repeat(32), title: 'Newer play' });
+  journalState.version++;
+  page.once('dialog', dialog => dialog.accept());
+  await page.locator('#journal-clear').click();
+  await expect(page.locator('#notice-message')).toContainText('Nothing was cleared');
+  await expect(page.locator('#journal-status')).toContainText('2 dated plays');
+  expect(journalState.items).toHaveLength(2);
+});
+
+for (const committed of [true, false]) {
+  test(`clear journal verifies a lost response ${committed ? 'after' : 'without'} a commit`, async ({ page }) => {
+    const journalState = { version: 0, items: [{
+      id: 'a'.repeat(32), key: 'id:999123', artist: 'Mock', title: 'Album', at: '2026-01-01T00:00:00.000Z'
+    }] };
+    let attempts = 0;
+    await mockCloud(page, { journalState });
+    await page.route(CLOUD_ORIGIN + '/rest/v1/rpc/clear_collection_journal', async route => {
+      attempts++;
+      if (committed) { journalState.items = []; journalState.version++; }
+      await route.fulfill({ status: 503, headers: { 'access-control-allow-origin': '*', 'content-type': 'application/json' },
+        body: JSON.stringify({ message: 'Response lost' }) });
+    });
+    await page.goto('/hosted.html');
+    await page.locator('#shelf-journal').click();
+    await expect(page.locator('#journal-clear')).toBeEnabled();
+    page.once('dialog', dialog => dialog.accept());
+    await page.locator('#journal-clear').click();
+    await expect(page.locator('#notice-message')).toContainText(committed ? 'Journal cleared' : 'Could not confirm whether');
+    await expect(page.locator('#journal-status')).toContainText(committed ? '0 dated plays' : '1 dated play');
+    expect(attempts).toBe(1);
+  });
+}
+
+test('clearing an offline journal persists after reloading the HTML backup', async ({ page }) => {
+  const localFile = pathToFileURL(join(__dirname, '..', '..', 'index.html')).href;
+  await page.goto(localFile);
+  await page.evaluate(() => localStorage.setItem('rcListeningJournal_v1', JSON.stringify([{
+    id: 'a'.repeat(32), key: 'id:1', artist: 'Offline', title: 'Album', at: '2026-01-01T00:00:00.000Z'
+  }])));
+  await page.reload();
+  await page.locator('#shelf-journal').click();
+  await expect(page.locator('#journal-clear')).toBeEnabled();
+  page.once('dialog', dialog => dialog.accept());
+  await page.locator('#journal-clear').click();
+  await expect(page.locator('#journal-status')).toContainText('0 dated plays');
+  await page.reload();
+  await page.locator('#shelf-journal').click();
+  await expect(page.locator('#journal-status')).toContainText('0 dated plays');
+  await expect(page.locator('#journal-clear')).toBeDisabled();
 });
 
 test('play confirmations expire, clear on leaving the record and still support Undo', async ({ page }) => {
@@ -2624,6 +2724,68 @@ test('stopping a cover refresh does not apply an in-flight lookup', async ({ pag
   await expect(page.locator('#covers-close')).toBeEnabled();
   expect(saved).toBeUndefined();
 });
+
+for (const finalSaveSucceeds of [true, false]) {
+  test(`cover refresh handles a timeout when its final save ${finalSaveSucceeds ? 'recovers' : 'still fails'}`, async ({ page }) => {
+    test.setTimeout(60000);
+    await page.addInitScript(() => {
+      const original = window.setTimeout;
+      window.setTimeout = (callback, delay, ...args) =>
+        original(callback, delay === 2000 || delay === 5000 ? 10 : delay, ...args);
+    });
+    const payload = collectionPayload();
+    const ids = Array.from({ length: 11 }, (_, i) => 999123 + i);
+    payload.CSV = 'Artist,Title,release_id,Format,CollectionFolder\n' +
+      ids.map(id => `Artist,Album ${id},${id},LP,Jazz\n`).join('');
+    payload.COVERS = Object.fromEntries(ids.map(id => [id, HASH]));
+    let attempts = 0, allowSave = false, releaseLast, lastStarted, saved;
+    const lastRequest = new Promise(resolve => { lastStarted = resolve; });
+    const gate = new Promise(resolve => { releaseLast = resolve; });
+    await mockCloud(page, { owner: true, payload, allowAssetRehash: true, onSave: value => { saved = value; } });
+    await page.route(CLOUD_ORIGIN + '/rest/v1/rpc/save_collection*', async route => {
+      attempts++;
+      if (allowSave) return route.fallback();
+      await route.fulfill({
+        status: 500, headers: { 'access-control-allow-origin': '*', 'content-type': 'application/json' },
+        body: JSON.stringify({ code: '57014', message: 'canceling statement due to statement timeout' })
+      });
+    });
+    await page.route('**/.netlify/functions/discogs?**', async route => {
+      const params = new URL(route.request().url()).searchParams;
+      if (params.has('img')) {
+        await route.fulfill({ contentType: 'image/png', body: Buffer.from(IMAGE.split(',')[1], 'base64') });
+      } else if (params.has('id')) {
+        const id = Number(params.get('id'));
+        if (id === ids.at(-1)) { lastStarted(); await gate; }
+        await route.fulfill({ contentType: 'application/json', body: JSON.stringify({ id, cover_image: 'https://i.discogs.com/front.png' }) });
+      } else await route.fulfill({ contentType: 'application/json', body: '{"discogsToken":true}' });
+    });
+    await page.goto('/hosted.html');
+    await expect(page.locator('#cloud-status')).toContainText('Owner signed in');
+    await page.locator('#collection-tools > summary').click();
+    await page.locator('#covers-btn').click();
+    await page.locator('#covers-replace').check();
+    page.once('dialog', dialog => dialog.accept());
+    await page.locator('#covers-start').click();
+    await lastRequest;
+    await expect.poll(() => attempts, { timeout: 10000 }).toBe(3);
+    await expect(page.locator('#cloud-status')).toContainText('Cloud save delayed');
+    await expect(page.locator('#notice')).toBeHidden();
+    allowSave = finalSaveSucceeds;
+    releaseLast();
+    if (finalSaveSucceeds) {
+      await expect(page.locator('#covers-status')).toContainText('11 updated, 0 failed. Saved to cloud.', { timeout: 15000 });
+      await expect(page.locator('#notice')).toBeHidden();
+      expect(saved.COVERS[String(ids.at(-1))]).not.toBe(HASH);
+    } else {
+      await expect(page.locator('#covers-status')).toContainText('Changes are not yet confirmed in the cloud', { timeout: 15000 });
+      await expect(page.locator('#notice-message')).toContainText('Cloud save failed');
+      await expect(page.locator('#cloud-status')).toContainText('Not saved to cloud');
+      expect(attempts).toBe(6);
+      expect(saved).toBeUndefined();
+    }
+  });
+}
 
 test('chooses a Discogs image for a shared release and saves it to the cloud', async ({ page }) => {
   const payload = collectionPayload();
