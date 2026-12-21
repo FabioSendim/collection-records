@@ -4425,19 +4425,29 @@ test('ambiguous Discogs name variations are not merged', async ({ page }) => {
   await expect(page.locator('#artist-dlg')).not.toContainText('Verified');
 });
 
-test('an unscanned exact artist name is not merged into a verified identity', async ({ page }) => {
+test('partially scanned artists keep their releases together across spotlights, filters and reloads', async ({ page }) => {
   const payload = collectionPayload();
-  const artist = { id: 41, name: 'Jordan Example', anv: '' };
-  payload.CSV = 'Artist,Title,release_id,Format\nJordan Example,Verified,810501,LP\nJordan Example,Unverified,810502,LP\n';
+  const artist = { id: 41, name: 'Chick Corea', anv: '' };
+  payload.CSV = 'Artist,Title,release_id,Format\nChick Corea,"Now He Sings, Now He Sobs",810501,LP\nChick Corea,The Mad Hatter,810502,LP\n';
   payload.EXTRA = { artistCredits: { '810501': { artists: [artist], people: [artist] } } };
-  payload.COVERS = {}; payload.PORTRAITS = {};
+  payload.COVERS = {}; payload.PORTRAITS = { 'chick corea': PORTRAIT_HASH };
   await mockCloud(page, { payload });
   await page.goto('/hosted.html#view=artists');
   const cards = page.locator('#artists-view-grid .artists-view-card');
-  await expect(cards).toHaveCount(2);
-  await cards.filter({ hasText: 'Jordan Example' }).first().click();
-  await expect(page.locator('#artist-dlg')).toContainText('Verified');
-  await expect(page.locator('#artist-dlg')).not.toContainText('Unverified');
+  await expect(cards).toHaveCount(1);
+  await expect(cards.locator('.artists-view-name')).toHaveText('Chick Corea');
+  await expect(cards.locator('img')).toHaveAttribute('src', IMAGE);
+  await cards.click();
+  await expect(page.locator('#artist-dlg')).toContainText('Now He Sings, Now He Sobs');
+  await expect(page.locator('#artist-dlg')).toContainText('The Mad Hatter');
+  await page.locator('#artist-dlg [data-show-artist]').click();
+  await expect(page.locator('#out .tile')).toHaveCount(2);
+  await expect(page).toHaveURL(/artist=discogs%3A41/);
+  await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem('fs-state-v4') || '{}').view)).toBe('grid');
+  await page.reload();
+  await expect(page.locator('#out .tile')).toHaveCount(2);
+  await page.goto('/hosted.html#view=grid&artist=Chick%20Corea');
+  await expect(page.locator('#out .tile')).toHaveCount(2);
 });
 
 test('artists with identical Discogs names remain distinct when their IDs differ', async ({ page }) => {

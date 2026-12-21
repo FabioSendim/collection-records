@@ -317,6 +317,14 @@ saved; they do not sync automatically.
 
 ## Saving and recovery
 
+### Artist grouping
+
+Releases without scanned artist credits share an artist page with a uniquely
+matched Discogs identity already present in the collection. This avoids duplicate
+cards when only some releases have been scanned. Release-specific identities
+take precedence; conflicting IDs or ambiguous name variations stay separate.
+Grouping does not rewrite the original artist credits or move collection data.
+
 ### Automatic versioned backups
 
 After initial publication, each successful cloud mutation first captures a
@@ -349,6 +357,14 @@ all devices. The Phono stage disclosure has been removed from Records details.
   the page stays open. If it still fails, the status identifies whether artwork
   upload or the collection save failed. Check Supabase database logs and query
   performance if timeouts persist; retrying does not fix an overloaded database.
+  A statement timeout cancels that save transaction; it is not a successful save
+  with a harmless warning. A later successful save includes the pending edits,
+  which can explain why they eventually appear on other devices. Keep the page
+  open until **Saved to cloud** appears. For recurring failures, use Supabase
+  **Logs → Postgres** to find the `57014` entry at the time of the failure and
+  check the failing statement, lock waits and database resource usage before
+  changing timeouts. Do not share access tokens or private collection contents
+  when reporting diagnostics.
 - **Save / retry cloud changes** retries failed saves. Pending snapshots are
   stored in this browser's IndexedDB and recovered after reload for the signed-in
   owner. Recovered changes retry automatically when their cloud version still

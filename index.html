@@ -3012,7 +3012,7 @@ async function idbDelete(key){
         if(p && Number.isInteger(p.id) && p.id > 0 && (artistKey(p.name) === k || artistKey(p.anv) === k)) ids[p.id] = true;
       });
       var matches = Object.keys(ids);
-      return matches.length === 1 && artistTargetsById[matches[0]] || k;
+      if(matches.length) return matches.length === 1 && artistTargetsById[matches[0]] || k;
     }
     return artistAliases[k] || k;
   }
