@@ -1219,7 +1219,7 @@ body.collection-locked > .wrap{display:none}
       <summary class="btn" aria-label="Collection tools"><svg class="tools-desktop-icon" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true" focusable="false"><ellipse cx="12" cy="5" rx="8" ry="3"></ellipse><path d="M4 7.5v4c0 1.7 3.6 3 8 3s8-1.3 8-3v-4c-1.6 1.5-4.6 2.2-8 2.2S5.6 9 4 7.5zm0 6v4c0 1.7 3.6 3 8 3s8-1.3 8-3v-4c-1.6 1.5-4.6 2.2-8 2.2s-6.4-.7-8-2.2z"></path></svg><span class="tools-label">Collection tools</span><svg class="tools-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true" focusable="false"><path d="m9 5 7 7-7 7"></path></svg><svg class="tools-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M4 7h16M4 12h16M4 17h16"></path><circle cx="8" cy="7" r="2" fill="var(--surface)"></circle><circle cx="16" cy="12" r="2" fill="var(--surface)"></circle><circle cx="10" cy="17" r="2" fill="var(--surface)"></circle></svg></summary>
       <div class="tools-panel">
       <h3>Collection</h3>
-      <button type="button" class="btn" id="covers-btn" title="Fetch missing covers from Discogs">Fetch covers</button>
+      <button type="button" class="btn" id="covers-btn" title="Fetch or refresh covers from Discogs">Fetch covers</button>
       <button type="button" class="btn" id="photos-btn" title="Fetch missing artist photos (Wikipedia, then Discogs)">Fetch artist photos</button>
       <button type="button" class="btn" id="details-btn">Save release information</button>
       <button type="button" class="btn" id="enrichment-btn">Collection enrichment</button>
@@ -1532,7 +1532,7 @@ body.collection-locked > .wrap{display:none}
     <div class="form-hero">
       <button type="button" class="x" id="add-close" aria-label="Close">✕</button>
       <h2 id="add-title">Add a record</h2>
-      <p id="add-record-help">Scan the vinyl barcode with your phone or tablet, or type the digits below. Choose your pressing, then preview and confirm. For CDs and SACDs, use Add CD. No camera images leave this device. No barcode? Paste a Discogs release URL — for example <code>https://www.discogs.com/release/15796599</code> — or just the numeric ID. The cover, credits, and tracklist are fetched from Discogs.</p>
+      <p id="add-record-help">Scan the vinyl barcode with your phone or tablet, or type the digits below. Choose your pressing, then preview and confirm. For CDs and SACDs, use Add CD. No camera images leave this device. No barcode? Paste a Discogs release URL - for example <code>https://www.discogs.com/release/15796599</code> - or just the numeric ID. The cover, credits, and tracklist are fetched from Discogs.</p>
       <p id="add-cd-help" hidden="">Scan the CD or SACD's barcode with your phone or tablet, or type the digits below. Both hybrid and single-layer SACDs are supported. Barcodes can match several editions: choose the release that matches your disc, then preview and confirm. No camera images leave this device.</p>
     </div>
     <div class="form-body">
@@ -1643,10 +1643,11 @@ body.collection-locked > .wrap{display:none}
   <form method="dialog">
     <div class="form-hero">
       <button type="button" class="x" id="covers-close" aria-label="Close">✕</button>
-      <h2>Fetch missing covers</h2>
-      <p>Each record without a cover is looked up once at Discogs. The images are cached in this browser; use Save as HTML to bake them into the file.</p>
+      <h2>Fetch covers</h2>
+      <p>Fetch missing covers, or replace covers for Discogs-linked releases with their primary Discogs image. Existing custom covers may be replaced. Manual releases without a Discogs ID are skipped.</p>
     </div>
     <div class="form-body">
+      <label class="chk"><input type="checkbox" id="covers-replace"> Replace existing covers too</label>
       <div class="progress"><span id="covers-bar"></span></div>
       <div class="progress-meta">
         <span id="covers-count">—</span>
@@ -2568,7 +2569,7 @@ async function idbDelete(key){
     });
     return cloud.persistence;
   }
-  function cloudChanged(){
+  function cloudChanged(saveDelay){
     if(!cloud.enabled || !cloud.session || !cloud.ready || cloud.conflict || cloud.replacing || cloud.pendingRestore || cloud.pendingPlay) return;
     cloud.dirty = true; cloud.generation++;
     cloudStatus(cloud.published ? 'Changes pending cloud save. Keep this page open.' : 'Unpublished changes pending. Keep this page open to publish them.');
@@ -2576,7 +2577,7 @@ async function idbDelete(key){
     clearTimeout(cloud.timer);
     cloud.timer = setTimeout(function(){
       if(cloud.published && !cloud.saving) cloudSave().catch(function(err){ console.error('Automatic cloud save failed:',err); });
-    },600);
+    },saveDelay == null ? 600 : saveDelay);
   }
   function cloudSaveError(err){
     if(err.code === '40001') cloud.conflict = true;
@@ -6745,6 +6746,11 @@ async function idbDelete(key){
       return url.protocol === 'https:' && /^(i|img)\.discogs\.com$/i.test(url.hostname);
     } catch(err){ return false; }
   }
+  function discogsPrimaryCover(release){
+    var images = Array.isArray(release.images) ? release.images : [];
+    var primary = images.find(function(image){ return image && image.type === 'primary' && image.uri; });
+    return release.cover_image || (primary && primary.uri) || (images[0] && images[0].uri) || release.thumb || '';
+  }
   function selectCoverChoice(index){
     coverChoices.forEach(function(choice,i){ choice.selected = i === index && !choice.current; });
     $('cover-choices').querySelectorAll('button').forEach(function(button){
@@ -7274,44 +7280,70 @@ async function idbDelete(key){
   /* ---------- Covers ---------- */
   var coversDlg = $('covers-dlg'), coversBar = $('covers-bar'), coversCount = $('covers-count'),
       coversStatus = $('covers-status'), coversStart = $('covers-start'), coversStop = $('covers-stop'), coversLog = $('covers-log');
-  var coversRunning = false;
-  wireDialogClose(coversDlg, ['covers-close','covers-close-2']);
-  coversStop.addEventListener('click', function(){ coversRunning = false; coversStatus.textContent = 'Stopping…'; });
+  var coversRunning = false, coversStopping = false, coversReplace = $('covers-replace');
+  ['covers-close','covers-close-2'].forEach(function(id){
+    $(id).addEventListener('click',function(){ if(!coversRunning) coversDlg.close(); });
+  });
+  coversDlg.addEventListener('click',function(event){ if(event.target === coversDlg && !coversRunning) coversDlg.close(); });
+  coversDlg.addEventListener('cancel',function(event){ if(coversRunning) event.preventDefault(); });
+  coversStop.addEventListener('click', function(){
+    coversStopping = true; coversStop.disabled = true; coversStatus.textContent = 'Stopping after the current release…';
+  });
+  function updateCoversReady(){
+    var count = recs.filter(function(r){ return r.id && (coversReplace.checked || !r.img); }).length;
+    coversCount.textContent = count ? plural(count,'release') + (coversReplace.checked ? ' to refresh' : ' need a cover') : 'Nothing to do';
+    coversStatus.textContent = count ? 'Ready' : 'Nothing to do';
+    coversStart.disabled = !count || onFileProtocol;
+  }
+  coversReplace.addEventListener('change', updateCoversReady);
   $('covers-btn').addEventListener('click', function(){
     if(!coversRunning){
-      var missing = recs.filter(function(r){ return !r.img && r.id; }).length;
-      coversCount.textContent = missing ? plural(missing,'record') + ' need a cover' : 'All records already have a cover';
-      coversStatus.textContent = missing ? 'Ready' : 'Nothing to do';
+      coversReplace.checked = false;
+      updateCoversReady();
       coversBar.style.width = '0%';
       clearLog(coversLog);
-      var ok = serverNote(coversLog);
-      coversStart.disabled = missing === 0 || !ok;
+      serverNote(coversLog);
       coversStop.disabled = true;
     }
     coversDlg.showModal();
   });
   coversStart.addEventListener('click', async function(){
-    if(coversRunning) return;
-    coversRunning = true; coversStart.disabled = true; coversStop.disabled = false;
+    if(coversRunning || !cloudCanEdit() || !serverNote(coversLog)) return;
+    var replace = coversReplace.checked;
+    var todo = recs.filter(function(r){ return r.id && (replace || !r.img); });
+    if(!todo.length){ updateCoversReady(); return; }
+    if(replace && !confirm('Replace covers for ' + plural(todo.length,'Discogs-linked release') +
+      ' with their primary Discogs images? This can overwrite covers you selected or uploaded. Releases without a Discogs ID are skipped.')) return;
+    coversRunning = true; coversStopping = false; coversStart.disabled = true; coversStop.disabled = false;
+    coversReplace.disabled = true;
+    $('covers-close').disabled = $('covers-close-2').disabled = true;
     clearLog(coversLog);
-    var todo = recs.filter(function(r){ return !r.img && r.id; });
-    var done = 0, failed = 0;
-    for(var i=0;i<todo.length && coversRunning;i++){
-      var r = todo[i];
+    var done = 0, failed = 0, stopped = false;
+    for(var i=0;i<todo.length && !coversStopping;i++){
+      var r = todo[i], original = r.img;
+      if(!cloudCanEdit()){ stopped = true; break; }
       coversStatus.textContent = 'Fetching ' + r.a + ' — ' + r.t;
       try {
         var d = await dgRelease(r.id);
-        if(!r.hasKB && !hasCredits(r)){
+        if(coversStopping){ stopped = true; break; }
+        if(!d || String(d.id) !== String(r.id)) throw new Error('Discogs returned a different release ID');
+        if(!replace && !r.hasKB && !hasCredits(r)){
           var cr = creditsFromRelease(d);
           cachePut('credits', r.id, cr); r.comp = cr.comp; r.pers = cr.pers; r.trk = cr.trk; refreshRecord(r);
-        } else harvestArtistIds(d);
-        var coverUrl = d.cover_image || (d.images && d.images[0] && d.images[0].uri) || d.thumb || '';
+        } else if(!replace) harvestArtistIds(d);
+        var coverUrl = discogsPrimaryCover(d);
         if(!coverUrl) throw new Error('Discogs has no image for this release');
-        r.img = await imageToDataURL(coverUrl, 400, 0.78);
-        idbPut('cover:' + r.id, r.img).catch(function(){});
-        cloudChanged();
-        if(r.__userAdded) saveUserRecords();
+        var image = await imageToDataURL(coverUrl, 400, 0.78);
+        if(coversStopping){ stopped = true; break; }
+        if(!cloudCanEdit() || byKey[r.key] !== r || r.img !== original) throw new Error('Editing is unavailable or the release cover changed');
+        if(!cloud.enabled || (!cloud.published && !cloud.hostedShell)){
+          var context = coverContext(r);
+          await idbPut('cover-choice:' + mediaStorageKey(r), {image:image,source:context.source,bakedAt:context.bakedAt,restoreAt:context.restoreAt});
+        }
+        r.img = image;
         done++;
+        cloudChanged(done % 10 === 0 ? 600 : 15000);
+        if(r.__userAdded) saveUserRecords();
       } catch(err){
         failed++;
         var msg = fetchError(err);
@@ -7321,8 +7353,13 @@ async function idbDelete(key){
       coversBar.style.width = Math.round(((i+1)/todo.length)*100) + '%';
       coversCount.textContent = (i+1) + ' of ' + todo.length + ' — ' + done + ' ok, ' + failed + ' failed';
     }
-    coversRunning = false; coversStart.disabled = false; coversStop.disabled = true;
-    if(!/^Stopped/.test(coversStatus.textContent)) coversStatus.textContent = 'Done';
+    if(coversStopping) stopped = true;
+    coversRunning = false; coversReplace.disabled = false; coversStop.disabled = true;
+    $('covers-close').disabled = $('covers-close-2').disabled = false;
+    if(done && cloud.dirty) cloudChanged();
+    coversStart.disabled = false;
+    if(!/^Stopped:/.test(coversStatus.textContent)) coversStatus.textContent = (stopped ? 'Stopped. ' : 'Done. ') + done + ' updated, ' + failed + ' failed. ' +
+      (cloud.enabled ? 'Check cloud status for save confirmation.' : 'Save an HTML backup.');
     needIndex = true; refreshNow();
   });
 
@@ -7432,7 +7469,7 @@ async function idbDelete(key){
           try { artistInfo = discogsArtistCredits(d); } catch(err){ artistError = fetchError(err); }
         }
         var details = savedReleaseDetails(d,old,cr), image = '', imageError = '';
-        var coverUrl = r.img || d.cover_image || (d.images && d.images[0] && d.images[0].uri) || d.thumb || '';
+        var coverUrl = r.img || discogsPrimaryCover(d);
         if(!storedCover(r) && coverUrl){
           try { image = await imageToDataURL(coverUrl,400,0.78); }
           catch(err){ imageError = fetchError(err); }
@@ -7802,7 +7839,7 @@ async function idbDelete(key){
       y:String(year||''), g:folder, d:nowISO(), p:'0', m:mono, mt:nowISO(),
       xc:{Country:d.country || '',Barcode:(d.identifiers||[]).filter(function(i){ return i.type === 'Barcode'; }).map(function(i){ return i.value; }).join('; ')} });
     r.comp = cr.comp; r.pers = cr.pers; r.trk = cr.trk; r.styles = cr.styles;
-    r.img = d.cover_image || (d.images && d.images[0] && d.images[0].uri) || d.thumb || '';
+    r.img = discogsPrimaryCover(d);
     r.__userAdded = true;
     cachePut('credits', r.id, cr);
     refreshRecord(r);

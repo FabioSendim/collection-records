@@ -101,6 +101,12 @@ connections. New covers are downscaled to a maximum 400-pixel dimension and
 artist photos to 320 pixels. An artwork status line reports loading or failures;
 **Retry artwork** retries failed images without reloading the collection.
 
+**Collection tools → Fetch covers** normally fills only missing covers. Select
+**Replace existing covers too** to refresh all Discogs-linked releases from
+their primary Discogs image. This can overwrite uploaded or manually selected
+covers; releases without a Discogs ID are skipped. Failed lookups keep their
+existing covers. Keep the page open and check cloud save status when finished.
+
 Immutable image content is cached in IndexedDB by its Supabase hash. Subsequent
 visits still fetch the latest collection metadata, but unchanged artwork is
 reused locally; a changed hash downloads a new image. Cache failures are reported

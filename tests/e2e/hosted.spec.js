@@ -2548,6 +2548,83 @@ test('ordinary edits send small deltas and retain large unchanged metadata acros
   expect(saved[1].CSV).toContain('2000');
 });
 
+test('refreshes Discogs covers only after confirmation and preserves failed covers', async ({ page }) => {
+  const payload = collectionPayload();
+  payload.CSV = 'Artist,Title,release_id,Format,CollectionFolder,App Manual ID\n' +
+    'Cloud Test Artist,First Album,999123,LP,Jazz,\n' +
+    'Cloud Test Artist,Second Album,999124,LP,Jazz,\n' +
+    `Cloud Test Artist,Manual Album,,CD,Jazz,manual-${'d'.repeat(32)}\n`;
+  payload.COVERS = { '999123': HASH, '999124': PORTRAIT_HASH, [`manual-${'d'.repeat(32)}`]: HASH };
+  let saved;
+  const requests = [];
+  await mockCloud(page, { owner: true, payload, allowAssetRehash: true, onSave: value => { saved = value; } });
+  await page.route('**/.netlify/functions/discogs?**', async route => {
+    const params = new URL(route.request().url()).searchParams;
+    if (params.has('img')) {
+      requests.push(params.get('img'));
+      await route.fulfill({ contentType: 'image/png', body: Buffer.from(IMAGE.split(',')[1], 'base64') });
+    } else if (params.has('id')) {
+      requests.push(params.get('id'));
+      const body = params.get('id') === '999123'
+        ? { id: 999123, images: [{ type: 'secondary', uri: 'https://i.discogs.com/back.png' }, { type: 'primary', uri: 'https://i.discogs.com/front.png' }] }
+        : { id: 999124, images: [] };
+      await route.fulfill({ contentType: 'application/json', body: JSON.stringify(body) });
+    } else await route.fulfill({ contentType: 'application/json', body: '{"discogsToken":true}' });
+  });
+  await page.goto('/hosted.html');
+  await expect(page.locator('#cloud-status')).toContainText('Owner signed in');
+  await page.locator('#collection-tools > summary').click();
+  await page.locator('#covers-btn').click();
+  await expect(page.locator('#covers-start')).toBeDisabled();
+  await page.locator('#covers-replace').check();
+  await expect(page.locator('#covers-count')).toContainText('2 releases to refresh');
+  page.once('dialog', dialog => dialog.dismiss());
+  await page.locator('#covers-start').click();
+  expect(requests).toEqual([]);
+  page.once('dialog', dialog => dialog.accept());
+  await page.locator('#covers-start').click();
+  await expect(page.locator('#covers-status')).toContainText('1 updated, 1 failed', { timeout: 15000 });
+  await expect(page.locator('#covers-log')).toContainText('Discogs has no image');
+  await expect(page.locator('#cloud-status')).toContainText('Saved to cloud.', { timeout: 15000 });
+  expect(requests).toEqual(['999123', 'https://i.discogs.com/front.png', '999124']);
+  expect(saved.COVERS['999123']).not.toBe(HASH);
+  expect(saved.COVERS['999124']).toBe(PORTRAIT_HASH);
+  expect(saved.COVERS[`manual-${'d'.repeat(32)}`]).toBe(HASH);
+  await page.reload();
+  await expect(page.locator('#cloud-status')).toContainText('Owner signed in');
+  await page.locator('#collection-tools > summary').click();
+  await page.locator('#covers-btn').click();
+  await expect(page.locator('#covers-replace')).not.toBeChecked();
+});
+
+test('stopping a cover refresh does not apply an in-flight lookup', async ({ page }) => {
+  let releaseRequest, resumeRelease, saved;
+  const started = new Promise(resolve => { releaseRequest = resolve; });
+  const gate = new Promise(resolve => { resumeRelease = resolve; });
+  await mockCloud(page, { owner: true, onSave: value => { saved = value; } });
+  await page.route('**/.netlify/functions/discogs?**', async route => {
+    const params = new URL(route.request().url()).searchParams;
+    if (params.has('id')) {
+      releaseRequest(); await gate;
+      await route.fulfill({ contentType: 'application/json', body: JSON.stringify({ id: 999123, cover_image: 'https://i.discogs.com/front.png' }) });
+    } else await route.fulfill({ contentType: 'application/json', body: '{"discogsToken":true}' });
+  });
+  await page.goto('/hosted.html');
+  await expect(page.locator('#cloud-status')).toContainText('Owner signed in');
+  await page.locator('#collection-tools > summary').click();
+  await page.locator('#covers-btn').click();
+  await page.locator('#covers-replace').check();
+  page.once('dialog', dialog => dialog.accept());
+  await page.locator('#covers-start').click();
+  await started;
+  await page.locator('#covers-stop').click();
+  await expect(page.locator('#covers-close')).toBeDisabled();
+  resumeRelease();
+  await expect(page.locator('#covers-status')).toContainText('Stopped. 0 updated, 0 failed');
+  await expect(page.locator('#covers-close')).toBeEnabled();
+  expect(saved).toBeUndefined();
+});
+
 test('chooses a Discogs image for a shared release and saves it to the cloud', async ({ page }) => {
   const payload = collectionPayload();
   payload.CSV = 'Artist,Title,release_id,Format,CollectionFolder\nCloud Test Artist,Cloud Test Album,999123,LP + CD,Jazz\n';
