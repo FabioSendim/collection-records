@@ -287,8 +287,8 @@ favourites.
 
 Run the updated [setup.sql](./setup.sql) before deploying this version. The
 owner-only journal is stored separately from the collection snapshot and is
-loaded only when logging a play, opening the journal, or exporting/restoring
-an owner HTML backup. If journal storage is unavailable or the SQL has not
+loaded only when logging a play, opening the journal or collection insights,
+or exporting/restoring an owner HTML backup. If journal storage is unavailable or the SQL has not
 been applied, logging a new play is blocked with an error; existing counts are
 not changed. Visitors cannot read the journal.
 
@@ -312,6 +312,10 @@ The journal shows dated plays and the current month's total. Undo removes the
 date created by that play and restores its count and queue position. The
 minus button only corrects the count; it does not delete a dated entry.
 Individual journal dates can be removed without changing play counts.
+**Collection insights** shows this month's dated plays in the device's local
+time and the three most recent dated plays across all time. Older play counts
+may lack dates, and removed journal entries are excluded. Hosted insights
+fetch a three-entry journal page and its month total, not the full history.
 
 The updated SQL migrates existing dates, preserving their IDs, into
 `collection_journal_entries`; `collection_journal` keeps only the version.

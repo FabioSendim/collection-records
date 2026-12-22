@@ -1237,6 +1237,118 @@ test('insights use collection counts without including CDs', async ({ page }) =>
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
 });
 
+test.describe('listening insights', () => {
+  test.use({ timezoneId: 'America/New_York' });
+
+  test('summarizes the local month and recent journal pages without loading the full history', async ({ page }) => {
+    await page.clock.setFixedTime(new Date('2026-03-15T12:00:00.000Z'));
+    await page.addInitScript(() => { window.showSaveFilePicker = undefined; });
+    const items = Array.from({ length: 25 }, (_, i) => ({
+      id: (i + 1).toString(16).padStart(32, '0'), key: 'id:1', artist: 'Earlier',
+      title: 'Old album', at: '2026-03-01T04:59:59.999Z'
+    }));
+    items.push(
+      { id: 'a'.repeat(32), key: 'id:1', artist: 'First', title: 'March start', at: '2026-03-01T05:00:00.000Z' },
+      { id: 'b'.repeat(32), key: 'id:2', artist: 'Second', title: 'Recent album', at: '2026-03-10T12:00:00.000Z' }
+    );
+    const requests = [];
+    await mockCloud(page, { journalState: { version: 1, items } });
+    await page.route(CLOUD_ORIGIN + '/rest/v1/rpc/journal_page', route => {
+      requests.push(route.request().postDataJSON());
+      return route.fallback();
+    });
+    await page.goto('/hosted.html');
+    expect(requests).toHaveLength(0);
+    await page.locator('#collection-tools summary').click();
+    await page.locator('#insights-btn').click();
+    const listening = page.locator('#listening-insights');
+    await expect(listening.locator('#listening-insights-status')).toContainText('2 dated plays in March 2026');
+    await expect(listening).toContainText('Older play counts may not have dates');
+    await expect(listening).toContainText('Recent dated plays (all time)');
+    await expect(listening.locator('li')).toHaveCount(3);
+    await expect(listening.locator('li').first()).toContainText('Second — Recent album');
+    expect(requests).toHaveLength(1);
+    expect(requests[0]).toMatchObject({
+      page_number: 0, page_size: 3, search_text: '',
+      month_start: '2026-03-01T05:00:00.000Z', month_end: '2026-04-01T04:00:00.000Z'
+    });
+    await page.setViewportSize({ width: 320, height: 800 });
+    expect(await page.locator('#insights-dlg').evaluate(node => node.scrollWidth <= node.clientWidth)).toBe(true);
+    await page.setViewportSize({ width: 1280, height: 720 });
+    await page.locator('#insights-close').click();
+    await page.locator('#collection-tools summary').click();
+    const [backup] = await Promise.all([page.waitForEvent('download'), page.locator('#save-html-to-btn').click()]);
+    expect(readFileSync(await backup.path(), 'utf8')).toContain('id="insights-grid"></div>');
+  });
+
+  test('reports an unavailable journal and retries when insights reopen', async ({ page }) => {
+    let attempts = 0;
+    await mockCloud(page);
+    await page.route(CLOUD_ORIGIN + '/rest/v1/rpc/journal_page', route => {
+      if (++attempts > 1) return route.fallback();
+      return route.fulfill({ status: 503, headers: { 'access-control-allow-origin': '*', 'content-type': 'application/json' },
+        body: JSON.stringify({ message: 'Journal unavailable' }) });
+    });
+    await page.goto('/hosted.html');
+    await page.locator('#collection-tools summary').click();
+    await page.locator('#insights-btn').click();
+    await expect(page.locator('#listening-insights-status')).toContainText('Could not load the listening summary: Journal unavailable');
+    await expect(page.locator('#insights-grid')).toContainText('Collection');
+    await page.locator('#insights-close').click();
+    await page.locator('#collection-tools summary').click();
+    await page.locator('#insights-btn').click();
+    await expect(page.locator('#listening-insights-status')).toContainText('0 dated plays');
+    await expect(page.locator('#listening-insights')).toContainText('No dated plays yet');
+  });
+
+  test('ignores a delayed response after insights are reopened', async ({ page }) => {
+    let release, started, finished, attempts = 0;
+    const gate = new Promise(resolve => { release = resolve; });
+    const firstStarted = new Promise(resolve => { started = resolve; });
+    const firstFinished = new Promise(resolve => { finished = resolve; });
+    await mockCloud(page);
+    await page.route(CLOUD_ORIGIN + '/rest/v1/rpc/journal_page', async route => {
+      if (++attempts > 1) return route.fallback();
+      started();
+      await gate;
+      await route.fulfill({ status: 200, headers: { 'access-control-allow-origin': '*', 'content-type': 'application/json' },
+        body: JSON.stringify({ version: 1, total: 1, match_count: 1, month_count: 1,
+          items: [{ id: 'a'.repeat(32), key: 'id:1', artist: 'Old', title: 'Stale', at: '2026-03-01T05:00:00.000Z' }] }) });
+      finished();
+    });
+    await page.goto('/hosted.html');
+    await page.locator('#collection-tools summary').click();
+    await page.locator('#insights-btn').click();
+    await firstStarted;
+    await page.locator('#insights-close').click();
+    await page.locator('#collection-tools summary').click();
+    await page.locator('#insights-btn').click();
+    await expect(page.locator('#listening-insights-status')).toContainText('0 dated plays');
+    release();
+    await firstFinished;
+    await expect(page.locator('#listening-insights')).not.toContainText('Stale');
+    await expect(page.locator('#listening-insights-status')).toContainText('0 dated plays');
+  });
+
+  test('summarizes and validates a standalone offline journal', async ({ page }) => {
+    await page.clock.setFixedTime(new Date('2026-03-15T12:00:00.000Z'));
+    await page.goto(pathToFileURL(join(__dirname, '..', '..', 'index.html')).href);
+    await page.evaluate(() => localStorage.setItem('rcListeningJournal_v1', JSON.stringify([
+      { id: 'a'.repeat(32), key: 'id:1', artist: 'Offline', title: 'Past', at: '2026-03-01T04:59:59.999Z' },
+      { id: 'b'.repeat(32), key: 'id:2', artist: 'Offline', title: 'New', at: '2026-03-01T05:00:00.000Z' }
+    ])));
+    await page.locator('#collection-tools summary').click();
+    await page.locator('#insights-btn').click();
+    await expect(page.locator('#listening-insights-status')).toContainText('1 dated play in March 2026');
+    await expect(page.locator('#listening-insights li').first()).toContainText('Offline — New');
+    await page.locator('#insights-close').click();
+    await page.evaluate(() => localStorage.setItem('rcListeningJournal_v1', '{invalid'));
+    await page.locator('#collection-tools summary').click();
+    await page.locator('#insights-btn').click();
+    await expect(page.locator('#listening-insights-status')).toContainText('Could not load the listening summary');
+  });
+});
+
 test('AI enrichment previews missing summaries, stops on errors and persists successes', async ({ page }) => {
   let saved, requests = 0;
   const payload = {

@@ -463,6 +463,8 @@ dialog.form-dlg{width:min(560px,calc(100% - 24px));max-height:min(92vh,760px)}
 .insight-card h3{margin:0 0 8px;font-size:15px}
 .insight-card ul{margin:0;padding-left:20px}
 .insight-card li{overflow-wrap:anywhere}
+#listening-insights{display:grid;align-content:start;gap:8px;overflow-wrap:anywhere}
+#listening-insights h3{margin:0}
 .session-list{display:grid;gap:8px;padding-left:24px}
 .session-list button{white-space:normal;text-align:left;height:auto;min-height:40px}
 .journal-list{list-style:none;margin:0;padding:0;max-height:min(48vh,400px);overflow-y:auto}
@@ -1476,7 +1478,7 @@ body.collection-locked > .wrap{display:none}
   <div class="form-hero">
     <button type="button" class="x" id="insights-close" aria-label="Close collection insights">✕</button>
     <h2 id="insights-title">Collection insights</h2>
-    <p>Based on your whole collection. Play counts and classifications apply to records, not CDs; listening dates are not recorded.</p>
+    <p>Based on your whole collection. Play counts and classifications apply to records, not CDs.</p>
   </div>
   <div class="form-body"><div class="insight-grid" id="insights-grid"></div></div>
 </dialog>
@@ -5474,8 +5476,8 @@ async function idbDelete(key){
     return added.every(function(entry){ return entries.some(function(value){ return stableCloudJSON(value) === stableCloudJSON(entry); }); }) &&
       removed.every(function(id){ return !entries.some(function(value){ return value.id === id; }); });
   }
-  function journalPageRequest(page, size, search){
-    var now = new Date();
+  function journalPageRequest(page, size, search, now){
+    now = now || new Date();
     return cloudRequest('/rest/v1/rpc/journal_page',{
       method:'POST',body:JSON.stringify({search_text:search,page_number:page,page_size:size,
         month_start:new Date(now.getFullYear(),now.getMonth(),1).toISOString(),
@@ -6198,6 +6200,14 @@ async function idbDelete(key){
   function buildInsights(){
     var grid = $('insights-grid'); grid.textContent = '';
     var records = recs.filter(function(r){ return !isCdFormat(r.f); });
+    var listening = el('section','insight-card');
+    listening.id = 'listening-insights';
+    listening.append(el('h3','','Listening this month'));
+    var listeningStatus = el('p','status','Loading private listening summary...');
+    listeningStatus.id = 'listening-insights-status'; listeningStatus.setAttribute('role','status');
+    listening.append(listeningStatus);
+    listening.append(el('p','status','Based on your private journal in local time. Older play counts may not have dates; deleted journal entries are excluded.'));
+    grid.append(listening);
     function card(title,lines){
       var section = el('section','insight-card'), list = el('ul');
       section.append(el('h3','',title));
@@ -6219,6 +6229,44 @@ async function idbDelete(key){
     card('Labels',top(recs.map(mainLabel)));
     card('Release decades',top(recs.map(function(r){ return r.y >= 1900 && r.y <= new Date().getFullYear() ? Math.floor(r.y/10)*10 + 's' : ''; })));
     card('Music classifications',top(records.map(function(r){ return r.s || 'Unscored'; })));
+    return listening;
+  }
+  async function loadListeningInsights(section){
+    var status = section.querySelector('#listening-insights-status'), now = new Date();
+    try {
+      var entries, count, total;
+      if(cloud.enabled){
+        if(!cloud.session || !cloud.ready) throw new Error('Sign in and load the collection to use the private journal.');
+        var result = await journalPageRequest(0,3,'',now);
+        if(!result || ['version','total','match_count','month_count'].some(function(key){ return !Number.isInteger(result[key]) || result[key] < 0; }) ||
+          result.match_count !== result.total || result.month_count > result.total)
+          throw new Error('Invalid listening journal page.');
+        entries = validateJournal(result.items);
+        if(entries.length !== Math.min(3,result.total)) throw new Error('Incomplete listening journal page.');
+        count = result.month_count; total = result.total;
+      } else {
+        var raw = localStorage.getItem(LS_JOURNAL);
+        var saved = validateJournal(raw === null
+          ? (Object.prototype.hasOwnProperty.call(DATA.META,'privateJournal') ? DATA.META.privateJournal : [])
+          : JSON.parse(raw));
+        var start = new Date(now.getFullYear(),now.getMonth(),1).getTime(), end = new Date(now.getFullYear(),now.getMonth()+1,1).getTime();
+        count = saved.filter(function(entry){ var at = Date.parse(entry.at); return at >= start && at < end; }).length;
+        total = saved.length;
+        entries = saved.slice().sort(function(a,b){ return b.at.localeCompare(a.at) || b.id.localeCompare(a.id); }).slice(0,3);
+      }
+      if(!section.isConnected || !$('insights-dlg').open || (cloud.enabled && (!cloud.session || !cloud.ready))) return;
+      status.textContent = plural(count,'dated play') + ' in ' + now.toLocaleDateString(undefined,{month:'long',year:'numeric'}) + '.';
+      if(!total){ section.append(el('p','status','No dated plays yet. Log a record play to start your journal.')); return; }
+      section.append(el('p','status','Recent dated plays (all time):'));
+      var list = el('ul');
+      entries.forEach(function(entry){
+        list.append(el('li','',entry.artist + ' — ' + entry.title + ' · ' + new Date(entry.at).toLocaleDateString()));
+      });
+      section.append(list);
+    } catch(err){
+      if(section.isConnected && $('insights-dlg').open && (!cloud.enabled || (cloud.session && cloud.ready)))
+        status.textContent = 'Could not load the listening summary: ' + err.message;
+    }
   }
   function buildHealth(){
     var grid = $('health-grid'); grid.textContent = '';
@@ -8943,7 +8991,7 @@ async function idbDelete(key){
     this.setAttribute('aria-expanded',String(!panel.hidden));
   });
   wireDialogClose($('insights-dlg'),['insights-close']);
-  $('insights-btn').addEventListener('click',function(){ buildInsights(); $('insights-dlg').showModal(); moveNotice(); });
+  $('insights-btn').addEventListener('click',function(){ var section = buildInsights(); $('insights-dlg').showModal(); moveNotice(); loadListeningInsights(section); });
   wireDialogClose($('journal-dlg'),['journal-close']);
   wireDialogClose($('backups-dlg'),['backups-close']);
   $('backups-btn').addEventListener('click',async function(){
