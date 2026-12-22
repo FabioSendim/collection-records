@@ -101,6 +101,13 @@ connections. New covers are downscaled to a maximum 400-pixel dimension and
 artist photos to 320 pixels. An artwork status line reports loading or failures;
 **Retry artwork** retries failed images without reloading the collection.
 
+The unfiltered Records view includes a listening home with a recently added
+record, a favourite and a least-played record when available. Suggestions are
+distinct and exclude CD-only entries; rediscovery uses saved play counts, not
+listening dates. **Play next** adds a suggestion to the existing device-local
+queue without logging a play. The home is hidden while browsing other views or
+using collection filters.
+
 **Collection tools → Fetch covers** normally fills only missing covers. Select
 **Replace existing covers too** to refresh all Discogs-linked releases from
 their primary Discogs image. This can overwrite uploaded or manually selected

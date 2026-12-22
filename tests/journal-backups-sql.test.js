@@ -111,6 +111,13 @@ test('clearing the journal is atomic, versioned and backed up without changing t
   try {
     await db.exec("create role anon; create role authenticated; create schema auth; grant usage on schema auth to authenticated; create function auth.uid() returns uuid language sql as $$ select nullif(current_setting('test.owner',true),'')::uuid $$;");
     await db.exec(sql);
+    const definitions = (await query(`select proname, pg_get_functiondef(oid) as definition
+      from pg_proc where pronamespace = 'public'::regnamespace
+      and proname in ('clear_collection_journal', 'save_collection_journal')`)).rows;
+    assert.equal(definitions.length, 2);
+    for (const { definition } of definitions) {
+      assert.match(definition, /delete\s+from\s+public\.collection_journal_entries\s+where\s+id\s+is\s+not\s+null\s*;/i);
+    }
     await query("select set_config('test.owner',$1,false)", [owner]);
     await query('select public.save_collection(0,$1::jsonb)', [JSON.stringify(payload)]);
     const entries = Array.from({ length: 101 }, (_, i) => ({

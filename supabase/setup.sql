@@ -201,7 +201,7 @@ begin
   if not found then
     raise exception 'The journal changed on another device. Reload before saving.' using errcode = '40001';
   end if;
-  delete from public.collection_journal_entries;
+  delete from public.collection_journal_entries where id is not null;
   insert into public.collection_journal_entries (id, listened_at, entry)
     select item->>'id', (item->>'at')::timestamptz, item from pg_catalog.jsonb_array_elements(new_items) as item;
   update public.collection_journal set items = '[]'::jsonb where id = true;
@@ -568,7 +568,8 @@ begin
   if not found then
     raise exception 'The journal changed on another device. Reload before clearing.' using errcode = '40001';
   end if;
-  delete from public.collection_journal_entries;
+  -- The primary key is non-null, and the predicate satisfies Supabase safe updates.
+  delete from public.collection_journal_entries where id is not null;
   return jsonb_build_object('version', saved_version);
 end;
 $$;

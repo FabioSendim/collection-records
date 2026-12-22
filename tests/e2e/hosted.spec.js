@@ -424,6 +424,75 @@ test.describe('daily music fact', () => {
   });
 });
 
+test('listening home suggests distinct records and queues them without leaving the collection', async ({ page }) => {
+  await page.addInitScript(() => { window.showSaveFilePicker = undefined; });
+  const payload = {
+    CSV: 'Artist,Title,release_id,Format,Date Added,Collection # of Auditions\n' +
+      'Artist,New record,991501,LP,2026-03-01,5\n' +
+      'Artist,Favourite record,991502,LP,2026-02-01,4\n' +
+      'Artist,Quiet record,991503,LP,2026-01-01,1\n' +
+      'Artist,CD only,991504,CD,2026-04-01,0\n',
+    META: {}, EXTRA: {}, COVERS: {}, PORTRAITS: {}
+  };
+  await mockCloud(page, { payload, favouritesState: { version: 0, items: ['id:991502', 'id:991504'] } });
+  await page.goto('/hosted.html');
+  const home = page.locator('#listening-home');
+  await expect(home).toBeVisible();
+  const cards = home.locator('.listening-pick');
+  await expect(cards.nth(0)).toContainText('New record');
+  await expect(cards.nth(1)).toContainText('Favourite record');
+  await expect(cards.nth(2)).toContainText('Quiet record');
+  await expect(cards.nth(2)).toContainText('1 play');
+  await expect(home).not.toContainText('CD only');
+
+  const queue = cards.nth(2).locator('[data-listening-queue]');
+  await queue.click();
+  await expect(queue).toHaveText('In Play next');
+  await expect(queue).toHaveAttribute('aria-disabled', 'true');
+  expect(await page.evaluate(() => JSON.parse(localStorage.getItem('rcQueue_v1')))).toEqual(['id:991503']);
+  await page.locator('#collection-tools summary').click();
+  const [backup] = await Promise.all([page.waitForEvent('download'), page.locator('#save-html-to-btn').click()]);
+  const html = readFileSync(await backup.path(), 'utf8');
+  expect(html).toMatch(/id="listening-home"[^>]*hidden/);
+  expect(html).toContain('id="listening-home-picks"></div>');
+  await page.locator('#collection-tools summary').click();
+  await cards.nth(2).locator('[data-listening-open]').click();
+  await expect(page.locator('#dlg')).toHaveAttribute('data-key', 'id:991503');
+  await page.locator('#dlg .x').click();
+  await page.reload();
+  await expect(home.locator('[data-listening-queue="id:991503"]')).toHaveText('In Play next');
+  await page.locator('#browse-options > summary').click();
+  await page.locator('#queue-btn').click();
+  await page.locator('#queue-list [data-queue-action="remove"]').click();
+  await page.locator('#queue-close').click();
+  await expect(home.locator('[data-listening-queue="id:991503"]')).toHaveText('Play next');
+  await home.locator('[data-listening-open="id:991502"]').click();
+  await page.locator('#dlg [data-detail-favourite]').click();
+  await page.locator('#dlg .x').click();
+  await expect(home.locator('#listening-home-title')).toBeFocused();
+  await expect(cards.nth(1)).toContainText('Favourite another record');
+  await page.locator('#q').fill('Quiet');
+  await expect(home).toBeHidden();
+  await page.locator('#q').fill('');
+  await expect(home).toBeVisible();
+  await page.locator('#vcd').click();
+  await expect(home).toBeHidden();
+  await page.locator('#vgrid').click();
+  await page.setViewportSize({ width: 320, height: 800 });
+  await expect(home).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
+});
+
+test('listening home handles an empty collection and fits a narrow screen', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 800 });
+  await mockCloud(page, { published: false });
+  await page.goto('/hosted.html');
+  await expect(page.locator('#listening-home')).toBeVisible();
+  await expect(page.locator('#listening-home')).toContainText('Add a record');
+  await expect(page.locator('#listening-home [data-listening-queue]')).toHaveCount(0);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
+});
+
 test('favourites follow the selected format and return to it', async ({ page }) => {
   const favouritesState = { version: 0, items: ['id:991501', 'id:991502', 'id:991503'] };
   const payload = {

@@ -1069,6 +1069,20 @@ dl.facts .p:hover,.a-timeline .p:hover{text-decoration-color:currentColor}
 body.collection-locked > .wrap{display:none}
 #collection-login{max-width:520px;margin:48px auto;padding:24px}
 .backup-row{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px 0;border-bottom:1px solid var(--line)}
+.listening-home{display:grid;gap:12px;padding:18px;background:var(--surface);border:1px solid var(--line);border-radius:var(--radius)}
+.listening-home h2{margin:0;font:800 22px/1.1 var(--font-display)}
+.listening-home-intro{margin:0;color:var(--ink-2);font-size:13px}
+.listening-home-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
+.listening-pick{display:grid;align-content:start;gap:8px;min-width:0;padding:12px;background:var(--surface-2);border:1px solid var(--line);border-radius:var(--radius-s)}
+.listening-pick h3{margin:0;color:var(--accent);font:600 11px/1.4 var(--font-mono);text-transform:uppercase;letter-spacing:.06em}
+.listening-pick-record{display:flex;gap:10px;align-items:center;min-width:0}
+.listening-pick-cover{width:56px;height:56px;flex:none;object-fit:cover;background:var(--surface);border-radius:var(--radius-s)}
+.listening-pick-info{min-width:0;display:grid;gap:3px}
+.listening-pick-open{padding:0;border:0;background:none;color:var(--ink);font-weight:700;text-align:left;overflow-wrap:anywhere}
+.listening-pick-open:hover{text-decoration:underline}
+.listening-pick p{margin:0;color:var(--ink-2);font-size:12px;overflow-wrap:anywhere}
+.listening-pick .btn{justify-self:start}
+@media(max-width:600px){.listening-home{padding:14px}.listening-home-grid{grid-template-columns:1fr}}
 </style>
 </head>
 <body>
@@ -1322,6 +1336,11 @@ body.collection-locked > .wrap{display:none}
     <p id="artwork-status" role="status" hidden=""></p>
     <button type="button" class="btn ghost" id="artwork-retry" hidden="">Retry artwork</button>
   </div>
+  <section class="listening-home" id="listening-home" aria-labelledby="listening-home-title" hidden>
+    <h2 id="listening-home-title" tabindex="-1">What should I play?</h2>
+    <p class="listening-home-intro">A few ideas from your records. Your queue is saved on this device.</p>
+    <div class="listening-home-grid" id="listening-home-picks"></div>
+  </section>
   <div class="results-row">
     <p class="count" id="count" aria-live="polite"></p>
   </div>
@@ -2950,6 +2969,7 @@ async function idbDelete(key){
   function buildQueue(){
     var keys = listeningQueue.filter(function(k){ return byKey[k] && !isCdFormat(byKey[k].f); });
     syncMobileControls();
+    syncListeningHomeQueue();
     var list = $('queue-list'), focused = document.activeElement;
     var focusedKey = list.contains(focused) && (focused.dataset.queueOpen || focused.dataset.key);
     var focusedAction = focusedKey && focused.dataset.queueAction;
@@ -4168,6 +4188,55 @@ async function idbDelete(key){
     var card = el('div','record-card'); card.append(buildTile(r,isCd));
     return card;
   }
+  function syncListeningHomeQueue(){
+    $('listening-home-picks').querySelectorAll('[data-listening-queue]').forEach(function(button){
+      var queued = listeningQueue.indexOf(button.dataset.listeningQueue) >= 0;
+      var r = byKey[button.dataset.listeningQueue];
+      button.textContent = queued ? 'In Play next' : 'Play next';
+      button.setAttribute('aria-disabled',String(queued));
+      if(r) button.setAttribute('aria-label',(queued ? 'In Play next: ' : 'Add to Play next: ') + r.a + ' — ' + r.t);
+    });
+  }
+  function renderListeningHome(){
+    var home = $('listening-home'), picks = $('listening-home-picks');
+    var previousOpen = lastFocus && picks.contains(lastFocus) && lastFocus.dataset.listeningOpen;
+    var visible = state.view === 'grid' && ['q','folder','tier','fmt','missing','mono','least','who','lab']
+      .every(function(key){ return state[key] === DEFAULTS[key]; });
+    home.hidden = !visible;
+    if(cloud.artwork.observer) picks.querySelectorAll('img[data-cloud-asset]').forEach(function(img){ cloud.artwork.observer.unobserve(img); });
+    picks.textContent = '';
+    if(!visible) return;
+    var records = recs.filter(function(r){ return !isCdFormat(r.f); }), used = [];
+    function pick(title, candidates, empty, reason){
+      var card = el('article','listening-pick');
+      card.append(el('h3','',title));
+      var r = candidates.find(function(record){ return used.indexOf(record.key) < 0; });
+      if(!r){ card.append(el('p','',empty)); picks.append(card); return; }
+      used.push(r.key);
+      var row = el('div','listening-pick-record');
+      if(r.img){
+        var image = el('img','listening-pick-cover'); image.alt = ''; image.loading = 'lazy'; image.decoding = 'async';
+        setImageSource(image,r.img); row.append(image);
+      }
+      var info = el('div','listening-pick-info');
+      var open = el('button','listening-pick-open',r.t); open.type = 'button'; open.dataset.listeningOpen = r.key;
+      open.setAttribute('aria-label','Open ' + r.a + ' — ' + r.t);
+      info.append(open,el('p','',r.a),el('p','',reason(r)));
+      row.append(info); card.append(row);
+      var queue = el('button','btn'); queue.type = 'button'; queue.dataset.listeningQueue = r.key;
+      card.append(queue); picks.append(card);
+    }
+    pick('Recently added',records.slice().sort(function(a,b){ return String(b.d || '').localeCompare(String(a.d || '')) || a.i-b.i; }),
+      'Add a record to see a suggestion here.',function(){ return 'From your most recently added records'; });
+    pick('A favourite',favouritesReady ? records.filter(function(r){ return favourites.indexOf(r.key) >= 0; }) : [],
+      favouritesReady ? 'Favourite another record to see it here.' : favouritesMessage,function(){ return 'Saved in your favourites'; });
+    pick('Rediscover',records.slice().sort(function(a,b){ return (a.p || 0)-(b.p || 0) || a.i-b.i; }),
+      'Add another record to see a suggestion here.',function(r){ return r.p == null ? 'No play count saved' : plural(r.p,'play'); });
+    syncListeningHomeQueue();
+    if(previousOpen) lastFocus = Array.from(picks.querySelectorAll('[data-listening-open]')).find(function(button){
+      return button.dataset.listeningOpen === previousOpen;
+    }) || $('listening-home-title');
+  }
   function collectionIntro(title,id,buttonText,action){
     var intro = el('div','collection-intro');
     var heading = el('h2','',title); heading.id = id;
@@ -4504,6 +4573,7 @@ async function idbDelete(key){
   }
   function render(){
     var artists = state.view === 'artists', labels = state.view === 'labels', jazz = state.view === 'jazz', wishlist = state.view === 'wishlist', favouriteView = state.view === 'favourites';
+    renderListeningHome();
     document.querySelector('.bar').dataset.view = state.view;
     $('artists-view').hidden = !artists; $('labels-view').hidden = !labels; $('wishlist-view').hidden = !wishlist;
     out.hidden = artists || labels || wishlist; resultsRow.hidden = artists || labels || jazz || wishlist || favouriteView;
@@ -8554,6 +8624,7 @@ async function idbDelete(key){
       root.querySelector('#mobile-more').hidden = true;
       root.querySelector('#genre-filters').hidden = true;
       root.querySelector('#daily-fact-panel').hidden = true;
+      root.querySelector('#listening-home').hidden = true;
       root.querySelector('#fact-toggle').setAttribute('aria-expanded','false');
       var notice = root.querySelector('#notice'); notice.hidden = true;
       root.querySelector('body').insertBefore(notice, root.querySelector('body > script'));
@@ -8564,7 +8635,7 @@ async function idbDelete(key){
       root.querySelector('#chips').classList.remove('expanded');
       var scannerScript = root.querySelector('#barcode-scanner-library'); if(scannerScript) scannerScript.remove();
       root.removeAttribute('data-theme');
-      ['out','artists-view-grid','artists-view-total','labels-view-nav','labels-view-list','labels-view-total','wishlist-view-list','wishlist-view-total','stats','chips','genre-select','count','dlg','artist-dlg','artists-list','labels-list','artists-meta','labels-meta','add-preview',
+      ['out','listening-home-picks','artists-view-grid','artists-view-total','labels-view-nav','labels-view-list','labels-view-total','wishlist-view-list','wishlist-view-total','stats','chips','genre-select','count','dlg','artist-dlg','artists-list','labels-list','artists-meta','labels-meta','add-preview',
        'add-barcode-results','add-camera-status','folder-suggest','folder-list-inline','covers-log','photos-log','cover-choices','cover-picker-status','add-status','export-status','queue-list','notice-message','random-status','discovery-results','discovery-status','discovery-wishlist-list','jazz-fetch-log','jazz-fetch-status','enrichment-count','enrichment-preview','enrichment-status','enrichment-log','insights-grid','health-grid','journal-status','journal-list','backups-list','backups-status'].forEach(function(id){
         var n = root.querySelector('#' + id); if(n) n.textContent = '';
       });
@@ -8934,6 +9005,13 @@ async function idbDelete(key){
   wireDialogClose($('health-dlg'),['health-close']);
   $('health-btn').addEventListener('click',function(){ buildHealth(); $('health-dlg').showModal(); moveNotice(); });
   $('queue-btn').addEventListener('click', function(){ buildQueue(); $('queue-dlg').showModal(); moveNotice(); });
+  $('listening-home-picks').addEventListener('click',function(e){
+    var button = e.target.closest('button'); if(!button) return;
+    var key = button.dataset.listeningOpen || button.dataset.listeningQueue, record = byKey[key];
+    if(!record || isCdFormat(record.f)) return;
+    if(button.dataset.listeningOpen) openRecord(record.i,true);
+    else if(button.dataset.listeningQueue) addToQueue(record);
+  });
   wireDialogClose($('queue-dlg'), ['queue-close']);
   $('queue-list').addEventListener('click', async function(e){
     var b = e.target.closest('button'); if(!b) return;
