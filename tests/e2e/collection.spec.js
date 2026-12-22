@@ -427,7 +427,7 @@ test('collection tools are grouped by type with exports last', async ({ page }) 
     expect(groups.map(group => group.label)).toEqual([
       'Collection', 'Listening', 'Account & help', 'Import & recovery', 'Export & downloads'
     ]);
-    expect(groups[0].buttons).toEqual(['covers-btn', 'photos-btn', 'details-btn', 'enrichment-btn', 'insights-btn', 'health-btn']);
+    expect(groups[0].buttons).toEqual(['covers-btn', 'photos-btn', 'details-btn', 'enrichment-btn', 'health-btn']);
     expect(groups[1].buttons).toEqual(['journal-btn']);
     expect(groups[3].buttons).toContain('import-csv-btn');
     expect(groups[3].buttons).toContain('import-html-btn');

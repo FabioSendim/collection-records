@@ -1222,6 +1222,7 @@ test('insights use collection counts without including CDs', async ({ page }) =>
   await page.goto('/hosted.html');
   await expect(page.locator('#out .tile')).toHaveCount(2);
   await page.locator('#collection-tools > summary').click();
+  await page.locator('#journal-btn').click();
   await page.locator('#insights-btn').click();
   await expect(page.locator('#insights-grid')).toContainText('2 records');
   await expect(page.locator('#insights-grid')).toContainText('1 CD entry');
@@ -1232,6 +1233,7 @@ test('insights use collection counts without including CDs', async ({ page }) =>
   await page.locator('#insights-close').click();
   await page.setViewportSize({ width: 320, height: 800 });
   await page.locator('#collection-tools > summary').click();
+  await page.locator('#journal-btn').click();
   await page.locator('#insights-btn').click();
   await expect(page.locator('#insights-grid')).toContainText('2 records');
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
@@ -1260,6 +1262,7 @@ test.describe('listening insights', () => {
     await page.goto('/hosted.html');
     expect(requests).toHaveLength(0);
     await page.locator('#collection-tools summary').click();
+    await page.locator('#journal-btn').click();
     await page.locator('#insights-btn').click();
     const listening = page.locator('#listening-insights');
     await expect(listening.locator('#listening-insights-status')).toContainText('2 dated plays in March 2026');
@@ -1291,11 +1294,13 @@ test.describe('listening insights', () => {
     });
     await page.goto('/hosted.html');
     await page.locator('#collection-tools summary').click();
+    await page.locator('#journal-btn').click();
     await page.locator('#insights-btn').click();
     await expect(page.locator('#listening-insights-status')).toContainText('Could not load the listening summary: Journal unavailable');
     await expect(page.locator('#insights-grid')).toContainText('Collection');
     await page.locator('#insights-close').click();
     await page.locator('#collection-tools summary').click();
+    await page.locator('#journal-btn').click();
     await page.locator('#insights-btn').click();
     await expect(page.locator('#listening-insights-status')).toContainText('0 dated plays');
     await expect(page.locator('#listening-insights')).toContainText('No dated plays yet');
@@ -1318,10 +1323,12 @@ test.describe('listening insights', () => {
     });
     await page.goto('/hosted.html');
     await page.locator('#collection-tools summary').click();
+    await page.locator('#journal-btn').click();
     await page.locator('#insights-btn').click();
     await firstStarted;
     await page.locator('#insights-close').click();
     await page.locator('#collection-tools summary').click();
+    await page.locator('#journal-btn').click();
     await page.locator('#insights-btn').click();
     await expect(page.locator('#listening-insights-status')).toContainText('0 dated plays');
     release();
@@ -1338,12 +1345,14 @@ test.describe('listening insights', () => {
       { id: 'b'.repeat(32), key: 'id:2', artist: 'Offline', title: 'New', at: '2026-03-01T05:00:00.000Z' }
     ])));
     await page.locator('#collection-tools summary').click();
+    await page.locator('#journal-btn').click();
     await page.locator('#insights-btn').click();
     await expect(page.locator('#listening-insights-status')).toContainText('1 dated play in March 2026');
     await expect(page.locator('#listening-insights li').first()).toContainText('Offline — New');
     await page.locator('#insights-close').click();
     await page.evaluate(() => localStorage.setItem('rcListeningJournal_v1', '{invalid'));
     await page.locator('#collection-tools summary').click();
+    await page.locator('#journal-btn').click();
     await page.locator('#insights-btn').click();
     await expect(page.locator('#listening-insights-status')).toContainText('Could not load the listening summary');
   });

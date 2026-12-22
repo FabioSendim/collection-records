@@ -1229,7 +1229,6 @@ body.collection-locked > .wrap{display:none}
       <button type="button" class="btn" id="photos-btn" title="Fetch missing artist photos (Wikipedia, then Discogs)">Fetch artist photos</button>
       <button type="button" class="btn" id="details-btn">Save release information</button>
       <button type="button" class="btn" id="enrichment-btn">Collection enrichment</button>
-      <button type="button" class="btn" id="insights-btn">Collection insights</button>
       <button type="button" class="btn" id="health-btn">Collection health</button>
       <h3 id="tools-listening-heading">Listening</h3>
       <button type="button" class="btn" id="journal-btn">Listening journal</button>
@@ -1445,7 +1444,7 @@ body.collection-locked > .wrap{display:none}
       <p class="status" id="journal-page-status" role="status" aria-live="polite"></p>
       <button type="button" class="btn ghost" id="journal-next" aria-label="Next journal page" disabled>Next</button>
     </nav>
-    <div class="form-actions"><button type="button" class="btn danger" id="journal-clear" disabled>Clear journal</button></div>
+    <div class="form-actions"><button type="button" class="btn ghost" id="insights-btn">Collection insights →</button><button type="button" class="btn danger" id="journal-clear" disabled>Clear journal</button></div>
   </div>
 </dialog>
 <dialog id="backups-dlg" class="form-dlg" aria-labelledby="backups-title">
@@ -5242,7 +5241,7 @@ async function idbDelete(key){
     var h = el('h2','artist'); h.append(creditNodes(r.a, 'hlink',r)); head.append(h);
     head.append(el('p','ttl', r.t));
     if(bonus) head.append(el('p','comp','CD · also in Records'));
-    if(r.comp){ var cp = el('p','comp'); cp.append(creditNodes(r.comp, 'hlink',r)); head.append(cp); }
+    if(r.comp && cd){ var cp = el('p','comp'); cp.append(creditNodes(r.comp, 'hlink',r)); head.append(cp); }
 
     var body = el('div','d-body');
     if(favouritesReady){
@@ -8977,7 +8976,7 @@ async function idbDelete(key){
     this.setAttribute('aria-expanded',String(!panel.hidden));
   });
   wireDialogClose($('insights-dlg'),['insights-close']);
-  $('insights-btn').addEventListener('click',function(){ var section = buildInsights(); $('insights-dlg').showModal(); moveNotice(); loadListeningInsights(section); });
+  $('insights-btn').addEventListener('click',function(){ $('journal-dlg').close(); var section = buildInsights(); $('insights-dlg').showModal(); moveNotice(); loadListeningInsights(section); });
   wireDialogClose($('journal-dlg'),['journal-close']);
   wireDialogClose($('backups-dlg'),['backups-close']);
   $('backups-btn').addEventListener('click',async function(){
