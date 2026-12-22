@@ -84,6 +84,8 @@ empties the embedded collection CSV, snapshot metadata, fetched metadata,
 covers and artist photos, retaining the placeholders needed by HTML export.
 Fixed reference content (such as jazz definitions and curated artist/album
 background notes) remains part of the application.
+The build also minifies the application script's whitespace with esbuild;
+the separate data blocks remain intact so exported HTML backups work offline.
 The source `index.html` is not overwritten or published directly.
 
 The hosted shell loads the current collection and images from Supabase. It does
@@ -102,7 +104,8 @@ artist photos to 320 pixels. An artwork status line reports loading or failures;
 **Retry artwork** retries failed images without reloading the collection.
 
 The unfiltered Records view includes a listening home with a recently added
-record, a favourite and a least-played record when available. Suggestions are
+record, a favourite and a least-played record when available. Open **What should
+I play?** above the collection to see it; it starts collapsed. Suggestions are
 distinct and exclude CD-only entries; rediscovery uses saved play counts, not
 listening dates. **Play next** adds a suggestion to the existing device-local
 queue without logging a play. The home is hidden while browsing other views or

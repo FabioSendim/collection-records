@@ -2,7 +2,7 @@ const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const { readFileSync } = require('node:fs');
 const { join } = require('node:path');
-const { Script } = require('node:vm');
+const { Script, runInNewContext } = require('node:vm');
 const { execFileSync } = require('node:child_process');
 const { gzipSync } = require('node:zlib');
 const { buildHostedHTML } = require('../scripts/build.js');
@@ -71,8 +71,29 @@ test('hosted build removes standalone comments without changing quoted comment t
   const html = buildHostedHTML(fixture);
   assert.ok(!html.includes('removable script comment'));
   assert.ok(!html.includes('removable style comment'));
-  assert.ok(html.includes('var buildCommentText = "/* keep this */";'));
+  assert.match(html, /var buildCommentText\s*=\s*["']\/\* keep this \*\/["'];/);
   assert.ok(html.includes('content:"/* keep this */"'));
+});
+
+test('hosted script minification preserves JavaScript values and supports rebuilding older backups', () => {
+  const blocks = ['META', 'CSV', 'EXTRA', 'COVERS', 'PORTRAITS']
+    .map(name => `/*<DATA:${name}>*/placeholder/*</DATA:${name}>*/`).join('\n');
+  const fixture = blocks + '\n<script>\n/* ---------- IndexedDB image cache ---------- */\n' +
+    'globalThis.result = [`first\\n  second`, "/* keep */", "<\\/script>", /a\\/b/.test("a/b")];\n</script>';
+  const built = buildHostedHTML(fixture);
+  const rebuilt = buildHostedHTML(built);
+  for (const html of [built, rebuilt]) {
+    const script = html.match(/<script id="app-code">([\s\S]*?)<\/script>/);
+    assert.ok(script);
+    const context = {};
+    runInNewContext(script[1], context);
+    assert.deepEqual(Array.from(context.result), ['first\n  second', '/* keep */', '</script>', true]);
+  }
+});
+
+test('hosted build rejects missing or duplicate application scripts', () => {
+  assert.throws(() => buildHostedHTML(source.replace('<script id="app-code">', '<script id="wrong">')), /application script/);
+  assert.throws(() => buildHostedHTML(source + '<script id="app-code"></script>'), /application script/);
 });
 
 test('hosted build strips private journal entries from backup metadata', () => {
