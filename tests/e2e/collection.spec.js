@@ -198,6 +198,10 @@ test('record navigation fits on one row with accessible external links', async (
   await expect(nav.locator('[data-remove]')).toHaveCount(0);
   for (const width of [320, 375, 480, 600, 900]) {
     await page.setViewportSize({ width, height: 800 });
+    await expect(nav.getByRole('button', { name: 'Previous' })).toHaveText('Previous');
+    await expect(nav.getByRole('button', { name: 'Next' })).toHaveText('Next');
+    await expect(nav.getByRole('button', { name: 'Previous' })).toBeVisible();
+    await expect(nav.getByRole('button', { name: 'Next' })).toBeVisible();
     expect(await nav.evaluate(el => {
       const bounds = el.getBoundingClientRect();
       const controls = [...el.querySelectorAll('button, a')];

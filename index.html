@@ -283,7 +283,6 @@ ul.trklist li::before{counter-increment:t;content:counter(t);font:500 10px/1.9 v
   .d-nav{gap:4px}
   .d-nav button,.d-nav a{padding:0 6px;font-size:12px}
   .d-nav .nav-icon{width:32px;padding:0;font-size:20px}
-  .d-nav .nav-direction{display:none}
 }
 
 /* artist spotlight */
@@ -5369,9 +5368,7 @@ async function idbDelete(key){
       simBox.append(row); body.append(simBox);
     }
     var navBar = el('div','d-nav');
-    var prev = el('button','','←'), next = el('button'), close = el('button','','Close');
-    prev.append(el('span','nav-direction','Previous'));
-    next.append(el('span','nav-direction','Next'),document.createTextNode('→'));
+    var prev = el('button','','Previous'), next = el('button','','Next'), close = el('button','','Close');
     prev.setAttribute('aria-label','Previous'); next.setAttribute('aria-label','Next');
     prev.type = next.type = close.type = 'button';
     prev.dataset.step = '-1'; next.dataset.step = '1'; close.dataset.close = '1';
