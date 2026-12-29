@@ -200,7 +200,7 @@ test('legacy local scores are discarded without losing other edits or imported c
   await openCollection(page);
   await page.locator('#out .tile').filter({ hasText: 'Legacy album' }).click();
   await expect(page.getByLabel('Music classification', { exact: true })).toHaveValue('');
-  await expect(page.getByLabel('Listening notes')).toHaveValue('Keep this listening note');
+  await expect(page.getByLabel('NOTES')).toHaveValue('Keep this listening note');
   const savedEdit = await page.evaluate(() => JSON.parse(localStorage.getItem('rcEdits_v1'))['999991']);
   expect(savedEdit).not.toHaveProperty('sl');
   expect(savedEdit.n).toBe('Keep this listening note');

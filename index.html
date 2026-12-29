@@ -631,8 +631,9 @@ dl.facts .p:hover,.a-timeline .p:hover{text-decoration-color:currentColor}
 .fold{border:1px solid var(--line);border-radius:var(--radius-s);padding:12px}
 .fold > summary{cursor:pointer;font-weight:600;min-height:44px;display:list-item;align-content:center}
 .fold > :not(summary){margin-top:12px}
-.record-actions{display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding:12px 0;background:var(--surface);position:sticky;top:0;z-index:4;border-bottom:1px solid var(--line)}
-.record-actions .btn{min-height:44px}
+.record-actions{display:flex;flex-wrap:nowrap;gap:8px;align-items:center;padding:12px 0;background:var(--surface);position:sticky;top:0;z-index:4;border-bottom:1px solid var(--line)}
+.record-actions .btn{min-width:0;min-height:44px}
+.record-classification h3{margin:0 0 6px;font:500 11px var(--font-mono);letter-spacing:.08em;text-transform:uppercase;color:var(--ink-2)}
 .record-classifications{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}
 .record-score{display:grid;gap:2px;min-width:0;color:var(--ink-2);font-size:11px}
 .record-score select{width:100%;min-width:0;height:36px;padding:0 6px;font-size:12px;background:var(--surface-2);border:1px solid var(--line);border-radius:var(--radius-s)}
@@ -820,7 +821,8 @@ dl.facts .p:hover,.a-timeline .p:hover{text-decoration-color:currentColor}
   #dlg .d-head .cover-lg{left:16px;top:66px;width:88px;height:88px}
   #dlg .d-head .artist{font-size:24px}
   #dlg .d-head .ttl{font-size:15px}
-  .record-actions{gap:8px}
+  .record-actions{gap:6px}
+  .record-actions .btn{padding:0 10px;font-size:12px}
   .d-nav button,.d-nav a{min-height:44px}
   .count .pill{height:auto;min-height:44px;white-space:normal}
   .notice{font-size:13px}
@@ -4908,17 +4910,20 @@ async function idbDelete(key){
   }
   function classificationSelect(r, field, title, options){
     var s = el('select'); s.dataset.edit = field; s.setAttribute('aria-label',title);
-    var o0 = el('option','', '— Not assessed —'); o0.value = ''; s.append(o0);
+    var o0 = el('option','', 'Not assessed'); o0.value = ''; s.append(o0);
     var opts = options.slice();
     if(r[field] && opts.indexOf(r[field]) < 0) opts.push(r[field]);
     opts.forEach(function(v){ var o = el('option','', v); o.value = v; s.append(o); });
     s.value = r[field] || '';
     return s;
   }
-  function noteBox(r, field, title, placeholder){
+  function combinedRecordNotes(r){
+    return [r.n,r.x].filter(function(note){ return typeof note === 'string' && note.length > 0; }).join('\n\n');
+  }
+  function noteBox(r, field, title, placeholder, value){
     var box = el('div','note');
     box.append(el('h3','', title));
-    var ta = el('textarea'); ta.dataset.edit = field; ta.value = r[field] || ''; ta.placeholder = placeholder; ta.rows = 2;
+    var ta = el('textarea'); ta.dataset.edit = field; ta.value = value === undefined ? r[field] || '' : value; ta.placeholder = placeholder; ta.rows = 2;
     ta.setAttribute('aria-label', title);
     box.append(ta);
     return box;
@@ -5261,17 +5266,22 @@ async function idbDelete(key){
     if(!cd){
       var actions = el('div','record-actions');
       var logBtn = el('button','btn primary','+ Log a play'); logBtn.type = 'button'; logBtn.dataset.play = '1';
+      var undoBtn = el('button','btn','−'); undoBtn.type = 'button'; undoBtn.dataset.play = '-1';
+      undoBtn.title = 'Decrease play count'; undoBtn.setAttribute('aria-label','Decrease play count');
       var queueBtn = el('button','btn', listeningQueue.indexOf(r.key) >= 0 ? 'In Play next' : 'Play next');
       queueBtn.type = 'button'; queueBtn.dataset.queueAdd = '1'; queueBtn.disabled = listeningQueue.indexOf(r.key) >= 0;
-      actions.append(logBtn, queueBtn);
+      actions.append(logBtn, undoBtn, queueBtn);
       body.append(actions);
+      var classification = el('section','record-classification');
+      classification.append(el('h3','','Classification'));
       var classifications = el('div','record-classifications');
-      [['musicScore','Music classification',SCORE_OPTIONS],['soundScore','Sound classification',SCORE_OPTIONS],['recordIssues','Record issues',RECORD_ISSUES]].forEach(function(item){
-        var label = el('label','record-score',item[1]);
-        label.append(classificationSelect(r,item[0],item[1],item[2]));
+      [['musicScore','Music classification','Music',SCORE_OPTIONS],['soundScore','Sound classification','Sound',SCORE_OPTIONS],['recordIssues','Record issues','Record',RECORD_ISSUES]].forEach(function(item){
+        var label = el('label','record-score',item[2]);
+        label.append(classificationSelect(r,item[0],item[1],item[3]));
         classifications.append(label);
       });
-      body.append(classifications);
+      classification.append(classifications);
+      body.append(classification);
     }
     var dl = el('dl','facts');
     if(mainLabel(r)) fact(dl,'Label', labelNodes(r, 'p'));
@@ -5318,8 +5328,7 @@ async function idbDelete(key){
       body.append(noteBox(r, 'cdComments', 'Comments', 'CD edition, packaging, disc condition...'));
       if(bonus) body.append(el('p','hint','This is the same saved release as in Records. Release metadata and condition are shared; these comments are CD-specific and do not change your vinyl notes.'));
     } else {
-      body.append(noteBox(r, 'n', 'Listening notes', 'How it sounds, clicks, pressing quirks…'));
-      body.append(noteBox(r, 'x', 'Other notes', 'Anything else worth remembering'));
+      body.append(noteBox(r, 'recordNotes', 'NOTES', 'Anything worth remembering about this record', combinedRecordNotes(r)));
     }
     if(hasCdFormat(r.f) && !isCdFormat(r.f)){
       var mediaLink = el('button','btn',cd ? 'Open in Records' : 'Open CD view');
@@ -5350,14 +5359,11 @@ async function idbDelete(key){
       simBox.append(row); body.append(simBox);
     }
     var navBar = el('div','d-nav');
-    var undoBtn = el('button','','−'); undoBtn.type = 'button'; undoBtn.dataset.play = '-1';
-    undoBtn.title = 'Decrease play count'; undoBtn.setAttribute('aria-label','Decrease play count');
     var prev = el('button','','← Previous'), next = el('button','','Next →'), close = el('button','','Close');
     prev.type = next.type = close.type = 'button';
     prev.dataset.step = '-1'; next.dataset.step = '1'; close.dataset.close = '1';
     prev.disabled = idx<=0; next.disabled = idx<0 || idx>=current.length-1;
     var q = encodeURIComponent(r.a+' '+r.t);
-    if(!cd) navBar.append(undoBtn);
     navBar.append(el('span','sp'), prev, next);
     if(r.id){ var dg = el('a','primary','Discogs'); dg.href = 'https://www.discogs.com/release/'+r.id; dg.target='_blank'; dg.rel='noopener'; navBar.append(dg); }
     var wp = el('a','lk','Wikipedia'); wp.href = 'https://en.wikipedia.org/w/index.php?search='+q; wp.target='_blank'; wp.rel='noopener';
@@ -5701,8 +5707,9 @@ async function idbDelete(key){
     var p = notePending; notePending = null;
     if(!p) return;
     var v = p.v.replace(/\s+$/,'');
-    if((p.r[p.f] || '') === v) return;
-    var patch = {}; patch[p.f] = v;
+    if((p.f === 'recordNotes' ? combinedRecordNotes(p.r) : p.r[p.f] || '') === v) return;
+    var patch = p.f === 'recordNotes' ? {n:v,x:''} : {};
+    if(p.f !== 'recordNotes') patch[p.f] = v;
     if(recordEdit(p.r, patch)) notify(p.f === 'cdComments' ? 'Comments saved on this device.' : 'Notes saved on this device.');
   }
 
@@ -9390,7 +9397,7 @@ async function idbDelete(key){
     if(e.target.id === 'main-label') e.target.setCustomValidity('');
     var r = detailRecord(); if(!r) return;
     var f = e.target.dataset.edit;
-    if(f === 'n' || f === 'x' || f === 'cdComments') queueNote(r, f, e.target.value);
+    if(f === 'recordNotes' || f === 'n' || f === 'x' || f === 'cdComments') queueNote(r, f, e.target.value);
   });
   dlg.addEventListener('focusout', function(e){ if(e.target.tagName === 'TEXTAREA') flushNotes(); });
   dlg.addEventListener('close', function(){

@@ -1052,6 +1052,14 @@ test('logging reloads journal changes from another device and preserves dates', 
   await mockCloud(page, { owner: true, journalState });
   await page.goto('/hosted.html');
   await page.locator('#out .tile').click();
+  await expect(page.locator('#dlg .record-actions [data-play="1"] + [data-play="-1"]')).toHaveCount(1);
+  await expect(page.locator('#dlg .d-nav [data-play="-1"]')).toHaveCount(0);
+  await page.setViewportSize({ width: 320, height: 800 });
+  expect(await page.locator('#dlg .record-actions').evaluate(el => {
+    const buttons = [...el.querySelectorAll('button')];
+    return new Set(buttons.map(button => button.getBoundingClientRect().top)).size === 1 &&
+      el.scrollWidth <= el.clientWidth && buttons.every(button => button.scrollWidth <= button.clientWidth);
+  })).toBe(true);
   await page.locator('#dlg [data-play="1"]').click();
   await expect(page.locator('#dlg [data-plays]')).toHaveText('1');
   await expect(page.locator('#notice-message')).toContainText('saved to cloud');
@@ -1477,7 +1485,7 @@ test('purchase prices are private, editable and included in owner backups', asyn
   await page.locator('#purchase-price').fill('0');
   await page.getByRole('button', { name: 'Save price' }).click();
   await expect.poll(() => savedPrices && savedPrices['999123']).toBe('0.00');
-  await page.locator('#dlg textarea[data-edit="n"]').fill('Updated note');
+  await page.locator('#dlg textarea[data-edit="recordNotes"]').fill('Updated note');
   await expect.poll(() => savedCollection && savedCollection.CSV).toContain('Updated note');
   expect(savedCollection.CSV).not.toContain('Collection Buy Value');
   expect(savedCollection.CSV).not.toContain('0.00');
@@ -1503,6 +1511,11 @@ test('record classifications start fresh and survive cloud saves and CSV backups
   const music = page.getByLabel('Music classification', { exact: true });
   const sound = page.getByLabel('Sound classification', { exact: true });
   const issues = page.getByLabel('Record issues', { exact: true });
+  await expect(page.locator('.record-classification > h3')).toHaveText('Classification');
+  expect(await page.locator('.record-score').evaluateAll(labels =>
+    labels.map(label => label.firstChild.textContent.trim())
+  )).toEqual(['Music', 'Sound', 'Record']);
+  await expect(page.locator('.record-score select option:first-child')).toHaveText('Not assessed');
   await expect(music).toHaveValue('');
   await expect(sound).toHaveValue('');
   await expect(issues).toHaveValue('');
@@ -1834,7 +1847,7 @@ test('owner login unlocks the collection and authenticates artwork reads', async
   expect(reads.every(read => read.authorization === 'Bearer test-access')).toBe(true);
 });
 
-for (const label of ['Listening notes', 'Other notes', 'Comments']) {
+for (const label of ['NOTES', 'Comments']) {
   test(label + ' confirmations expire and clear when returning to the main page offline', async ({ page }) => {
     await page.clock.install();
     await page.goto(pathToFileURL(join(__dirname, '..', '..', 'index.html')).href);
@@ -2319,7 +2332,7 @@ test('quota failure clears only disposable artwork and retries pending recovery'
     };
   });
   await page.locator('#out .tile').click();
-  await page.locator('#dlg textarea[data-edit="n"]').fill('Recovery survived quota');
+  await page.locator('#dlg textarea[data-edit="recordNotes"]').fill('Recovery survived quota');
   await expect.poll(() => saved && saved.CSV).toContain('Recovery survived quota');
   expect(await page.evaluate(() => window.cacheQuotaTriggered)).toBe(true);
   await page.evaluate(() => { window.restoreCachePut(); delete window.restoreCachePut; });
@@ -4244,8 +4257,9 @@ test('mixed releases share both views without duplicating saves or exposing viny
   const linkedRecord = page.getByRole('dialog', { name: 'Record details' });
   await expect(linkedRecord.locator('.record-actions')).toBeVisible();
   await expect(linkedRecord).toContainText('Vinyl with bonus CD');
-  await expect(linkedRecord.getByRole('textbox', { name: 'Listening notes', exact: true })).toHaveValue('Vinyl notes');
-  await linkedRecord.getByRole('textbox', { name: 'Listening notes', exact: true }).fill('Updated vinyl notes');
+  const recordNotes = linkedRecord.getByRole('textbox', { name: 'NOTES', exact: true });
+  await expect(recordNotes).toHaveValue('Vinyl notes\n\nVinyl other notes');
+  await recordNotes.fill('Updated vinyl notes');
   await linkedRecord.getByRole('button', { name: 'Open CD view', exact: true }).click();
   await expect(bonusDetails.getByRole('textbox', { name: 'Comments', exact: true })).toHaveValue('Bonus CD comments only');
   await expect(bonusDetails.locator('.record-actions')).toHaveCount(0);
@@ -4269,8 +4283,7 @@ test('mixed releases share both views without duplicating saves or exposing viny
   await expect(page.getByRole('dialog', { name: 'Record details' }).locator('.phono-note')).toHaveCount(0);
   await expect(page.getByRole('dialog', { name: 'Record details' }).locator('.recording-fold')).toBeVisible();
   await expect(page.getByRole('dialog', { name: 'Record details' }).locator('[data-recorded]')).toHaveText('1959');
-  await expect(page.getByRole('dialog', { name: 'Record details' }).getByRole('textbox', { name: 'Listening notes', exact: true })).toHaveValue('Updated vinyl notes');
-  await expect(page.getByRole('dialog', { name: 'Record details' }).getByRole('textbox', { name: 'Other notes', exact: true })).toHaveValue('Vinyl other notes');
+  await expect(page.getByRole('dialog', { name: 'Record details' }).getByRole('textbox', { name: 'NOTES', exact: true })).toHaveValue('Updated vinyl notes');
   await expect(page.getByRole('dialog', { name: 'Record details' }).getByRole('textbox', { name: 'Comments', exact: true })).toHaveCount(0);
   await expect(page.getByRole('dialog', { name: 'Record details' }).locator('[data-plays]')).toHaveText('4');
   await page.getByRole('dialog', { name: 'Record details' }).locator('[data-artist]').first().click();
@@ -5438,7 +5451,7 @@ test('saving notes while artwork is pending preserves all cloud image references
     await page.goto('/hosted.html');
     await expect(page.locator('#cloud-status')).toContainText('Owner signed in');
     await page.locator('#out .tile').click();
-    await page.getByRole('textbox', { name: 'Listening notes', exact: true }).fill('Edited before artwork loaded');
+    await page.getByRole('textbox', { name: 'NOTES', exact: true }).fill('Edited before artwork loaded');
     await expect.poll(() => saved && saved.CSV).toContain('Edited before artwork loaded');
     expect(saved.COVERS).toEqual({ '999123': HASH });
     expect(saved.PORTRAITS).toEqual({ 'cloud test artist': PORTRAIT_HASH });
