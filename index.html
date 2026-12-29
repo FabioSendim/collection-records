@@ -171,9 +171,9 @@ h1{margin:0;display:flex;align-items:center;gap:.18em;font-family:var(--font-dis
 .tile .cat{font:500 10px/1.2 var(--font-mono);letter-spacing:.04em;opacity:.78;overflow-wrap:anywhere}
 .tile .artist{font-family:var(--font-display);font-weight:800;font-stretch:66%;font-size:22px;line-height:.98;text-transform:uppercase;overflow-wrap:anywhere;display:-webkit-box;-webkit-line-clamp:4;-webkit-box-orient:vertical;overflow:hidden;text-shadow:0 1px 3px rgb(0 0 0/.35)}
 .tile .ttl{font-size:12px;line-height:1.25;opacity:.95;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden;text-shadow:0 1px 3px rgb(0 0 0/.35)}
-.tile .foot{margin-top:auto;display:grid;gap:5px}
-.tile .classification-badges{display:flex;flex-wrap:nowrap;justify-content:flex-start;gap:2px;max-width:100%}
-.tile .classification-badges .tier{min-width:0;height:20px;padding:0 2px;border:0;border-radius:3px;background:var(--surface-2);color:var(--ink);font:600 10px var(--font-mono);white-space:nowrap;opacity:1}
+.tile .foot{margin-top:auto;display:flex;align-items:flex-end;justify-content:space-between;gap:4px}
+.tile .classification-badges{display:flex;flex-wrap:nowrap;justify-content:flex-end;gap:1px;max-width:58%}
+.tile .classification-badges .tier{min-width:0;height:14px;padding:0 3px;border:0;border-radius:3px;background:var(--surface-2);color:var(--ink);font:600 8px/14px var(--font-mono);white-space:nowrap;opacity:1}
 .tile .yr{font:500 11px var(--font-mono);font-variant-numeric:tabular-nums}
 
 .dots{display:inline-flex;gap:3px;align-items:center;margin-top:3px}
@@ -633,9 +633,9 @@ dl.facts .p:hover,.a-timeline .p:hover{text-decoration-color:currentColor}
 .fold > :not(summary){margin-top:12px}
 .record-actions{display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding:12px 0;background:var(--surface);position:sticky;top:0;z-index:4;border-bottom:1px solid var(--line)}
 .record-actions .btn{min-height:44px}
-.record-classifications{display:grid;gap:10px}
-.record-score{display:grid;gap:4px}
-.record-score select{width:100%;min-width:0;min-height:44px;background:var(--surface-2);border:1px solid var(--line);border-radius:var(--radius-s)}
+.record-classifications{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}
+.record-score{display:grid;gap:2px;min-width:0;color:var(--ink-2);font-size:11px}
+.record-score select{width:100%;min-width:0;height:36px;padding:0 6px;font-size:12px;background:var(--surface-2);border:1px solid var(--line);border-radius:var(--radius-s)}
 #dlg .d-head{padding-top:68px}
 #dlg .d-head.has-cover{padding-left:148px;min-height:190px;color:#FFF}
 #dlg .d-head .cover-lg{left:20px;top:68px;right:auto;bottom:auto;width:108px;height:108px;border-radius:4px;object-fit:contain;z-index:2}
@@ -998,7 +998,7 @@ dl.facts .p:hover,.a-timeline .p:hover{text-decoration-color:currentColor}
   .grid{grid-template-columns:repeat(3,minmax(0,1fr));gap:18px 8px}
   .tile .content{padding:10px}
   .tile .artist{font-size:17px}
-  .tile .classification-badges .tier{height:18px;padding:0;font-size:9px}
+  .tile .classification-badges .tier{height:14px;padding:0 2px;font-size:8px}
   .collection-intro{column-gap:10px}
   .collection-intro h2{font-size:clamp(16px,5vw,20px)}
   .collection-intro .btn{font-size:12px}
@@ -4190,6 +4190,43 @@ async function idbDelete(key){
       if(r) button.setAttribute('aria-label',(queued ? 'In Play next: ' : 'Add to Play next: ') + r.a + ' — ' + r.t);
     });
   }
+  var STALE_FAVOURITE_DAYS = 180;
+  function listeningLastPlayedAt(r){
+    var latest = 0;
+    journal.forEach(function(entry){
+      if(entry.key !== r.key || typeof entry.at !== 'string') return;
+      var timestamp = Date.parse(entry.at);
+      if(Number.isFinite(timestamp) && timestamp > latest) latest = timestamp;
+    });
+    return latest ? latest : null;
+  }
+  function staleFavouriteRecords(records){
+    var threshold = Date.now() - STALE_FAVOURITE_DAYS*24*60*60*1000;
+    return records.filter(function(r){
+      var lastPlayed = listeningLastPlayedAt(r);
+      return lastPlayed && lastPlayed <= threshold;
+    }).sort(function(a,b){
+      var aLast = listeningLastPlayedAt(a), bLast = listeningLastPlayedAt(b);
+      return aLast-bLast || a.i-b.i;
+    });
+  }
+  function listeningAgeLabel(timestamp){
+    var days = Math.max(0,Math.floor((Date.now()-timestamp)/(24*60*60*1000)));
+    if(days < 1) return 'Played today';
+    if(days < 30) return 'Not played for '+plural(days,'day');
+    var months = Math.floor(days/30);
+    return 'Not played for '+months+' '+(months === 1 ? 'month' : 'months');
+  }
+  var listeningHomeRefreshTimer = null;
+  function scheduleListeningHomeRefresh(){
+    clearTimeout(listeningHomeRefreshTimer);
+    var now = new Date(), midnight = new Date(now);
+    midnight.setHours(24,0,0,0);
+    listeningHomeRefreshTimer = setTimeout(function(){
+      renderListeningHome();
+      scheduleListeningHomeRefresh();
+    }, midnight.getTime()-now.getTime()+100);
+  }
   function renderListeningHome(){
     var home = $('listening-home'), picks = $('listening-home-picks');
     var previousOpen = lastFocus && picks.contains(lastFocus) && lastFocus.dataset.listeningOpen;
@@ -4219,10 +4256,18 @@ async function idbDelete(key){
       var queue = el('button','btn'); queue.type = 'button'; queue.dataset.listeningQueue = r.key;
       card.append(queue); picks.append(card);
     }
-    pick('Recently added',records.slice().sort(function(a,b){ return String(b.d || '').localeCompare(String(a.d || '')) || a.i-b.i; }),
-      'Add a record to see a suggestion here.',function(){ return 'From your most recently added records'; });
-    pick('A favourite',favouritesReady ? records.filter(function(r){ return favourites.indexOf(r.key) >= 0; }) : [],
-      favouritesReady ? 'Favourite another record to see it here.' : favouritesMessage,function(){ return 'Saved in your favourites'; });
+    pick('Recently added',records.filter(function(r){ return (r.p || 0) === 0; }).sort(function(a,b){
+      return String(b.d || '').localeCompare(String(a.d || '')) || a.i-b.i;
+    }), 'No unplayed recent additions. Your new records will appear here.',function(){
+      return 'New to the collection and not played yet';
+    });
+    var staleFavourites = favouritesReady
+      ? staleFavouriteRecords(records.filter(function(r){ return favourites.indexOf(r.key) >= 0; }))
+      : [];
+    pick('Rediscover a favourite',favouritesReady ? staleFavourites : [],
+      favouritesReady ? 'No favourite has been away for 180+ days.' : favouritesMessage,function(r){
+        return listeningAgeLabel(listeningLastPlayedAt(r));
+      });
     pick('Rediscover',records.slice().sort(function(a,b){ return (a.p || 0)-(b.p || 0) || a.i-b.i; }),
       'Add another record to see a suggestion here.',function(r){ return r.p == null ? 'No play count saved' : plural(r.p,'play'); });
     syncListeningHomeQueue();
@@ -4837,43 +4882,6 @@ async function idbDelete(key){
     scored.sort(function(a,b){ return b.s-a.s || a.r.i-b.r.i; });
     return scored.slice(0, limit);
   }
-  function creditedPeople(r){
-    var people = new Map();
-    creditNames(r.comp,r).forEach(function(person){ people.set(person.key,person.name); });
-    (r.pers || []).forEach(function(person){
-      if(person && person.n){
-        var key = artistIdentityKey(person.n,r);
-        if(key) people.set(key,stripDiscogsSuffix(person.n));
-      }
-    });
-    return people;
-  }
-  function musicianConnections(r){
-    var box = el('details','fold musician-connections'), content = el('div');
-    box.append(el('summary','','Musician connections'),content);
-    box.addEventListener('toggle',function(){
-      if(!box.open || content.dataset.loaded) return;
-      content.dataset.loaded = '1';
-      var people = creditedPeople(r), matches = [];
-      recs.forEach(function(other){
-        if(other === r) return;
-        var shared = [], otherPeople = creditedPeople(other);
-        people.forEach(function(name,key){ if(otherPeople.has(key)) shared.push(name); });
-        if(shared.length) matches.push({record:other,shared:shared});
-      });
-      matches.sort(function(a,b){ return b.shared.length-a.shared.length || a.record.a.localeCompare(b.record.a) || a.record.t.localeCompare(b.record.t); });
-      content.append(el('p','status','Shared composer or personnel credits from saved collection data. Names may refer to different people.'));
-      if(!matches.length){ content.append(el('p','','No shared credits found in the saved collection data.')); return; }
-      var list = el('ul');
-      matches.forEach(function(match){
-        var item = el('li'), open = el('button','btn ghost',match.record.a + ' — ' + match.record.t);
-        open.type = 'button'; open.dataset.i = match.record.i;
-        item.append(open,el('span','status',' · ' + match.shared.join(', '))); list.append(item);
-      });
-      content.append(list);
-    });
-    return box;
-  }
   function hasCredits(r){ return !!(r.comp || (r.pers||[]).length || (r.trk||[]).length); }
   function buildCredits(r){
     var cb = el('div','credits');
@@ -5341,8 +5349,6 @@ async function idbDelete(key){
       });
       simBox.append(row); body.append(simBox);
     }
-    body.append(musicianConnections(r));
-
     var navBar = el('div','d-nav');
     var undoBtn = el('button','','−'); undoBtn.type = 'button'; undoBtn.dataset.play = '-1';
     undoBtn.title = 'Decrease play count'; undoBtn.setAttribute('aria-label','Decrease play count');
@@ -5429,7 +5435,9 @@ async function idbDelete(key){
             method:'POST',body:JSON.stringify({expected_version:journalVersion,added:added,removed:removed})
           },true);
           if(!saved || saved.version !== journalVersion + 1) throw new Error('Could not confirm the journal change.');
-          journalVersion = saved.version; return;
+          var updated = journal.filter(function(entry){ return removed.indexOf(entry.id) < 0; });
+          added.forEach(function(entry){ if(!updated.some(function(value){ return value.id === entry.id; })) updated.push(entry); });
+          journal = validateJournal(updated); journalVersion = saved.version; return;
         } catch(err){
           journalReady = false;
           if(err.code === '40001' && attempt < 2) continue;
@@ -9124,6 +9132,9 @@ async function idbDelete(key){
     if(!cloud.enabled && (e.key === LS_FAVOURITES || e.key === null)){
       initializeFavourites().then(function(){ render(); });
     }
+    if(!cloud.enabled && (e.key === LS_JOURNAL || e.key === null)){
+      loadJournal(true).then(function(){ renderListeningHome(); });
+    }
   });
   $('discovery-btn').addEventListener('click', function(){
     loadDiscoveryWishlist(); renderDiscoveryLists();
@@ -9518,7 +9529,7 @@ async function idbDelete(key){
   window.addEventListener('pagehide', function(){ flushNotes(); lsSet(LS_CACHE, cache); });
   document.addEventListener('visibilitychange', function(){
     if(document.visibilityState === 'hidden'){ flushNotes(); lsSet(LS_CACHE, cache); }
-    else updateDailyFact();
+    else { updateDailyFact(); renderListeningHome(); }
   });
 
   /* ---------- file:// banner ---------- */
@@ -9533,6 +9544,7 @@ async function idbDelete(key){
   /* ---------- boot ---------- */
   await initializeWishlist();
   await initializeFavourites();
+  try { await loadJournal(true,true); } catch(err){ console.warn('Listening journal could not be loaded for suggestions:',err); }
   initBanner();
   applyTheme();
   updateDailyFact();
@@ -9541,6 +9553,7 @@ async function idbDelete(key){
   buildChips();
   buildQueue();
   render();
+  scheduleListeningHomeRefresh();
   cloudArtworkStatus();
   if(legacyScoreReset && cloud.published && cloud.session && cloud.ready && !cloud.dirty && !cloud.conflict &&
      !cloud.pendingRestore && !cloud.pendingPlay && privatePrices.ready && !privatePrices.legacyDetected){
