@@ -4041,6 +4041,10 @@ test('local removal blocks failed writes and remains durable if later cleanup fa
   await page.goto(pathToFileURL(join(__dirname, '..', '..', 'index.html')).href + '#view=cd');
   const release = page.locator('#out .cd-item').filter({ hasText: 'Removal test CD' });
   await release.click();
+  await page.locator('#dlg summary').filter({ hasText: 'Release details' }).click();
+  page.once('dialog', dialog => dialog.dismiss());
+  await page.locator('#dlg [data-remove]').click();
+  await expect(page.locator('#dlg')).toBeVisible();
   await page.evaluate(() => {
     const setItem = Storage.prototype.setItem;
     Storage.prototype.setItem = function(key, value) {
@@ -4057,6 +4061,7 @@ test('local removal blocks failed writes and remains durable if later cleanup fa
   await expect(page.getByRole('textbox', { name: 'Comments', exact: true })).toHaveValue('Keep these comments');
   await page.reload();
   await release.click();
+  await page.locator('#dlg summary').filter({ hasText: 'Release details' }).click();
   await page.evaluate(() => {
     const setItem = Storage.prototype.setItem;
     Storage.prototype.setItem = function(key, value) {

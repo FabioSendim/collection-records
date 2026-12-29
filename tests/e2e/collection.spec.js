@@ -183,6 +183,43 @@ test('an unreadable saved import is reported and can be recovered without deleti
   expect(readFileSync(path, 'utf8')).toBe(csv);
 });
 
+test('record navigation fits on one row with accessible external links', async ({ page }) => {
+  await mockCloud(page);
+  await page.addInitScript(() => {
+    localStorage.setItem('rcImportedCSV',
+      'Artist,Title,release_id,Format\nNavigation Artist,Navigation Album,999986,LP\n');
+    localStorage.setItem('rcImportedAt', '2099-01-01T00:00:00.000Z');
+  });
+  await openCollection(page);
+  await page.locator('#out .tile').filter({ hasText: 'Navigation Album' }).click();
+  const nav = page.locator('#dlg .d-nav');
+  await expect(nav.getByRole('link', { name: 'Discogs' })).toHaveAttribute('href', 'https://www.discogs.com/release/999986');
+  await expect(nav.getByRole('link', { name: 'Wikipedia' })).toHaveAttribute('href', /wikipedia\.org/);
+  await expect(nav.locator('[data-remove]')).toHaveCount(0);
+  for (const width of [320, 375, 480, 600, 900]) {
+    await page.setViewportSize({ width, height: 800 });
+    expect(await nav.evaluate(el => {
+      const bounds = el.getBoundingClientRect();
+      const controls = [...el.querySelectorAll('button, a')];
+      const first = controls[0].getBoundingClientRect();
+      const last = controls[controls.length - 1].getBoundingClientRect();
+      return el.scrollWidth <= el.clientWidth &&
+        Math.abs((first.left - bounds.left) - (bounds.right - last.right)) <= 1 &&
+        controls.every(control => {
+        const rect = control.getBoundingClientRect();
+        return rect.top === first.top &&
+          rect.left >= bounds.left && rect.right <= bounds.right &&
+          control.scrollWidth <= control.clientWidth;
+      });
+    }), `Navigation at ${width}px`).toBe(true);
+  }
+  const details = page.locator('#dlg details').filter({ has: page.getByText('Release details', { exact: true }) });
+  const remove = details.getByRole('button', { name: 'Remove from collection' });
+  await expect(remove).toBeHidden();
+  await details.locator('summary').click();
+  await expect(remove).toBeVisible();
+});
+
 test('legacy local scores are discarded without losing other edits or imported classifications', async ({ page }) => {
   await mockCloud(page);
   await page.addInitScript(() => {
