@@ -1556,52 +1556,146 @@ test('record classifications start fresh and survive cloud saves and CSV backups
   expect(backup).not.toContain('S-Tier (Superb)');
 });
 
-test('record cards show compact independent classification badges', async ({ page }) => {
+test('record and CD cards show recording year and main label instead of release metadata', async ({ page }) => {
   const payload = {
-    CSV: 'Artist,Title,release_id,Format,Music Classification,Sound Classification,Record Issues\n' +
-      'Badge artist,Rated record,999123,LP,A-Tier (Amazing),C-Tier (Average),"Slight noise, not distracting"\n' +
-      'Badge artist,Unrated record,999124,LP,,,\n' +
-      'Badge artist,CD edition,999125,CD,A-Tier (Amazing),C-Tier (Average),No issues\n',
+    CSV: 'Artist,Title,release_id,Format,Label,App Main Label,Released,Recording Year Start,Recording Date Status,Collection # of Auditions,Music Classification\n' +
+      'Card artist,Complete record,999123,LP,Original label,Preferred label,2020,1957,user,4,A-Tier (Amazing)\n' +
+      'Card artist,Label only,999124,LP,Label alone,,2021,,unknown,,\n' +
+      'Card artist,Year only,999125,LP,,,2022,1960,user,,\n' +
+      'Card artist,Neither,999126,LP,,,2023,,unknown,,\n' +
+      'Card artist,CD edition,999127,CD,CD label,,2024,1959,user,,\n',
     META: {}, EXTRA: {}, COVERS: {}, PORTRAITS: {}
   };
   await mockCloud(page, { payload });
   await page.goto('/hosted.html');
-  const rated = page.locator('#out .tile').filter({ has: page.locator('.ttl', { hasText: /^Rated record$/ }) });
-  const badges = rated.locator('.classification-badges .tier');
-  await expect(badges).toHaveText(['M:A', 'S:C', 'I:Slt']);
-  await expect(rated).toHaveAttribute('aria-label', /Music: A-Tier \(Amazing\).*Sound: C-Tier \(Average\).*Record issues: Slight noise, not distracting/);
-  await expect(page.locator('#out .tile').filter({ hasText: 'Unrated record' }).locator('.classification-badges')).toHaveCount(0);
+  const card = title => page.locator('#out .tile').filter({ has: page.locator('.ttl', { hasText: title }) });
+  const record = card('Complete record');
+  await expect(record.locator('.foot')).toHaveText('1957 - Preferred label');
+  await expect(record).toHaveAttribute('aria-label', /1957 - Preferred label/);
+  await expect(record.locator('.dots, .classification-badges')).toHaveCount(0);
+  await expect(card('Label only').locator('.foot')).toHaveText('Label alone');
+  await expect(card('Year only').locator('.foot')).toHaveText('1960');
+  await expect(card('Neither').locator('.foot')).toHaveCount(0);
   for (const width of [320, 375, 600, 601, 768, 900, 901, 1199, 1200, 1400]) {
     await page.setViewportSize({ width, height: 800 });
-    expect(await rated.evaluate(tile => {
-      const card = tile.getBoundingClientRect();
-      const metadata = tile.querySelector('.foot > span:first-child').getBoundingClientRect();
-      const badges = [...tile.querySelectorAll('.classification-badges .tier')];
-      const first = badges[0].getBoundingClientRect();
-      return first.top >= metadata.bottom && badges.every(badge => {
-        const bounds = badge.getBoundingClientRect();
-        return bounds.top === first.top && bounds.left >= card.left && bounds.right <= card.right &&
-          bounds.bottom <= card.bottom && badge.scrollWidth <= badge.clientWidth;
-      });
+    await record.scrollIntoViewIfNeeded();
+    expect(await record.locator('.foot').evaluate(foot => {
+      const bounds = foot.getBoundingClientRect(), card = foot.closest('.tile').getBoundingClientRect();
+      return bounds.left >= card.left && bounds.right <= card.right &&
+        bounds.bottom <= card.bottom && getComputedStyle(foot).textOverflow === 'ellipsis';
     })).toBe(true);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
   }
-  await rated.click();
-  await page.getByLabel('Sound classification', { exact: true }).selectOption('B-Tier (Good)');
+  await record.click();
+  await expect(page.getByLabel('Music classification', { exact: true })).toHaveValue('A-Tier (Amazing)');
+  await page.locator('#dlg .recording-fold summary').click();
+  await page.locator('#recording-year').fill('1958');
+  await page.getByRole('button', { name: 'Save recording year' }).click();
   await page.keyboard.press('Escape');
-  await expect(badges).toHaveText(['M:A', 'S:B', 'I:Slt']);
-  for (const [value, expected] of [
-    ['No issues', 'I:No'],
-    ['Occasional distracting noise', 'I:Occ'],
-    ['Frequent distracting noise', 'I:Frq'],
-    ['', null]
-  ]) {
-    await rated.click();
-    await page.getByLabel('Record issues', { exact: true }).selectOption(value);
-    await page.keyboard.press('Escape');
-    await expect(badges).toHaveText(expected ? ['M:A', 'S:B', expected] : ['M:A', 'S:B']);
-  }
+  await expect(record.locator('.foot')).toHaveText('1958 - Preferred label');
+  await record.click();
+  await page.locator('#dlg .main-label-fold summary').click();
+  await page.locator('#main-label').fill('New label');
+  await page.getByRole('button', { name: 'Save main label' }).click();
+  await page.keyboard.press('Escape');
+  await expect(record.locator('.foot')).toHaveText('1958 - New label');
   await page.locator('#vcd').click();
-  await expect(page.locator('#out .cd-item .classification-badges')).toHaveCount(0);
+  const cd = card('CD edition');
+  await expect(cd.locator('.foot')).toHaveText('1959 - CD label');
+  await expect(cd.locator('.dots, .classification-badges')).toHaveCount(0);
+  await cd.click();
+  await page.locator('#dlg .recording-fold summary').click();
+  await page.getByRole('button', { name: 'Mark year unknown' }).click();
+  await page.keyboard.press('Escape');
+  await expect(cd.locator('.foot')).toHaveText('CD label');
+});
+
+test('mono cards display a stamp at the bottom right of the artwork', async ({ page }) => {
+  const payload = {
+    CSV: 'Artist,Title,release_id,Format,Collection Is Mono\n' +
+      'Stamp artist,Mono record,999131,LP,Yes\n' +
+      'Stamp artist,Mono without cover,999132,LP,Yes\n' +
+      'Stamp artist,Stereo record,999133,LP,No\n' +
+      'Stamp artist,Unknown record,999134,LP,\n' +
+      'Stamp artist,Mono CD,999135,CD,Yes\n',
+    META: {}, EXTRA: {}, COVERS: { '999131': HASH, '999135': HASH }, PORTRAITS: {}
+  };
+  await mockCloud(page, { payload });
+  await page.goto('/hosted.html');
+  const card = title => page.locator('#out .tile').filter({ has: page.locator('.ttl', { hasText: title }) });
+  const record = card('Mono record'), placeholder = card('Mono without cover');
+  await expect(record.locator('img.cover')).toBeVisible();
+  await expect(placeholder.locator('.cover-placeholder')).toBeVisible();
+  await expect(card('Stereo record').locator('.mono-stamp')).toHaveCount(0);
+  await expect(card('Unknown record').locator('.mono-stamp')).toHaveCount(0);
+  for (const width of [320, 390, 1280]) {
+    await page.setViewportSize({ width, height: 900 });
+    for (const tile of [record, placeholder]) {
+      await tile.scrollIntoViewIfNeeded();
+      await expect(tile.locator('.mono-stamp')).toHaveText('MONO');
+      await expect(tile).toHaveAttribute('aria-label', /Mono/);
+      const position = await tile.evaluate(node => {
+        const artwork = node.querySelector('.cover-art').getBoundingClientRect();
+        const stamp = node.querySelector('.mono-stamp').getBoundingClientRect();
+        const content = node.querySelector('.content').getBoundingClientRect();
+        return { right: artwork.right - stamp.right, bottom: artwork.bottom - stamp.bottom,
+          aboveDetails: stamp.bottom <= content.top };
+      });
+      expect(position.right).toBeCloseTo(4, 0);
+      expect(position.bottom).toBeCloseTo(4, 0);
+      expect(position.aboveDetails).toBe(true);
+    }
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+  }
+  await record.click();
+  await expect(page.locator('#dlg')).toBeVisible();
+  await page.keyboard.press('Escape');
+  await page.locator('#vcd').click();
+  await expect(card('Mono CD').locator('.mono-stamp')).toHaveText('MONO');
+  await expect(card('Mono CD')).toHaveAttribute('aria-label', /Mono\. Open CD details\./);
+});
+
+test('record covers show the current spin count opposite the mono stamp', async ({ page }) => {
+  const payload = {
+    CSV: 'Artist,Title,release_id,Format,Collection Is Mono,Collection # of Auditions\n' +
+      'Spin artist,Mono record,999141,LP,Yes,12\n' +
+      'Spin artist,Single spin,999142,LP,No,1\n' +
+      'Spin artist,Unplayed record,999143,LP,No,\n' +
+      'Spin artist,CD edition,999144,CD,Yes,7\n' +
+      'Spin artist,Mixed edition,999145,LP + CD,No,5\n',
+    META: {}, EXTRA: {}, COVERS: { '999141': HASH }, PORTRAITS: {}
+  };
+  await mockCloud(page, { payload });
+  await page.goto('/hosted.html');
+  const card = title => page.locator('#out .tile').filter({ has: page.locator('.ttl', { hasText: title }) });
+  const record = card('Mono record');
+  await expect(record.locator('.spin-stamp')).toHaveText('12 spins');
+  await expect(record).toHaveAttribute('aria-label', /12 spins.*Mono/);
+  await expect(card('Single spin').locator('.spin-stamp')).toHaveText('1 spin');
+  await expect(card('Unplayed record').locator('.spin-stamp')).toHaveText('0 spins');
+  await expect(card('Unplayed record').locator('.cover-placeholder')).toBeVisible();
+  for (const width of [320, 390, 1280]) {
+    await page.setViewportSize({ width, height: 900 });
+    await record.scrollIntoViewIfNeeded();
+    const position = await record.evaluate(node => {
+      const artwork = node.querySelector('.cover-art').getBoundingClientRect();
+      const spins = node.querySelector('.spin-stamp').getBoundingClientRect();
+      const mono = node.querySelector('.mono-stamp').getBoundingClientRect();
+      return { top: spins.top - artwork.top, right: artwork.right - spins.right, separate: spins.bottom < mono.top };
+    });
+    expect(position.top).toBeCloseTo(4, 0);
+    expect(position.right).toBeCloseTo(4, 0);
+    expect(position.separate).toBe(true);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+  }
+  await record.click();
+  await page.locator('#dlg [data-play="1"]').click();
+  await expect(page.locator('#dlg [data-plays]')).toHaveText('13');
+  await page.keyboard.press('Escape');
+  await expect(record.locator('.spin-stamp')).toHaveText('13 spins');
+  await page.locator('#vcd').click();
+  await expect(card('CD edition').locator('.spin-stamp')).toHaveCount(0);
+  await expect(card('Mixed edition').locator('.spin-stamp')).toHaveCount(0);
 });
 
 function importBackupFile(data) {
@@ -2651,7 +2745,7 @@ test('CD cards use the record layout and keep long names and mixed releases usab
     const record = page.locator('#out .tile').filter({ hasText: 'Record edition' });
     const layout = await record.locator('.artist').evaluate(node => {
       const style = getComputedStyle(node);
-      return { fontSize: style.fontSize, lineClamp: style.webkitLineClamp };
+      return { fontSize: style.fontSize, overflow: style.textOverflow, whiteSpace: style.whiteSpace };
     });
     const recordWidth = await record.evaluate(node => node.getBoundingClientRect().width);
     await page.locator('#vcd').click();
@@ -2661,11 +2755,11 @@ test('CD cards use the record layout and keep long names and mixed releases usab
     await expect(cd.locator('.dots, .tier')).toHaveCount(0);
     expect(await cd.locator('.artist').evaluate(node => {
       const style = getComputedStyle(node);
-      return { fontSize: style.fontSize, lineClamp: style.webkitLineClamp };
+      return { fontSize: style.fontSize, overflow: style.textOverflow, whiteSpace: style.whiteSpace };
     })).toEqual(layout);
-    expect(layout.lineClamp).toBe('2');
+    expect(layout).toMatchObject({ overflow: 'ellipsis', whiteSpace: 'nowrap' });
     expect(await cd.evaluate(node => node.getBoundingClientRect().width)).toBeCloseTo(recordWidth, 1);
-    expect(await cd.locator('.artist').evaluate(node => node.getBoundingClientRect().height / parseFloat(getComputedStyle(node).lineHeight))).toBeLessThanOrEqual(2.1);
+    expect(await cd.locator('.artist').evaluate(node => node.getBoundingClientRect().height / parseFloat(getComputedStyle(node).lineHeight))).toBeLessThanOrEqual(1.1);
     const mixed = page.locator('#out .cd-item').filter({ hasText: 'Mixed edition' });
     await expect(mixed).toContainText('CD · also in Records');
     await expect(mixed.locator('img')).toHaveCount(0);

@@ -619,6 +619,59 @@ test('record sleeves use a denser grid with aligned card bottoms', async ({ page
   for (const card of cdRow) expect(Math.abs(card.bottom - cdRow[0].bottom)).toBeLessThan(1);
 });
 
+test('record and CD cards show unobscured covers above compact details', async ({ page }) => {
+  await mockCloud(page);
+  await page.addInitScript(() => {
+    localStorage.setItem('rcImportedCSV',
+      'Artist,Title,release_id,Format,Year\n' +
+      'A very long record artist name,An exceptionally long record title for testing,999981,LP,1957\n' +
+      'CD artist,CD album,999982,CD,1959\n' +
+      'Missing artist,Missing cover,999983,LP,1960\n');
+    localStorage.setItem('rcImportedAt', '2099-01-01T00:00:00.000Z');
+  });
+  await openCollection(page);
+  await page.evaluate(async () => {
+    const image = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/aWQAAAAASUVORK5CYII=';
+    await idbPut('cover:999981', image);
+    await idbPut('cover:999982', image);
+  });
+  await page.reload();
+  for (const [view, title, artist] of [
+    ['#vgrid', 'An exceptionally long record title for testing', 'A very long record artist name'],
+    ['#vcd', 'CD album', 'CD artist']
+  ]) {
+    await page.locator(view).click();
+    const card = page.locator('#out .tile').filter({ hasText: title });
+    await expect(card.locator('.cover')).toBeVisible();
+    await expect.poll(() => card.locator('.cover').evaluate(image => image.naturalWidth)).toBeGreaterThan(0);
+    await expect(card.locator('.veil')).toHaveCount(0);
+    await expect(card).toHaveAttribute('aria-label', new RegExp(artist + ' — ' + title));
+    for (const width of [390, 1280]) {
+      await page.setViewportSize({ width, height: 900 });
+      const layout = await card.evaluate(tile => {
+        const cover = tile.querySelector('.cover').getBoundingClientRect();
+        const title = tile.querySelector('.ttl');
+        const artist = tile.querySelector('.artist');
+        return {
+          square: Math.abs(cover.width - cover.height) < 1,
+          titleBelowCover: title.getBoundingClientRect().top >= cover.bottom,
+          artistBelowTitle: artist.getBoundingClientRect().top >= title.getBoundingClientRect().bottom,
+          titleEllipsis: getComputedStyle(title).textOverflow,
+          artistEllipsis: getComputedStyle(artist).textOverflow
+        };
+      });
+      expect(layout).toEqual({ square: true, titleBelowCover: true, artistBelowTitle: true,
+        titleEllipsis: 'ellipsis', artistEllipsis: 'ellipsis' });
+      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+    }
+    await card.click();
+    await expect(page.locator('#dlg')).toBeVisible();
+    await page.keyboard.press('Escape');
+  }
+  await page.locator('#vgrid').click();
+  await expect(page.locator('#out .tile').filter({ hasText: 'Missing cover' }).locator('.cover-placeholder')).toBeVisible();
+});
+
 test('responsive header stays compact with visible artwork and restores desktop controls', async ({ page }) => {
   await mockCloud(page);
   await openCollection(page);
