@@ -83,6 +83,10 @@ test('Artists view searches, sorts and opens spotlights without changing record 
   await expect(page.locator('#count')).toContainText('Search: miles');
   await page.locator('#vartists').click();
   await expect(page.locator('#vartists')).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.locator('.row1 > .artists-view-toolbar')).toBeVisible();
+  await page.locator('#vlabels').click();
+  await expect(page.locator('.row1 > .labels-view-toolbar')).toBeVisible();
+  await page.locator('#vartists').click();
   await expect(page.locator('#artists-view-grid .artists-view-card')).toHaveCount(60);
   await page.locator('#artists-view-more').click();
   await expect(page.locator('#artists-view-grid .artists-view-card')).toHaveCount(120);
